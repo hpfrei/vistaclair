@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
+const { requestCost } = require('./cost');
 
 const CACHE_FILE = 'totals.cache';
 const WORKER = path.join(__dirname, 'session-totals-worker.js');
@@ -36,11 +37,7 @@ function toEntry(seq, raw, getPricing) {
   if (u) {
     const p = raw.pricing || (raw.model && getPricing ? getPricing(raw.model) : null);
     if (p) {
-      const ip = p.inputCostPerMTok || 0;
-      cost = ((u.input_tokens || 0) * ip
-        + (u.output_tokens || 0) * (p.outputCostPerMTok || 0)
-        + (u.cache_read_input_tokens || 0) * (p.cacheReadCostPerMTok || ip)
-        + (u.cache_creation_input_tokens || 0) * (p.cacheCreateCostPerMTok || ip)) / 1e6;
+      cost = requestCost(u, p);
     }
   }
   return [

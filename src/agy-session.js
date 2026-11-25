@@ -30,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn: spawnChild } = require('child_process');
 const agyAuth = require('./agy-auth');
+const { requestCost } = require('./cost');
 const config = require('./agy-worker-config');
 const { shared: sessionTokens, scopesFor } = require('./session-tokens');
 const { buildClaudeEnv, trackInstance, DATA_HOME } = require('./utils');
@@ -431,10 +432,7 @@ class AgySession {
   // price (agy-pricing.js) adds to apiUsd. costUsd, the billed amount, stays 0.
   addRequestCost(usage, pricing) {
     if (!usage || !pricing?.apiEquivalent) return;
-    const per = (tok, rate) => (tok || 0) * (rate || 0) / 1e6;
-    const usd = per(usage.input_tokens, pricing.inputCostPerMTok) + per(usage.output_tokens, pricing.outputCostPerMTok)
-      + per(usage.cache_read_input_tokens, pricing.cacheReadCostPerMTok || pricing.inputCostPerMTok)
-      + per(usage.cache_creation_input_tokens, pricing.cacheCreateCostPerMTok || pricing.inputCostPerMTok);
+    const usd = requestCost(usage, pricing);
     if (!(usd > 0)) return;
     this.apiUsd += usd;
     this._emitStatus();

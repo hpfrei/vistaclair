@@ -45,7 +45,7 @@ test('pricing: per-label rates, annotations split off, tiers in page order', () 
   const rows = ac.parsePricing(PRICING);
   const byLabel = (l) => rows.filter(r => r.label === l);
   assert.deepStrictEqual(byLabel('Claude Fable 5.2')[0].prices,
-    { inputCostPerMTok: 8, outputCostPerMTok: 40, cacheCreateCostPerMTok: 10, cacheReadCostPerMTok: 0.2 });
+    { inputCostPerMTok: 8, outputCostPerMTok: 40, cacheCreateCostPerMTok: 10, cacheCreate1hCostPerMTok: 16, cacheReadCostPerMTok: 0.2 });
   // "(retired, except on … (Google managed) and Bedrock)" — nested parens.
   const opus41 = byLabel('Claude Opus 4.1')[0];
   assert.match(opus41.note, /^retired/);
@@ -73,7 +73,7 @@ test('catalog: overview lists, pricing and deprecations only describe listed or 
   assert.deepStrictEqual(catalog['claude-fable-5-2'], {
     modelId: 'claude-fable-5-2', label: 'Claude Fable 5.2', contextWindow: 1000000, maxOutputTokens: 128000,
     description: 'For demanding reasoning and long-horizon agentic work', reasoning: true,
-    inputCostPerMTok: 8, outputCostPerMTok: 40, cacheCreateCostPerMTok: 10, cacheReadCostPerMTok: 0.2,
+    inputCostPerMTok: 8, outputCostPerMTok: 40, cacheCreateCostPerMTok: 10, cacheCreate1hCostPerMTok: 16, cacheReadCostPerMTok: 0.2,
     lifecycle: 'current', deprecated: false,
   });
   assert.strictEqual(catalog['claude-haiku-5-5'].inputCostPerMTok, 0.1, 'first tier wins');

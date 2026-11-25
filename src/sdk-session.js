@@ -84,6 +84,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const caps = require('./capabilities');
+const costRule = require('./cost');
 const { shared: sessionTokens, scopesFor } = require('./session-tokens');
 const { buildClaudeEnv, trackInstance, disallowedToolsFor, modelFamily, DATA_HOME } = require('./utils');
 const { buildAppendSystemPrompt, buildMcpServers, writeInternalJson, DEFAULT_SETTINGS } = require('./cli-session');
@@ -146,11 +147,7 @@ function resolveClaudeBinary(envPath) {
 // A request's cost from its usage and the proxy's pricing (the Inspector's
 // computeCost).
 function requestCost(usage, pricing) {
-  const per = (tokens, rate) => (tokens || 0) * (rate || 0) / 1e6;
-  return per(usage.input_tokens, pricing.inputCostPerMTok)
-    + per(usage.output_tokens, pricing.outputCostPerMTok)
-    + per(usage.cache_read_input_tokens, pricing.cacheReadCostPerMTok || pricing.inputCostPerMTok)
-    + per(usage.cache_creation_input_tokens, pricing.cacheCreateCostPerMTok || pricing.inputCostPerMTok);
+  return costRule.requestCost(usage, pricing) || 0;
 }
 
 // The context a request sent: everything on its input side.
@@ -1383,6 +1380,7 @@ module.exports.costStart = costStart;
 module.exports.usageLimitOf = usageLimitOf;
 module.exports.CONTINUE_TEXT = CONTINUE_TEXT;
 module.exports.historyTotals = historyTotals;
+module.exports.requestCost = requestCost;
 module.exports.resolveClaudeBinary = resolveClaudeBinary;
 module.exports.DISALLOWED_TOOLS = DISALLOWED_TOOLS;
 module.exports.SETTING_SOURCES = SETTING_SOURCES;

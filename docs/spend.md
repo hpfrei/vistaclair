@@ -41,6 +41,18 @@ a job, a bot handler, a tool call, a cron tick.
   (model `null`, `apiUsd` = `costUsd`). Non-LLM unit prices live in
   `spend-pricing.js` (admin overrides in the host file); each metered module
   declares its `spend: { service, units }` (unit per method).
+- **Cost rule** — a call's API-equivalent cost comes from ONE function,
+  `requestCost(usage, pricing)` in `public/cost.js` (`src/cost.js` re-exports
+  it; the page loads it before `inspector.js`). Input, output and cache read at
+  their rates (cache read falls back to the input rate); a cache write by
+  lifetime: `usage.cache_creation.ephemeral_1h_input_tokens` × the 1-hour rate
+  (`cacheCreate1hCostPerMTok`, else 2 × input), the rest of
+  `cache_creation_input_tokens` × `cacheCreateCostPerMTok` (a usage without the
+  split is all 5-minute). Users: the SDK and agy sessions, session-totals
+  entries, the Inspector. The ledger's `computeCost` here keeps its own copy of
+  the same rule (the seam, `docs/seam.md`); `platform/test/spend-cost-rule.test.js`
+  holds the two equal. Stored `cost` figures (session-totals cache, ledger days)
+  are not recomputed.
 - **Usage query** — `query()` in the ledger is the one reader behind `ai.usage`
   and `ctx.aiUsage` (`capabilities/ai.js`, via `ai-service.aiUsageQuery`):
   `{ meterKey?, days?, from?, to?, groupBy? }`, UTC days inclusive, rows by

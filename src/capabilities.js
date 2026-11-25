@@ -547,6 +547,7 @@ function resolveModel(model, providers, secrets) {
     outputCostPerMTok: typeof model.outputCostPerMTok === 'number' ? model.outputCostPerMTok : null,
     cacheReadCostPerMTok: typeof model.cacheReadCostPerMTok === 'number' ? model.cacheReadCostPerMTok : null,
     cacheCreateCostPerMTok: typeof model.cacheCreateCostPerMTok === 'number' ? model.cacheCreateCostPerMTok : null,
+    ...(typeof model.cacheCreate1hCostPerMTok === 'number' ? { cacheCreate1hCostPerMTok: model.cacheCreate1hCostPerMTok } : {}),
     lifecycle: ['current', 'deprecated', 'retired'].includes(model.lifecycle) ? model.lifecycle : 'current',
     retiresAt: (typeof model.retiresAt === 'string' && model.retiresAt) ? model.retiresAt : null,
     isNew: !!model.isNew,
@@ -923,6 +924,7 @@ function validateModel(m) {
     outputCostPerMTok: typeof m.outputCostPerMTok === 'number' ? m.outputCostPerMTok : null,
     cacheReadCostPerMTok: typeof m.cacheReadCostPerMTok === 'number' ? m.cacheReadCostPerMTok : null,
     cacheCreateCostPerMTok: typeof m.cacheCreateCostPerMTok === 'number' ? m.cacheCreateCostPerMTok : null,
+    ...(typeof m.cacheCreate1hCostPerMTok === 'number' ? { cacheCreate1hCostPerMTok: m.cacheCreate1hCostPerMTok } : {}),
     lifecycle: ['current', 'deprecated', 'retired'].includes(m.lifecycle) ? m.lifecycle : 'current',
     retiresAt: (typeof m.retiresAt === 'string' && m.retiresAt) ? m.retiresAt : null,
     isNew: !!m.isNew,
@@ -1132,6 +1134,7 @@ function getModelPricing(baseDir, modelName) {
       outputCostPerMTok: model.outputCostPerMTok,
       cacheReadCostPerMTok: model.cacheReadCostPerMTok,
       cacheCreateCostPerMTok: model.cacheCreateCostPerMTok,
+      ...(typeof model.cacheCreate1hCostPerMTok === 'number' ? { cacheCreate1hCostPerMTok: model.cacheCreate1hCostPerMTok } : {}),
     };
   }
   // 2. Fall back to anthropic-pricing.json with prefix matching
@@ -1505,7 +1508,8 @@ function _scanExclude(providerKey, adapter) {
 // Dated Anthropic variants (claude-opus-4-7-20250715)
 const ANTHROPIC_DATED_RE = /-(\d{8})$/;
 
-const PRICING_FIELDS = ['inputCostPerMTok', 'outputCostPerMTok', 'cacheReadCostPerMTok', 'cacheCreateCostPerMTok'];
+// cacheCreate1hCostPerMTok is optional: without it the 1-hour write rate is 2 x input (public/cost.js).
+const PRICING_FIELDS = ['inputCostPerMTok', 'outputCostPerMTok', 'cacheReadCostPerMTok', 'cacheCreateCostPerMTok', 'cacheCreate1hCostPerMTok'];
 
 // Hardcoded safety net of currently-offered Anthropic models, with list prices
 // (USD per MTok: input, output, cache hit, 5-minute cache write) as of the

@@ -40,16 +40,24 @@ function init(options = {}) {
 
 function ledgerPath(app) { return path.join(dir, `${app}.json`); }
 
-// Same 4-term fold as core's inspector (cache rates fall back to the input
-// rate) — duplicated rather than imported to respect the core⇄Pro seam.
+// The same rule as core's one cost function (public/cost.js, docs/spend.md
+// "Cost rule") — duplicated rather than imported to respect the core⇄Pro seam
+// (docs/seam.md). Cache rates fall back to the input rate; 1-hour cache-write
+// tokens (usage.cache_creation.ephemeral_1h_input_tokens) cost
+// cacheCreate1hCostPerMTok, else 2 x input; the rest of the cache writes cost
+// the 5-minute rate. test/cost-rule-parity.test.js keeps the two in step.
 function computeCost(usage, pricing) {
   if (!pricing || !usage) return null;
-  let cost = 0;
-  cost += (usage.input_tokens || 0) * (pricing.inputCostPerMTok || 0) / 1e6;
-  cost += (usage.output_tokens || 0) * (pricing.outputCostPerMTok || 0) / 1e6;
-  cost += (usage.cache_read_input_tokens || 0) * (pricing.cacheReadCostPerMTok || pricing.inputCostPerMTok || 0) / 1e6;
-  cost += (usage.cache_creation_input_tokens || 0) * (pricing.cacheCreateCostPerMTok || pricing.inputCostPerMTok || 0) / 1e6;
-  return cost;
+  const pos = (v) => (typeof v === 'number' && isFinite(v) && v > 0 ? v : 0);
+  const ip = pos(pricing.inputCostPerMTok);
+  const per = (tokens, rate) => pos(tokens) * rate / 1e6;
+  const n = pos(usage.cache_creation_input_tokens);
+  const h1 = Math.min(n, pos(usage.cache_creation && usage.cache_creation.ephemeral_1h_input_tokens));
+  return per(usage.input_tokens, ip)
+    + per(usage.output_tokens, pos(pricing.outputCostPerMTok))
+    + per(usage.cache_read_input_tokens, pos(pricing.cacheReadCostPerMTok) || ip)
+    + per(n - h1, pos(pricing.cacheCreateCostPerMTok) || ip)
+    + per(h1, pos(pricing.cacheCreate1hCostPerMTok) || 2 * ip);
 }
 
 function dayKey(offset = 0) {

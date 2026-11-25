@@ -22,6 +22,22 @@ listing), `shutdownDate`, `usable` / `unusableReason` (`no-credential` |
 method), `configured`, `refreshedAt`, `refreshing`. `refresh()` is shared by
 concurrent callers; a failed listing keeps the last known ids.
 
+## Text-model pricing fields
+
+USD per million tokens, on a `models.json` entry (and on `anthropic-pricing.json`, the
+catalog fallback, and `interaction.pricing`, which `getModelPricing` attaches to a call):
+
+| Field | Meaning | When absent |
+|---|---|---|
+| `inputCostPerMTok`, `outputCostPerMTok` | list prices | the model is unpriced |
+| `cacheReadCostPerMTok` | cache hit | the input price |
+| `cacheCreateCostPerMTok` | cache write, 5-minute entry | the input price |
+| `cacheCreate1hCostPerMTok` (optional) | cache write, 1-hour entry | 2 × `inputCostPerMTok` |
+
+The loaders carry the optional field (`PRICING_FIELDS`, `validateModel`, the docs
+pricing table's "1h cache write" column in `anthropic-catalog.js`). How a call is priced from
+them is the cost rule in `docs/spend.md`.
+
 ## Media adapters (`src/apps/media/`)
 
 One file per (method, vendor) in `adapters/`; `index.js` lists them
