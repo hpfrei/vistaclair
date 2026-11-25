@@ -176,6 +176,7 @@ function parsePricing(md) {
     if (inCol < 0 || outCol < 0) continue;
     let writeCol = col(/5m cache write/i);
     if (writeCol < 0) writeCol = col(/cache write/i);
+    const write1hCol = col(/1h cache write/i);
     const hitCol = col(/cache hit/i);
     for (const r of table.rows) {
       const raw = cleanCell(r[0]);
@@ -189,6 +190,8 @@ function parsePricing(md) {
       const write = writeCol >= 0 ? parseUsd(r[writeCol]) : null;
       const hit = hitCol >= 0 ? parseUsd(r[hitCol]) : null;
       if (write != null) prices.cacheCreateCostPerMTok = write;
+      const write1h = write1hCol >= 0 ? parseUsd(r[write1hCol]) : null;
+      if (write1h != null) prices.cacheCreate1hCostPerMTok = write1h;
       if (hit != null) prices.cacheReadCostPerMTok = hit;
       rows.push({ label, note: note.toLowerCase(), prices });
     }

@@ -4245,11 +4245,8 @@
     const pr = interaction.pricing;
     const total = computeCost(u, pr);
     if (total != null) {
-      const part = (tok, rate) => (tok || 0) * (rate || 0) / 1e6;
-      const cIn = part(u.input_tokens, pr.inputCostPerMTok);
-      const cOut = part(u.output_tokens, pr.outputCostPerMTok);
-      const cCw = part(u.cache_creation_input_tokens, pr.cacheCreateCostPerMTok || pr.inputCostPerMTok);
-      const cCr = part(u.cache_read_input_tokens, pr.cacheReadCostPerMTok || pr.inputCostPerMTok);
+      const parts = window.vcCost.costBreakdown(u, pr);
+      const cIn = parts.input, cOut = parts.output, cCw = parts.cacheWrite, cCr = parts.cacheRead;
       cost = '<div class="tt-sec">'
         + _tipRow(pr.apiEquivalent ? 'API-equivalent' : 'cost', (pr.apiEquivalent ? '\u2248 ' : '') + formatCost(total), 'tt-hi')
         + (pr.apiEquivalent ? _tipRow('billed', '$0 (Google AI subscription)') : '')
@@ -6211,12 +6208,7 @@
 
   function computeCost(usage, pricing) {
     if (!pricing || !usage) return null;
-    let cost = 0;
-    cost += (usage.input_tokens || 0) * (pricing.inputCostPerMTok || 0) / 1e6;
-    cost += (usage.output_tokens || 0) * (pricing.outputCostPerMTok || 0) / 1e6;
-    cost += (usage.cache_read_input_tokens || 0) * (pricing.cacheReadCostPerMTok || pricing.inputCostPerMTok || 0) / 1e6;
-    cost += (usage.cache_creation_input_tokens || 0) * (pricing.cacheCreateCostPerMTok || pricing.inputCostPerMTok || 0) / 1e6;
-    return cost;
+    return window.vcCost.requestCost(usage, pricing);
   }
 
   function formatCost(cost) { return window.sessionCards.formatCost(cost); }

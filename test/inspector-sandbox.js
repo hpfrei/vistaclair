@@ -70,7 +70,7 @@ function loadInspector() {
   const ctx = vm.createContext(window);
   // In the page's order: the tab layer before core.js's users, desks.js last.
   for (const f of ['tab-context-menu.js', 'tab-host.js', 'desk-layout.js', 'session-cards.js', 'wide-layout.js',
-    'inspector-retention.js', 'inspector-lanes.js', 'inspector.js', 'desks.js']) {
+    'inspector-retention.js', 'cost.js', 'inspector-lanes.js', 'inspector.js', 'desks.js']) {
     vm.runInContext(read(f), ctx, { filename: f });
   }
   dom.counters.getElementById.length = 0;
