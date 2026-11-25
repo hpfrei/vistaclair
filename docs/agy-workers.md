@@ -169,6 +169,11 @@ both engines.
 - **Nudges.** A worker that ends a turn without a final report gets at most 3
   nudge turns (`AGY_NUDGES`), whatever its last report says. After that comes
   the `idle` event.
+- **Work left after a done report.** A worker whose last report is `done` and
+  whose worktree then has uncommitted changes or commits its base lacks (no
+  landing in flight, none that came back not landed) gets one nudge turn (it
+  counts against `AGY_NUDGES`) to commit and report again; if the work is
+  still there at the next Stop, the orchestrator gets one `unlanded` event.
 - **Continuation cap.** After 8 continuations in a row (`MAX_CHAIN`), the
   session is blocked with kind `loop`.
 - **Text submitted during a turn.** When PreInvocation did not take it, it runs
