@@ -336,7 +336,7 @@ const TOOL_PARAMS = {
   end_run: {},
   undo_landing: { landing: 'merge sha', worker: 'or a worker\'s address or id' },
   owner_items: { action: 'list | add | resolve | drop | reorder', items: 'add: the items', item: 'add: one item', id: 'resolve / drop: the item\'s id', ids: 'resolve / drop: several items\' ids at once', answer: 'resolve: the answer', order: 'reorder: the open items\' ids' },
-  report: { status: 'started | blocked | done | failed | paused, required', summary: 'required', filesChanged: 'paths', verified: 'the one check you ran', open: 'what is still open', ownerItems: 'what only the owner can do or decide' },
+  report: { status: 'started | blocked | done | failed | paused, required', summary: 'required', filesChanged: 'paths', verified: 'the command you ran and its result, one line; "none: <why>" if nothing could be checked', open: 'what is still open', ownerItems: 'what only the owner can do or decide' },
   SendMessage: { to: 'recipient\'s address, required', message: 'the message, required' },
   ListAgents: {},
 };
@@ -482,7 +482,7 @@ function workerCard(run, worker) {
     `You are a WORKER CLI launched by the orchestrator \`${run.orchestrator}\`. Your own cross-session address is \`${worker.name}\`. Your task is the first user message. These instructions stay in force for the whole session, including after any compaction.`,
     '',
     'Rules',
-    `1. Report to the orchestrator only when you are done, failed, blocked (name whom you wait for and what) or paused, with the \`report\` tool (mcp__orchestrator__report): summary, filesChanged, verified (the one check you ran) and open. No "started" or progress reports. A turn ends only after one of these reports in that turn, or a message to the orchestrator; never end a turn waiting on someone. Their message starts your next turn. Your TODO.md rows are your steps (short descriptions, detail in NOTES.md); the orchestrator reads them.`,
+    `1. Report to the orchestrator only when you are done, failed, blocked (name whom you wait for and what) or paused, with the \`report\` tool (mcp__orchestrator__report): summary, filesChanged, verified (the command you ran and its result in one line, or "none: <why>") and open. The report is the LAST action of the turn: work, check, commit, then report. No "started" or progress reports. A turn ends only after one of these reports in that turn, or a message to the orchestrator; never end a turn waiting on someone. Their message starts your next turn. Your TODO.md rows are your steps (short descriptions, detail in NOTES.md); the orchestrator reads them.`,
     `2. Subagents, at most ${MAX_SUBAGENTS} running at once (your brief may narrow this list): \`runner\` (Haiku) for commands, logs, screenshots and installs; it returns a conclusion plus an excerpt. \`explorer\` (Sonnet, read-only) for searches across many files; use it rather than the built-in Explore. \`coder\` (Sonnet) for code changes, one at a time; you don't edit files while it runs. \`architect\` (Opus) for hard problems and escalation. Do small edits and single lookups yourself. A subagent's summary is trusted: do not repeat its checks.`,
     '3. Escalation: give the coder the objective check from your brief. After 2 failed attempts it returns a failure packet (what it tried, the diff, the failing output). Give that packet once to the architect. If the architect fails too, report failed or blocked with the packet. Never hand your whole task to the architect; only a sub-task marked "hard" goes to it. A hard whole task is yours: work in your main thread, delegate mechanical steps to runner, surveys to explorer. Before you report done, run the check yourself.',
     '4. A fix for something the owner saw: first reproduce it offline from the owner\'s evidence, and prove the fix with a check that fails without it, before any device build. Not reproducible: report blocked and say why.',
@@ -492,7 +492,7 @@ function workerCard(run, worker) {
     `8. ${where}`,
     `9. Where the instructions above this card tell the session to ask the user, ask \`${run.orchestrator}\` instead (SendMessage, report "blocked"). Project-wide finishing steps they ask for (a check that rewrites shared files, a docs update) are yours only when your brief assigns them; otherwise list what they need in your "done" report. Anything only the owner can do (Stop→Start, Build, Make live, Rebuild client, an approval) or decide goes into report's \`ownerItems\` ({ what, why, kind: "action" | "decision", options, recommended }), never only in prose: it lands on the owner's "your turn" checklist, and you are told when the owner has done or decided it.`,
     `10. A shared machine resource (GPU, a memory-heavy job) is taken with a lock, not by message: run the command as \`node ${path.join(__dirname, '..', 'bin', 'vistaclair-lock.js')} <name> -- <cmd>\` (\`-s\` for a shared hold; names are [a-z0-9._-]; it waits its turn and releases when the command exits).`,
-    '11. Keep context small (aim under ~150k): clip command output (`| tail -40`, grep), read big files in slices, batch independent tool calls in one turn, send multi-file surveys to parallel explorers and long builds or gate runs to runner.',
+    `11. Keep context small (aim under ~150k): clip command output (\`| tail -40\`, grep), read big files in slices, batch independent tool calls in one turn, send multi-file surveys to parallel explorers and long builds or gate runs to runner.${worker.engine === 'agy' ? '' : ' A wait over ~50 min: run it in the background so its exit wakes you, ending that command at 50 min so you wake at least that often; never sit idle past an hour or poll every few minutes (each re-bills your whole context).'}`,
     '12. If the task looks unnecessary, mismatched to the use case, more complex than needed, or a simpler route exists, say so in one message to the orchestrator, then continue with the part that is safe either way.',
   ].join('\n');
 }
@@ -592,7 +592,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const modelCatalog = models || (() => require('./capabilities').listModelsWithAvailability(dataHome));
   const HOOK_SCRIPT = path.join(coreRoot, 'lib', 'orchestration-hook.js');
   const runDirs = new Map();       // runId -> runDir (rebuilt from stamps on miss)
-  const volatile = new Map();      // session name -> { agents, reported, nudged, nudges, stopping }
+  const volatile = new Map();      // session name -> { agents, reported, nudged, nudges, left (0 | 1 blocked | 2 told), stopping }
   // agy sessions' turn boundaries (src/agy-session.js) are answered as hooks.
   if (typeof mgr.setAgyHookHandler === 'function') mgr.setAgyHookHandler((id, input) => handleHook(id, input));
   const pushTimers = new Map();    // runId -> timeout
@@ -891,7 +891,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
 
   function vol(name) {
     let v = volatile.get(name);
-    if (!v) { v = { agents: 0, reported: false, nudged: false, nudges: 0 }; volatile.set(name, v); }
+    if (!v) { v = { agents: 0, reported: false, nudged: false, nudges: 0, left: 0 }; volatile.set(name, v); }
     return v;
   }
 
@@ -2442,6 +2442,18 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function worktreeChanges(w) {
     if (!w?.worktree || !fs.existsSync(w.worktree.path)) return [];
     try { return landing.changes(w.worktree.path, w.worktree.links).map(c => `${c.code.trim()} ${c.path}`); } catch { return []; }
+  }
+
+  // What a worktree worker left after its done report that nothing landed:
+  // 'uncommitted changes (…)' / 'commits on <branch>', else null. Not while a
+  // landing is in flight or after one that came back not landed (it was told).
+  function unlandedWork(run, w) {
+    if (!w.worktree || !w.branch || !w.base || landingJobs.has(jobKey(run, w))) return null;
+    if (w.landingResult?.outcome === 'not landed' || w.landingResult?.outcome === 'landing') return null;
+    const files = worktreeChanges(w);
+    if (files.length) return `uncommitted changes (${clip(files.join(', '), 300)})`;
+    const { repo } = w.worktree;
+    return landing.hasNew(repo, w.branch, w.base) ? `commits on ${w.branch}` : null;
   }
 
   // Remove a worker's worktree once its branch is merged into its base and
@@ -4265,7 +4277,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // The last paused worker back unpauses the run: queued launches may start.
     if (!fresh.paused) pumpQueue(fresh.runDir);
     const v = vol(w.name);
-    v.agents = 0; v.reported = false; v.nudged = false; v.nudges = 0; v.stopping = false;
+    v.agents = 0; v.reported = false; v.nudged = false; v.nudges = 0; v.left = 0; v.stopping = false;
     return { worker: w.name, tabId, mode: mode === 'fresh' || lost ? 'fresh' : 'continue', ...(lost ? { fellBack: true, note: 'its conversation could not be restored, so it was started fresh from its brief and notes' } : {}) };
   }
 
@@ -5287,7 +5299,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     switch (ev) {
       case 'SessionStart': {
         const src = input.source;
-        if (src === 'startup' || src === 'resume' || src === 'clear') { v.agents = 0; v.reported = false; v.nudged = false; v.nudges = 0; v.stopping = false; }
+        if (src === 'startup' || src === 'resume' || src === 'clear') { v.agents = 0; v.reported = false; v.nudged = false; v.nudges = 0; v.left = 0; v.stopping = false; }
         if (isOrch) {
           run.busy = false;
           if (src === 'compact') {
@@ -5331,7 +5343,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       }
       case 'UserPromptSubmit': {
         if (!isOrch) {
-          v.reported = false; v.nudged = false; v.nudges = 0; v.stopping = false;
+          v.reported = false; v.nudged = false; v.nudges = 0; v.left = 0; v.stopping = false;
           const w = run.workers.find(x => x.id === stamp.workerId);
           const typed = w && ownerPrompt(w, input.prompt);
           if (typed) addFollowUp(run, w.id, typed, 'owner');
@@ -5433,7 +5445,22 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         if (msgs) return { stdout: JSON.stringify({ decision: 'block', reason: msgs }) };
         // Still working in the background (subagents, background shells): not idle.
         if (Array.isArray(input.background_tasks) && input.background_tasks.length) return {};
-        if (v.reported) return {};
+        if (v.reported) {
+          // Done, then more work in the worktree that the report did not land:
+          // blocked once to commit it and report again, else the orchestrator hears.
+          const w = run.workers.find(x => x.id === stamp.workerId);
+          const left = w?.lastReport?.status === 'done' ? unlandedWork(run, w) : null;
+          if (!left || v.left === 2) return {};
+          const nudges = v.nudges || 0;
+          if (v.left === 0 && (session.engine === 'agy' ? nudges < AGY_NUDGES : !input.stop_hook_active)) {
+            v.left = 1;
+            v.nudges = nudges + 1;
+            return { stdout: JSON.stringify({ decision: 'block', reason: `You reported done, but work exists that the report did not land: ${left}. Commit it and report done again, or discard it.` }) };
+          }
+          v.left = 2;
+          addEvent(run, { worker: name, kind: 'unlanded', text: `${name} reported done, then left work that is not landed: ${left}` });
+          return {};
+        }
         // A non-final last report (update / started) does not count as reported:
         // it is nudged again, but never more than 3 times in a turn.
         const lastRep = run.workers.find(x => x.id === stamp.workerId)?.lastReport;
@@ -5446,7 +5473,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           v.nudged = true;
           v.nudges = nudges + 1;
           const wrong = lastRep && !WAKE_STATUSES.has(lastRep.status) ? ` Your last report had status "${lastRep.status}", which is NOT a final report and does not end the turn.` : '';
-          return { stdout: JSON.stringify({ decision: 'block', reason: `Before ending this turn, report to the orchestrator \`${run.orchestrator}\` with the \`report\` tool (status, summary, filesChanged, verified, open).${wrong} A finished task is reported with status exactly "done" (even if your summary says so); otherwise "failed", "blocked" (name whom you wait for and what) or "paused". "update", "started" and progress reports are not final and do not end a turn; a message to another worker does not end a turn either.` }) };
+          return { stdout: JSON.stringify({ decision: 'block', reason: `Before ending this turn, report to the orchestrator \`${run.orchestrator}\` with the \`report\` tool (status, summary, filesChanged, verified: the command you ran and its result, open).${wrong} A finished task is reported with status exactly "done" (even if your summary says so); otherwise "failed", "blocked" (name whom you wait for and what) or "paused". "update", "started" and progress reports are not final and do not end a turn; a message to another worker does not end a turn either.` }) };
         }
         const last = run.workers.find(x => x.id === stamp.workerId)?.lastReport;
         const head = last ? `${name} went idle; last report: ${last.status} (${clip(last.summary, 200)}).` : `${name} went idle without reporting.`;

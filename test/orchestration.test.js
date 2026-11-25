@@ -1638,6 +1638,19 @@ test('the worker subagents: fixed models, a read-only explorer, no "started" rep
   for (const a of ['runner', 'explorer', 'coder', 'architect']) assert.ok(card.includes('`' + a + '`'), a);
 });
 
+test('the worker card: report is the last action, verified is the command and its result, the long-wait rule is for Claude workers only', () => {
+  const { workerCard } = require('../src/orchestration');
+  const run = { runId: 'abc123', orchestrator: 'orch-abc123' };
+  const claude = workerCard(run, { name: 'orch-abc123-w1', cwd: '/tmp/w' });
+  const agy = workerCard(run, { name: 'orch-abc123-w2', cwd: '/tmp/w', engine: 'agy' });
+  for (const card of [claude, agy]) {
+    assert.match(card, /The report is the LAST action of the turn: work, check, commit, then report\./);
+    assert.match(card, /verified \(the command you ran and its result in one line, or "none: <why>"\)/);
+  }
+  assert.match(claude, /A wait over ~50 min: run it in the background so its exit wakes you[^\n]*wake at least that often/);
+  assert.ok(!/50 min/.test(agy), 'an agy worker runs one process per turn');
+});
+
 test('the explorer subagent names only tools Claude Code offers', () => {
   const { WORKER_AGENTS } = require('../src/orchestration');
   assert.deepStrictEqual(WORKER_AGENTS.explorer.tools, ['Read', 'Bash', 'WebFetch', 'WebSearch']);
@@ -2633,6 +2646,89 @@ test('events: a done worktree worker is one event with its landing — landed (n
   assert.match(r2.landing, /uncommitted changes \(\?\? junk\.txt\)\. Commit them/);
   assert.strictEqual(events('not landed')[1], `${b.worker} reported done: again — not landed: uncommitted changes in its worktree (?? junk.txt). ${b.worker} is told in its report's answer.`);
   assert.deepStrictEqual(events('report'), []);
+});
+
+test('stop guard: work left after a done report is blocked once, then one event; none when nothing is left or a landing is in flight', async (t) => {
+  const { orch, mgr, orchSession, launch, done, run, events } = await landingRun(t);
+  const stopOf = (w) => hook(orch, w.session, { hook_event_name: 'Stop', last_assistant_message: 'done' });
+  const turn = (w) => hook(orch, w.session, { hook_event_name: 'UserPromptSubmit' });
+
+  // Uncommitted file after a done report that landed nothing.
+  const a = launch('a');
+  turn(a);
+  await done(a);
+  assert.strictEqual(run().workers[0].landingResult.outcome, 'nothing');
+  assert.deepStrictEqual(stopOf(a), {}, 'nothing left: the turn ends');
+  assert.deepStrictEqual(events('unlanded'), []);
+  fs.writeFileSync(path.join(a.cwd, 'late.txt'), 'x');
+  const reason = blockOf(stopOf(a));
+  assert.match(reason, /reported done, but work exists that the report did not land: uncommitted changes \(\?\? late\.txt\)\. Commit it and report done again/);
+  assert.deepStrictEqual(stopOf(a), {}, 'not blocked twice');
+  assert.deepStrictEqual(stopOf(a), {}, 'and told once');
+  assert.deepStrictEqual(events('unlanded'), [`${a.worker} reported done, then left work that is not landed: uncommitted changes (?? late.txt)`]);
+  turn(a);   // the next turn is guarded again
+  assert.ok(blockOf(stopOf(a)));
+
+  // A commit after a done report.
+  const b = launch('b');
+  turn(b);
+  await done(b);
+  commitAll(b.cwd, { 'b.txt': 'b' });
+  assert.match(blockOf(stopOf(b)), new RegExp(`commits on ${b.branch}\\. Commit it`));
+  assert.deepStrictEqual(stopOf(b), {});
+  assert.deepStrictEqual(events('unlanded'), [events('unlanded')[0], `${b.worker} reported done, then left work that is not landed: commits on ${b.branch}`]);
+  assert.strictEqual(events('unlanded').length, 2);
+
+  // The worker commits and reports done again: it lands, nothing is left.
+  const c = launch('c');
+  turn(c);
+  await done(c);
+  commitAll(c.cwd, { 'c.txt': 'c' });
+  assert.ok(blockOf(stopOf(c)));
+  await done(c, 'again');
+  assert.strictEqual(run().workers.find(x => x.name === c.worker).landingResult.outcome, 'landed');
+  assert.deepStrictEqual(stopOf(c), {});
+  assert.strictEqual(events('unlanded').length, 2);
+
+  // A landing in flight: no block, no event.
+  const d = launch('d');
+  turn(d);
+  commitAll(d.cwd, { 'd.txt': 'd' });
+  orch.report(d.session.instanceId, { status: 'done', summary: 'x' });
+  assert.deepStrictEqual(stopOf(d), {}, 'landing in flight');
+  await orch.landingOf(d.worker);
+  assert.deepStrictEqual(stopOf(d), {});
+  assert.strictEqual(events('unlanded').length, 2);
+
+  // A landing that came back not landed was already told: no second message.
+  const e = launch('e');
+  turn(e);
+  fs.writeFileSync(path.join(e.cwd, 'junk.txt'), 'x');
+  orch.report(e.session.instanceId, { status: 'done', summary: 'x' });
+  assert.strictEqual(run().workers.find(x => x.name === e.worker).landingResult.outcome, 'not landed');
+  assert.deepStrictEqual(stopOf(e), {});
+  assert.strictEqual(events('unlanded').length, 2);
+
+  // A failed report is not a done report.
+  const f = launch('f');
+  turn(f);
+  orch.report(f.session.instanceId, { status: 'failed', summary: 'x' });
+  fs.writeFileSync(path.join(f.cwd, 'late.txt'), 'x');
+  assert.deepStrictEqual(stopOf(f), {});
+  assert.strictEqual(events('unlanded').length, 2);
+});
+
+test('stop guard: an agy worker is nudged in its own turns (AGY_NUDGES), then one event', async (t) => {
+  const { orch, launch, done, events } = await landingRun(t);
+  const a = launch('a');
+  a.session.engine = 'agy';
+  const stopOf = () => hook(orch, a.session, { hook_event_name: 'Stop' });
+  hook(orch, a.session, { hook_event_name: 'UserPromptSubmit' });
+  await done(a);
+  fs.writeFileSync(path.join(a.cwd, 'late.txt'), 'x');
+  assert.match(blockOf(stopOf()), /did not land: uncommitted changes/);
+  assert.deepStrictEqual(stopOf(), {}, 'one guard nudge, then the event');
+  assert.strictEqual(events('unlanded').length, 1);
 });
 
 test('events: a started report is quiet — no wake for an idle orchestrator, delivered with the next wake, after it, and not keeping a turn alive', async (t) => {
@@ -4189,7 +4285,7 @@ test('the cards: "hard" marks a sub-task, defects go back to their author, early
   // Lengths of the cards before this change (+600 chars allowed); +900 for
   // the worker-models paragraph of group D (Claude and agy choices).
   const oldOrch = { worktree: 6844, none: 6404 };
-  const oldWorker = { branch: 4142, shared: 3799 };
+  const oldWorker = { branch: 4694, shared: 4349 };
   for (const isolation of ['worktree', 'none']) {
     const o = orchestratorCard({ ...run, isolation });
     assert.ok(o.length <= oldOrch[isolation] + 600 + 900, `orchestrator card ${isolation}: ${o.length}`);
