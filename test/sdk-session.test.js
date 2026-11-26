@@ -220,6 +220,26 @@ test('options: env is the whole buildClaudeEnv, with API-key auth (no subscripti
   s.kill();
 });
 
+test('options: no subscription login and no explicit choice: the key is used and the session says so', async () => {
+  // The only way a session lands on the key without being asked to: it is flagged.
+  const { s, calls, events } = makeSession();
+  s.spawn(tmp('proj-'), 80, 24, {});
+  assert.strictEqual(calls[0].options.env.ANTHROPIC_API_KEY, 'sk-ant-test');
+  calls[0].emit({ type: 'system', subtype: 'init', apiKeySource: 'ANTHROPIC_API_KEY', session_id: s.sessId });
+  await tick();
+  const notes = events().filter(e => e.ev.platform?.kind === 'notice');
+  assert.strictEqual(notes.length, 1);
+  assert.match(notes[0].ev.platform.text, /No Claude subscription login was detected.*API key/);
+  s.kill();
+  // An explicit API-key choice is the owner's: no notice.
+  const b = makeSession({ auth: 'apikey' });
+  b.s.spawn(tmp('proj-'), 80, 24, {});
+  b.calls[0].emit({ type: 'system', subtype: 'init', apiKeySource: 'ANTHROPIC_API_KEY', session_id: b.s.sessId });
+  await tick();
+  assert.ok(!b.events().some(e => e.ev.platform?.kind === 'notice'));
+  b.s.kill();
+});
+
 test('options: settings.auth subscription runs on the OAuth login, with no API key in the env', async () => {
   setLogin(SIGNED_IN);
   try {

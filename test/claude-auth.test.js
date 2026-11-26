@@ -91,7 +91,10 @@ test('an SDK session with no billing choice gets the global default: the subscri
     const prevEnvKey = process.env.ANTHROPIC_API_KEY;
     process.env.ANTHROPIC_API_KEY = 'sk-env';
     try {
-      assert.deepEqual(caps.resolveAuth(base, { authMode: undefined }), { credential: 'api-key', key: 'sk-env' });
+      // The deliberate fallback is flagged, so callers can surface it.
+      assert.deepEqual(caps.resolveAuth(base, { authMode: undefined }), { credential: 'api-key', key: 'sk-env', fallback: true });
+      // An explicit choice is not a fallback.
+      assert.deepEqual(caps.resolveAuth(base, { authMode: 'apikey' }), { credential: 'api-key', key: 'sk-env' });
     } finally {
       if (prevEnvKey === undefined) delete process.env.ANTHROPIC_API_KEY;
       else process.env.ANTHROPIC_API_KEY = prevEnvKey;
@@ -251,5 +254,55 @@ test('every model reported usable has a credential, and no unusable one does', (
       assert.equal(byName['gpt-5'].credential, 'api-key');
       assert.equal(byName['gemini-3-pro'].unusableReason, 'no-credential');
     } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  });
+});
+
+// A `claude auth status` that fails (timeout while the server is hung, crash)
+// is not a sign-out. It used to replace the cached login with "none", and for
+// the length of the cache every spawn without an explicit billing choice
+// silently ran on the stored API key.
+test('a failed auth-status probe keeps the last known login: no silent switch to the API key', async () => {
+  const live = JSON.stringify(LIVE);
+  let out = live;
+  claudeAuth.authStatus.setRunner({ run: async () => out, runSync: () => out });
+  delete require.cache[require.resolve('../src/capabilities')];
+  const caps = require('../src/capabilities');
+  const base = emptyBase();
+  const prevEnvKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'sk-env';
+  try {
+    assert.deepEqual(caps.resolveAuth(base), { credential: 'subscription', key: '' });
+    out = '';                                   // the probe now times out / prints nothing
+    await claudeAuth.authStatus.refresh();
+    assert.deepEqual(caps.resolveAuth(base), { credential: 'subscription', key: '' });
+    assert.equal(claudeAuth.authStatus.failedProbes, 1);
+    out = JSON.stringify(SIGNED_OUT);           // a real sign-out is still honoured
+    await claudeAuth.authStatus.refresh();
+    assert.equal(caps.resolveAuth(base).credential, 'api-key');
+    assert.equal(caps.resolveAuth(base).fallback, true);
+  } finally {
+    if (prevEnvKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = prevEnvKey;
+    fs.rmSync(base, { recursive: true, force: true });
+    delete require.cache[require.resolve('../src/capabilities')];
+    claudeAuth.authStatus.setRunner({ run: async () => '', runSync: () => '' });
+  }
+});
+
+test('a login that was never read is unknown, not signed out: a stored key does not take over', () => {
+  withStatus('', (caps) => {
+    const base = emptyBase();
+    const prevEnvKey = process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'sk-env';
+    try {
+      assert.equal(claudeAuth.authStatus.known(), false);
+      assert.deepEqual(caps.resolveAuth(base), { credential: 'subscription', key: '' });
+      // The owner's explicit choice still wins.
+      assert.equal(caps.resolveAuth(base, { authMode: 'apikey' }).credential, 'api-key');
+    } finally {
+      if (prevEnvKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = prevEnvKey;
+      fs.rmSync(base, { recursive: true, force: true });
+    }
   });
 });

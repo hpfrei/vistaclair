@@ -101,6 +101,10 @@ class AuthStatus extends EventEmitter {
   // The cached answer without running anything (null before the first run).
   peek() { return this._status; }
 
+  // Whether the CLI has ever printed a status. False means "unknown", which
+  // is not "signed out".
+  known() { return this._status !== null; }
+
   // Run the command now; concurrent calls share one run.
   refresh() {
     if (this._inflight) return this._inflight;
@@ -116,7 +120,18 @@ class AuthStatus extends EventEmitter {
   // refused): the next get() refreshes.
   invalidate() { if (this._at !== null) this._at = -Infinity; }
 
+  // A probe that printed no status (the command timed out under load, crashed,
+  // printed something else) is a failed probe, not a sign-out: the last
+  // answer stands. Only a status the CLI actually printed (loggedIn true or
+  // false) replaces it, so a hung server cannot flip every spawn from the
+  // subscription to an API key for the length of the cache.
   _set(status) {
+    if (status === null && this._status !== null) {
+      this._at = this._now();
+      this.failedProbes = (this.failedProbes || 0) + 1;
+      return;
+    }
+    this.failedProbes = 0;
     const changed = JSON.stringify(status) !== JSON.stringify(this._status);
     this._status = status;
     this._at = this._now();

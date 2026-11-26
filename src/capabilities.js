@@ -790,7 +790,26 @@ function resolveAuth(baseDir, opts) {
     return subscription ? { credential: 'subscription', key: '' } : { credential: null, key: '' };
   }
   if (subscription) return { credential: 'subscription', key: '' };
-  return apiKey ? { credential: 'api-key', key: apiKey } : { credential: null, key: '' };
+  // The CLI never printed a status (a failed first probe): the login is
+  // unknown, not gone. A key must not take over on that: the spawn runs on
+  // the login and says so itself if it is not there.
+  if (apiKey && !claudeAuth.authStatus.known()) return { credential: 'subscription', key: '' };
+  if (!apiKey) return { credential: null, key: '' };
+  // The one deliberate fallback: the CLI reports no subscription login, and a
+  // key exists. It is the only way a call the owner did not ask to bill to the
+  // key ends up on it, so it is flagged (`fallback`), logged, and shown by
+  // every caller that has a surface for it (the Agent SDK session notice).
+  noteApiKeyFallback();
+  return { credential: 'api-key', key: apiKey, fallback: true };
+}
+
+let lastFallbackLogAt = 0;
+function noteApiKeyFallback() {
+  const now = Date.now();
+  if (now - lastFallbackLogAt < 5 * 60 * 1000) return;
+  lastFallbackLogAt = now;
+  const st = claudeAuth.authStatus.peek();
+  console.warn(`  [auth] No Claude subscription login detected (claude auth status: loggedIn=${st ? st.loggedIn : 'unknown'}, authMethod=${st ? st.authMethod : 'unknown'}); calls without an explicit billing choice run on the stored Anthropic API key and are billed per token. Sign in to Claude to return to the subscription.`);
 }
 
 // Key string for a HEADLESS `claude -p` spawn ('' => run on subscription OAuth).
