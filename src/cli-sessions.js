@@ -10,8 +10,11 @@ const caps = require('./capabilities');
 const folders = require('./session-folders');
 const { summarizeRuns, costOf, tailOf, rowsOf } = require('./run-summary');
 const { readJSON, writeJSON, tryRm, DATA_HOME, PACKAGE_ROOT } = require('./utils');
+const blobs = require('./history-blobs');
 
 const HISTORY_FILE = path.join(DATA_HOME, 'data', 'cli-history.json');
+// The large settings of the history entries (see history-blobs.js).
+const HISTORY_BLOBS_DIR = path.join(DATA_HOME, 'data', 'cli-history-blobs');
 const OPEN_TABS_FILE = path.join(DATA_HOME, 'data', 'cli-open-tabs.json');
 // Default root of the per-session folders (TODO.md, NOTES.md); a launch may
 // name its own (settings.sessionsRoot — Pro puts an app's inside the app).
@@ -213,11 +216,14 @@ class CliSessionManager {
 
   // --- History persistence ---
 
-  // The history file is large (each entry carries its settings, a worker's
-  // system prompt included: megabytes in all), so it is parsed once and again
-  // only when the file's identity (inode, size, mtime) changed. Callers get
-  // their own entry objects, so a field they add (_savedSessions) never lands
-  // in the cache.
+  // The history file holds each entry's settings with the large ones (a
+  // worker's system prompt) moved to sidecar blobs (history-blobs.js), so it
+  // stays small; it is parsed once and again only when the file's identity
+  // (inode, size, mtime) changed. _loadHistory hands out the compact entries
+  // (their own copies, so a field a caller adds never lands in the cache);
+  // findSaved resolves one entry's blobs, for resume and relaunch. An
+  // old-format file with inline prompts loads as is and is compacted by the
+  // next write.
   _loadHistory() {
     let st;
     try { st = fs.statSync(HISTORY_FILE); } catch { this._histCache = null; return []; }
@@ -229,12 +235,19 @@ class CliSessionManager {
     return this._histCache.list.map(e => ({ ...e }));
   }
 
-  // Every history write goes through here, so the cache follows it.
+  // Every history write goes through here, so the cache follows it. Blob files
+  // first, then the history (written to a temp file and renamed), then the
+  // blobs nothing references any more are removed.
   _writeHistory(list) {
-    writeJSON(HISTORY_FILE, list);
+    const compact = list.map(e => blobs.compact(HISTORY_BLOBS_DIR, e));
+    const tmp = `${HISTORY_FILE}.${process.pid}.tmp`;
+    fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify(compact));
+    fs.renameSync(tmp, HISTORY_FILE);
+    blobs.prune(HISTORY_BLOBS_DIR, compact);
     try {
       const st = fs.statSync(HISTORY_FILE);
-      this._histCache = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, list: list.map(e => ({ ...e })) };
+      this._histCache = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, list: compact.map(e => ({ ...e })) };
     } catch { this._histCache = null; }
   }
 
@@ -268,7 +281,8 @@ class CliSessionManager {
   }
 
   findSaved(id) {
-    return this._loadHistory().find(h => h.id === id) || null;
+    const h = this._loadHistory().find(x => x.id === id);
+    return h ? blobs.resolve(HISTORY_BLOBS_DIR, h) : null;
   }
 
   // The raw history, newest first (orchestration finds a paused run's members).

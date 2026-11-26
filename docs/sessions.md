@@ -262,10 +262,18 @@ unchanged (`test/sessions-list-cost.test.js`):
 - `transcriptTotals` (`sdk-session.js`): per transcript, advanced by appended
   bytes; `TOTALS_KEEP` (5000) must stay above the saved-session count — a
   smaller cache is evicted in list order and re-reads every transcript per call.
-- `_loadHistory` (`cli-sessions.js`): `data/cli-history.json` (megabytes; each
-  entry carries its settings, a worker's system prompt included) is parsed once
+- `_loadHistory` (`cli-sessions.js`): `data/cli-history.json` is parsed once
   per file identity; `_writeHistory` is the only writer and keeps the cache.
   `saveAllToHistory` (shutdown) is one write.
+- The history stays small because an entry's large settings
+  (`appendSystemPrompt`, `workerAppendSystemPrompt`, `agents`; `history-blobs.js`)
+  live in sidecar files `data/cli-history-blobs/<sha256>.json`, the entry holding
+  `settings.blobs = { field: sha }`. `_writeHistory` writes the blobs first, then
+  the history (temp file + rename), then removes unreferenced blobs, so a death
+  mid-write loses nothing and deleting an entry drops its blob. `findSaved`
+  resolves the blobs (resume, relaunch, `resumeSavedWorker`); `listSaved` and
+  the Sessions list hand out the compact entries. An old file with inline values
+  loads as is and is compacted by its next write. Values under 1 KB stay inline.
 - `_getJsonlStat`: the last-entry size per transcript, recomputed when its size
   or mtime changes.
 
