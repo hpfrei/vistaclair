@@ -252,6 +252,25 @@ there (`docs/horst-surfaces.md` "Runs on Telegram").
 session (CLI); a Telegram chat bound to a launch a restart interrupted is not
 unbound at boot.
 
+## Cost of the saved-sessions list
+
+`savedSessionsMessage()` (every WS connect, `cli:getSavedSessions`, the Sessions
+tab's refresh on each `orchestration:run`) runs on the main thread over every
+saved session, so each part of it is cached and none may be re-read while
+unchanged (`test/sessions-list-cost.test.js`):
+
+- `transcriptTotals` (`sdk-session.js`): per transcript, advanced by appended
+  bytes; `TOTALS_KEEP` (5000) must stay above the saved-session count — a
+  smaller cache is evicted in list order and re-reads every transcript per call.
+- `_loadHistory` (`cli-sessions.js`): `data/cli-history.json` (megabytes; each
+  entry carries its settings, a worker's system prompt included) is parsed once
+  per file identity; `_writeHistory` is the only writer and keeps the cache.
+  `saveAllToHistory` (shutdown) is one write.
+- `_getJsonlStat`: the last-entry size per transcript, recomputed when its size
+  or mtime changes.
+
+The first list after a boot still reads each transcript once.
+
 ## Platform gaps
 
 A session that had to hand-roll something the platform should provide appends
