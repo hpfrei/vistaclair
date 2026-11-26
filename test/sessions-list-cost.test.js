@@ -97,7 +97,7 @@ test('saveAllToHistory: one write for every open session', () => {
   for (let i = 0; i < 6; i++) {
     mgr.sessions.set(`t${i}`, { sessId: `id${i}`, cwd: HOME, title: `t${i}`, autoMemory: false, getSettings: () => ({ engine: 'sdk' }) });
   }
-  const writes = spy('writeFileSync', 'cli-history.json');
+  const writes = spy('writeFileSync', '.tmp');   // the history is written to a temp file, then renamed
   try {
     mgr.saveAllToHistory();
     assert.strictEqual(writes.n, 1);
