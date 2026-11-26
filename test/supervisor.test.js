@@ -265,6 +265,24 @@ test('hang while running → child killed (SIGKILL after grace), rescue', async 
   assert.match(status.json.log, /ignoring SIGTERM/);
 });
 
+test('hang while running → a diagnostic report (no environment) is taken before the child is stopped', async (t) => {
+  const s = await supervise(t, 'stop-answering');
+  await s.up();
+  await s.rescued(20000);
+  const dir = path.join(s.home, 'data', 'logs', 'hang-reports');
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json'));
+  assert.strictEqual(files.length, 1);
+  const raw = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+  const report = JSON.parse(raw);
+  assert.strictEqual(report.header.trigger, 'Signal');
+  assert.ok(!raw.includes(TOKEN), 'the report leaked the environment');
+  assert.strictEqual(report.environmentVariables, undefined);
+  const log = fs.readFileSync(path.join(s.home, 'data', 'logs', 'server.log'), 'utf8');
+  assert.match(log, /diagnostic report: .*hang-reports/);
+  // The report comes before the stop.
+  assert.ok(log.indexOf('diagnostic report:') < log.indexOf('ignoring SIGTERM'));
+});
+
 test('Retry start → the child is started again', async (t) => {
   const s = await supervise(t, 'crash');
   const { epoch } = await s.rescued();

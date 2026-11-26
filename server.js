@@ -1,4 +1,6 @@
 require('dotenv').config();
+// First, so the boot is watched too: a main-thread stall is named on stderr (src/event-loop-watchdog.js).
+require('./src/event-loop-watchdog').start();
 const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');

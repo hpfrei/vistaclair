@@ -195,12 +195,16 @@ class CliSessionManager {
     this.broadcastTabs();
   }
 
+  // One read and one write for all sessions (shutdown has a 5 s grace before the
+  // supervisor kills it; a write per session of a multi-MB file used up most of it).
   saveAllToHistory() {
+    let history = null;
     for (const [, session] of this.sessions) {
       if (session?.sessId && session.cwd) {
-        this.saveToHistory(this._historyEntry(session));
+        history = this.saveToHistory(this._historyEntry(session), { history: history || undefined, deferWrite: true });
       }
     }
+    if (history) this._writeHistory(history);
   }
 
   _historyEntry(session) {
@@ -209,14 +213,35 @@ class CliSessionManager {
 
   // --- History persistence ---
 
+  // The history file is large (each entry carries its settings, a worker's
+  // system prompt included: megabytes in all), so it is parsed once and again
+  // only when the file's identity (inode, size, mtime) changed. Callers get
+  // their own entry objects, so a field they add (_savedSessions) never lands
+  // in the cache.
   _loadHistory() {
-    return readJSON(HISTORY_FILE, []);
+    let st;
+    try { st = fs.statSync(HISTORY_FILE); } catch { this._histCache = null; return []; }
+    const c = this._histCache;
+    if (!c || c.ino !== st.ino || c.size !== st.size || c.mtimeMs !== st.mtimeMs) {
+      const list = readJSON(HISTORY_FILE, []);
+      this._histCache = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, list: Array.isArray(list) ? list : [] };
+    }
+    return this._histCache.list.map(e => ({ ...e }));
+  }
+
+  // Every history write goes through here, so the cache follows it.
+  _writeHistory(list) {
+    writeJSON(HISTORY_FILE, list);
+    try {
+      const st = fs.statSync(HISTORY_FILE);
+      this._histCache = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, list: list.map(e => ({ ...e })) };
+    } catch { this._histCache = null; }
   }
 
   // `flags` ({ paused, interrupted, pausedAt }) mark how a session left; any
   // later save without them (a resume's spawn) clears them.
-  saveToHistory(entry) {
-    const history = this._loadHistory();
+  saveToHistory(entry, opts = {}) {
+    const history = opts.history || this._loadHistory();
     const sessId = entry.sessId || `sess-${Date.now()}`;
     const existing = history.find(h => h.id === sessId);
     const deduped = history.filter(h => h.id !== sessId);
@@ -236,9 +261,10 @@ class CliSessionManager {
       ...(flags.interrupted ? { interrupted: true } : {}),
       ...(flags.pausedAt ? { pausedAt: flags.pausedAt } : {}),
     });
-    writeJSON(HISTORY_FILE, deduped);
+    if (!opts.deferWrite) this._writeHistory(deduped);
     // A worker's directory is its orchestrator's pick, not the user's.
     if (entry.settings?.orchestration?.role !== 'worker') this.recordRecentDir(entry.cwd);
+    return deduped;
   }
 
   findSaved(id) {
@@ -253,7 +279,7 @@ class CliSessionManager {
   // Drop a history entry without touching its transcript (a superseded run
   // member: the fresh session replacing it carries the state forward).
   forgetSaved(id) {
-    writeJSON(HISTORY_FILE, this._loadHistory().filter(h => h.id !== id));
+    this._writeHistory(this._loadHistory().filter(h => h.id !== id));
   }
 
   // Change a session's saved settings in place — its history entry and its
@@ -262,7 +288,7 @@ class CliSessionManager {
   patchSavedSettings(sessId, fn) {
     const history = this._loadHistory();
     const h = history.find(x => x.id === sessId);
-    if (h) { h.settings = fn(h.settings || {}); writeJSON(HISTORY_FILE, history); }
+    if (h) { h.settings = fn(h.settings || {}); this._writeHistory(history); }
     const entries = readJSON(OPEN_TABS_FILE, []);
     const e = Array.isArray(entries) ? entries.find(x => x?.sessId === sessId) : null;
     if (e) { e.settings = fn(e.settings || {}); writeJSON(OPEN_TABS_FILE, entries); }
@@ -523,11 +549,21 @@ class CliSessionManager {
     this._agyHook = typeof fn === 'function' ? fn : null;
   }
 
+  // The last-entry size reads and decodes up to 256 KB of the transcript, and
+  // the Sessions list asks for every saved session: it is kept per file and
+  // recomputed only when the file's size or mtime changed.
   _getJsonlStat(entry) {
     const jsonlPath = _jsonlPath(entry.cwd, entry.id);
     try {
       const st = fs.statSync(jsonlPath);
-      return { size: st.size, mtime: st.mtimeMs, lastEntrySize: this._getLastEntrySize(jsonlPath, st.size) };
+      const cache = this._jsonlStats || (this._jsonlStats = new Map());
+      let c = cache.get(jsonlPath);
+      if (!c || c.size !== st.size || c.mtime !== st.mtimeMs) {
+        if (cache.size > 5000) cache.clear();
+        c = { size: st.size, mtime: st.mtimeMs, lastEntrySize: this._getLastEntrySize(jsonlPath, st.size) };
+        cache.set(jsonlPath, c);
+      }
+      return c;
     } catch {
       return { size: 0, mtime: 0, lastEntrySize: 0 };
     }
@@ -596,7 +632,7 @@ class CliSessionManager {
     const history = this._loadHistory();
     const entry = history.find(s => s.id === id);
     const filtered = history.filter(s => s.id !== id);
-    writeJSON(HISTORY_FILE, filtered);
+    this._writeHistory(filtered);
     if (entry) {
       deleteFullSessionData(this.store, id, entry.cwd);
       removeSessionFolder(entry.settings?.sessionDir);

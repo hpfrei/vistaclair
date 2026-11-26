@@ -313,7 +313,12 @@ function transcriptTail(dir) {
 // Cached per file and advanced over the bytes appended since (only lines that
 // can matter are parsed); the file is only ever appended to.
 const TOTALS_CHUNK = 1024 * 1024;
-const TOTALS_KEEP = 200;               // folders whose totals stay cached
+// Folders whose totals stay cached. Above the number of saved sessions: the
+// Sessions list reads every saved folder in turn, and a cache smaller than that
+// list evicts each entry just before its next use (a cyclic scan defeats LRU),
+// re-reading every transcript (hundreds of MB, synchronously) on each call.
+// An entry is a few small Maps.
+const TOTALS_KEEP = Number(process.env.VISTACLAIR_TOTALS_KEEP) || 5000;
 const totalsCache = new Map();         // transcript path -> { ino, pos, own: Map<sessId, usd>, compactions }
 
 function noteTotals(t, env) {
@@ -1380,6 +1385,7 @@ module.exports.transcriptFile = transcriptFile;
 module.exports.recordedCost = recordedCost;
 module.exports.MODEL_RE = MODEL_RE;
 module.exports.transcriptTotals = transcriptTotals;
+module.exports.TOTALS_KEEP = TOTALS_KEEP;
 module.exports.totalsAppended = totalsAppended;
 module.exports.costStart = costStart;
 module.exports.usageLimitOf = usageLimitOf;

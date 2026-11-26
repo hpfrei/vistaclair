@@ -45,6 +45,16 @@ const HEALTH_INTERVAL_MS = Number(process.env.VISTACLAIR_HEALTH_INTERVAL_MS) || 
 const HANG_TIMEOUT_MS = Number(process.env.VISTACLAIR_HANG_TIMEOUT_MS) || 180000;
 const HEALTH_FAILS = Math.max(3, Math.ceil(HANG_TIMEOUT_MS / HEALTH_INTERVAL_MS));
 const KILL_GRACE_MS = Number(process.env.VISTACLAIR_KILL_GRACE_MS) || 5000;
+// Before a hung child is stopped it is asked for a Node diagnostic report (JS
+// and native stack, libuv handles, heap numbers; environment left out): SIGUSR2
+// via the child's --report-on-signal. Only a child whose event loop still turns
+// can write it; a loop blocked in one synchronous call is caught by the
+// server's own stall watchdog (src/event-loop-watchdog.js) instead.
+const REPORT_SIGNAL = 'SIGUSR2';
+const REPORT_WAIT_MS = Number(process.env.VISTACLAIR_REPORT_WAIT_MS) || 8000;
+const REPORT_KEEP = 10;
+const REPORTS_ON = process.platform !== 'win32' && process.env.VISTACLAIR_HANG_REPORTS !== '0'
+  && process.allowedNodeEnvironmentFlags.has('--report-exclude-env');
 const CRASH_LIMIT = 3;              // crashes within CRASH_WINDOW_MS → rescue
 const CRASH_WINDOW_MS = 60000;
 const LOG_LINES = 500;
@@ -63,6 +73,7 @@ const DATA_HOME = (function resolveDataHome() {
 // --- Log: echo, ring buffer, file ---
 
 const LOG_FILE = path.join(DATA_HOME, 'data', 'logs', 'server.log');
+const REPORT_DIR = path.join(path.dirname(LOG_FILE), 'hang-reports');
 const lines = [];
 const partial = { 1: '', 2: '' };
 let logBytes = 0;
@@ -147,7 +158,13 @@ async function startChild() {
   firstBoot = false;
   state = 'booting';
   killReason = null;
-  const c = spawn(process.execPath, [CHILD_SCRIPT, ...ARGS], { cwd: process.cwd(), env, stdio: ['inherit', 'pipe', 'pipe'] });
+  const nodeArgs = [];
+  if (REPORTS_ON) {
+    try { fs.mkdirSync(REPORT_DIR, { recursive: true, mode: 0o700 }); } catch {}
+    nodeArgs.push('--report-on-signal', `--report-signal=${REPORT_SIGNAL}`, `--report-directory=${REPORT_DIR}`, '--report-exclude-env');
+  }
+  const c = spawn(process.execPath, [...nodeArgs, CHILD_SCRIPT, ...ARGS], { cwd: process.cwd(), env, stdio: ['inherit', 'pipe', 'pipe'] });
+  c.reportsOn = REPORTS_ON;
   child = c;
   say(`starting ${path.basename(CHILD_SCRIPT)}${c.pid ? ` (pid ${c.pid})` : ''}`);
   c.stdout.on('data', d => out(d, 1));
@@ -201,8 +218,55 @@ function stopChild(reason) {
   clearInterval(timers.health);
   clearTimeout(timers.boot);
   say(reason === 'hung' ? `server stopped answering /api/ping — stopping it` : `server did not come up within ${BOOT_TIMEOUT_MS / 1000}s — stopping it`);
-  try { c.kill('SIGTERM'); } catch {}
-  timers.kill = setTimeout(() => { try { c.kill('SIGKILL'); } catch {} }, KILL_GRACE_MS);
+  const terminate = () => {
+    if (child !== c) return;
+    try { c.kill('SIGTERM'); } catch {}
+    timers.kill = setTimeout(() => { try { c.kill('SIGKILL'); } catch {} }, KILL_GRACE_MS);
+  };
+  if (reason === 'hung') captureReport(c).then(logReport).catch(() => {}).then(terminate);
+  else terminate();
+}
+
+function listReports() {
+  try { return fs.readdirSync(REPORT_DIR).filter(f => f.endsWith('.json')).sort(); } catch { return []; }
+}
+
+// Ask the child for a diagnostic report and wait (up to REPORT_WAIT_MS) for a
+// new, finished file. The path, or null when none came.
+async function captureReport(c) {
+  if (!c.reportsOn || !c.pid || c.exitCode !== null) return null;
+  const before = new Set(listReports());
+  try { c.kill(REPORT_SIGNAL); } catch { return null; }
+  say(`asked the server for a diagnostic report (waiting up to ${REPORT_WAIT_MS / 1000}s)`);
+  const start = Date.now();
+  let lastSize = -1;
+  while (Date.now() - start < REPORT_WAIT_MS && c.exitCode === null) {
+    await sleep(200);
+    const f = listReports().find(x => !before.has(x));
+    if (!f) continue;
+    let size = 0;
+    try { size = fs.statSync(path.join(REPORT_DIR, f)).size; } catch {}
+    if (size > 0 && size === lastSize) { pruneReports(); return path.join(REPORT_DIR, f); }
+    lastSize = size;
+  }
+  say('no diagnostic report came (the server\'s event loop is probably blocked; see its "[watchdog]" lines)');
+  return null;
+}
+
+function pruneReports() {
+  for (const f of listReports().slice(0, -REPORT_KEEP)) { try { fs.rmSync(path.join(REPORT_DIR, f)); } catch {} }
+}
+
+// The path and where the main thread was, into the log (and the rescue page).
+function logReport(file) {
+  if (!file) return;
+  say(`diagnostic report: ${file}`);
+  try {
+    const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const stack = Array.isArray(r.javascriptStack?.stack) ? r.javascriptStack.stack.slice(0, 8) : [];
+    say(`  main thread: ${r.javascriptStack?.message || ''}`.trimEnd());
+    for (const f of stack) say(`    ${String(f).trim()}`);
+  } catch {}
 }
 
 function childExited(c, code, signal) {
