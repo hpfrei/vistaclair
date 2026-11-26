@@ -16,6 +16,7 @@
 // Geometry is fractions of the desk area: { x, y, w, h } in [0, 1].
 const fs = require('fs');
 const path = require('path');
+const layout = require('../public/desk-layout');
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME_MAX = 80;
@@ -24,6 +25,7 @@ const KEY_MAX = 300;
 const TITLE_MAX = 200;
 const MAX_DESKS = 50;
 const MAX_WINDOWS = 200;
+const MAX_PLACED = 500;
 
 const clamp01 = (v, d) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
 
@@ -80,12 +82,31 @@ function normalize(raw) {
     }
     desks.push({ id: d.id, name: cleanName(d.name, 'Desk'), windows: windows.slice(0, MAX_WINDOWS) });
   }
-  return { version: 1, desks };
+  return { version: 1, desks, placed: cleanPlaced(raw.placed) };
+}
+
+// The auto-placement record: which groups of tabs were already put on a desk
+// by autoPlace, so a tab the owner later moved is never pulled back. Entries
+// are { name, tabs: [{ kind, key }] }; one per name + tab set.
+const placedId = (name, tabs) => `${name}\u0000${tabs.map(t => `${t.kind}\u0000${t.key}`).sort().join('\u0001')}`;
+function cleanPlaced(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const p of Array.isArray(raw) ? raw : []) {
+    if (!p || typeof p.name !== 'string' || !Array.isArray(p.tabs)) continue;
+    const tabs = p.tabs.filter(t => t && validKind(t.kind) && validKey(t.key)).map(t => ({ kind: t.kind, key: t.key }));
+    if (!tabs.length) continue;
+    const id = placedId(p.name, tabs);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ name: p.name, tabs });
+  }
+  return out.slice(-MAX_PLACED);
 }
 
 function createDesksStore({ file, onChange, now = Date.now, log = console } = {}) {
   if (!file) throw new Error('createDesksStore: file is required');
-  let state = { version: 1, desks: [] };
+  let state = { version: 1, desks: [], placed: [] };
   const listeners = new Set();
   if (onChange) listeners.add(onChange);
 
@@ -102,7 +123,7 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
     const backup = `${file}.corrupt-${now()}`;
     try { fs.renameSync(file, backup); } catch (e) { log.error?.(`[desks] cannot back up ${file}: ${e.message}`); }
     log.warn?.(`[desks] ${file} was not a valid desks file; moved to ${backup}, starting empty`);
-    state = { version: 1, desks: [] };
+    state = { version: 1, desks: [], placed: [] };
     try { save(); } catch {}
   }
 
@@ -246,8 +267,12 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
   // follows. A tab already on a desk under the new key keeps that one.
   function rekey({ kind, from, to } = {}) {
     if (!validKind(kind) || !validKey(from) || !validKey(to) || from === to) return { ok: false, error: 'bad rekey' };
+    let touched = false;
+    for (const p of state.placed) {
+      for (const t of p.tabs) if (sameTab(t, kind, from)) { t.key = to; touched = true; }
+    }
     const at = locate(kind, from);
-    if (!at) return { ok: true };
+    if (!at) { if (touched) changed({ op: 'rekey', kind, from, to }); return { ok: true }; }
     if (locate(kind, to)) {
       for (const d of state.desks) d.windows = d.windows.filter(w => !sameTab(w, kind, from));
     } else {
@@ -257,10 +282,50 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
     return { ok: true };
   }
 
+  // Puts a group of tabs on the desk called `name` (found by exact name, else
+  // created), tiles it (like Tile all) and records the group as placed. A
+  // group already recorded is a no-op: that is what keeps two dashboards from
+  // making two desks and the owner's later moves from being undone. Generic:
+  // the caller decides which tabs belong together and what the desk is called.
+  function autoPlace({ name, tabs, tile = true } = {}) {
+    const dn = cleanName(name, '');
+    const list = (Array.isArray(tabs) ? tabs : []).filter(t => t && validKind(t.kind) && validKey(t.key));
+    if (!dn || !list.length) return { ok: false, error: 'bad group' };
+    const id = placedId(dn, list);
+    const done = state.placed.find(p => placedId(p.name, p.tabs) === id);
+    const known = state.desks.find(d => d.name === dn);
+    if (done) return { ok: true, placed: false, deskId: known?.id || null };
+    let desk = known;
+    let created = false;
+    if (!desk) {
+      if (state.desks.length >= MAX_DESKS) return { ok: false, error: 'too many desks' };
+      desk = { id: `d${now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, name: dn, windows: [] };
+      state.desks.push(desk);
+      created = true;
+    }
+    for (const t of list) {
+      const at = locate(t.kind, t.key);
+      if (at && at.deskId === desk.id) continue;
+      if (desk.windows.length >= MAX_WINDOWS) break;
+      for (const other of state.desks) other.windows = other.windows.filter(w => !sameTab(w, t.kind, t.key));
+      const z = desk.windows.reduce((m, w) => Math.max(m, w.z), 0) + 1;
+      desk.windows.push(cleanWindow({ kind: t.kind, key: t.key, title: t.title, z }, desk.windows.length));
+    }
+    if (tile && desk.windows.length) {
+      const ordered = desk.windows.slice().sort((a, b) => a.z - b.z);
+      const rects = layout.tile(ordered.length);
+      ordered.forEach((w, i) => { w.geom = cleanGeom(rects[i]); w.minimized = false; w.maximized = false; });
+    }
+    state.placed.push({ name: dn, tabs: list.map(t => ({ kind: t.kind, key: t.key })) });
+    state.placed = state.placed.slice(-MAX_PLACED);
+    changed({ op: 'autoPlace', deskId: desk.id });
+    return { ok: true, placed: true, created, deskId: desk.id };
+  }
+
   function onChangeListener(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
   load();
-  return { get, locate, createDesk, renameDesk, deleteDesk, restoreDesk, moveTab, returnTab, setWindow, setWindows, rekey, onChange: onChangeListener, file };
+  return { get, locate, createDesk, renameDesk, deleteDesk, restoreDesk, moveTab, returnTab, setWindow, setWindows, rekey, autoPlace, onChange: onChangeListener, file };
 }
 
-module.exports = { createDesksStore, normalize };
+module.exports = { createDesksStore, normalize, placedId };

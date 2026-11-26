@@ -14,6 +14,8 @@
 //         Header-view switches do not call it.
 //   destroy()  releases everything; the host calls it from remove().
 //   focus()  optional: put the keyboard in it (strip click, window raise).
+//   meta()   optional: an opaque object describing the tab (host.meta(key)), for
+//         code that pairs tabs of different kinds; the host never reads it.
 //
 //   const host = createTabHost({ kind, label, icon, homeView, stripEl,
 //     beforeEl?, contentEl, reopen(key) → Promise<bool>,
@@ -22,7 +24,7 @@
 //   host.add(content) · remove(key) · activate(key | null) · select(key)
 //   host.update(key, { title? }) · rekey(from, to) · render() · setOrder(keys)
 //   host.has(key) · get(key) · keys() · activeKey() · isOnDesk(key) · isShown(key)
-//   host.menuItems(key) · refit(key)
+//   host.menuItems(key) · refit(key) · canMove(key) · meta(key)
 //   host.setBusy(key, bool) · isBusy(key) · busyKeys()  — the kind says a tab
 //     is working; the strip button gets .instance-running and Desks shows the
 //     same dot on its header tab, the desk's tab and the window's title bar.
@@ -34,11 +36,14 @@
 // kind's own "show this tab" (default: host.activate).
 //
 // Registry (window.tabHosts): register(host) · get(kind) · all() · on(fn)
-// (events { type: 'register'|'add'|'remove'|'rekey'|'update'|'busy', kind, key, from, to, busy })
+// (events { type: 'register'|'add'|'remove'|'rekey'|'update'|'busy'|'desks', kind, key, from, to, busy })
 // · setDeskProvider(p) · desks(). desks.js is the desk provider:
 //   { enabled(), list() → [{id, name}], deskOf(kind, key) → {id, name} | null,
 //     moveTo(kind, key, deskId, title), createAndMove(kind, key, name, title),
-//     show(kind, key), returnHome(kind, key, { activate }) }
+//     show(kind, key), returnHome(kind, key, { activate }),
+//     tile(deskId), autoPlace(name, tabs, { show }), isAutoPlaced(name, tabs) }
+//   The registry also emits { type: 'desks' } when the desk state or the
+//   provider's availability changed.
 (function (root) {
   const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
@@ -336,6 +341,9 @@
       isOnDesk: (key) => entries.get(key)?.place === 'desk',
       isShown: (key) => !!entries.get(key)?.shown,
       isBusy: (key) => !!entries.get(key)?.busy,
+      canMove: (key) => !o.canMove || !!o.canMove(key),
+      // The tab's own description (content.meta()), opaque to the host.
+      meta: (key) => { try { return entries.get(key)?.content.meta?.() ?? null; } catch { return null; } },
       busyKeys: () => order.filter(k => entries.get(k)?.busy),
     };
     registry?.register(host);

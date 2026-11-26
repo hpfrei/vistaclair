@@ -89,6 +89,8 @@
       setShown: (v) => onTabShown(tabId, v),
       destroy: () => _disposeTabView(tabId, tab),
       focus: () => focusTab(tabId),
+      // The session settings, for code that pairs tabs of other kinds.
+      meta: () => ({ settings: tab.settings || {} }),
     });
   }
   // Drop a tab's view (through the host: a desk window turns into a placeholder).

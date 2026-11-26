@@ -27,6 +27,27 @@ a reload loses nothing. Only collapse and sort are client-side, in
   `?setup=<pane>` in the dashboard URL
   opens that Setup pane once (`openSetupDeepLink`; the publish wizard links a
   slave's `?setup=extras`).
+- **App and change session on one desk** (`public/app-desk-pairing.js`, a
+  platform client module after `apps.js`; the desk API is generic, in
+  `docs/desks.md` / `docs/desks-store.md`). When an app's tab (`apps` host)
+  and a CLI session that changes it (the `cli` host's `meta(key).settings.changeApp`,
+  the launcher's stamp on change and build sessions, not on a tools edit)
+  are both open and desks are on (not a phone), it calls
+  `desks.autoPlace(<app name>, [app tab, CLI tab])`: the desk named exactly
+  like the app is reused or created, both tabs move there and it is tiled.
+  - Triggers: the second of the pair opening (the registry's `add`, `rekey`,
+    `register` and `desks` events), or both already open on page load for a
+    pair never placed. A CLI under a temporary `tab:` key waits for its
+    `rekey`. Several change CLIs of one app all join that desk.
+  - Once only: the server records each placed pair (`placed` in
+    `data/desks.json`), so Return here or a move to another desk is never
+    undone, a second dashboard does not make a second desk, and a reload
+    does not repeat it.
+  - The view switches to Desks only for this browser's own action:
+    `openApp` and `openCli` call `appDeskPairing.userOpened(name)`
+    (valid 10 minutes, consumed by the placement). Not on page load, not for
+    another client's launch.
+  - Tests: `platform/test/app-desk-pairing.test.js`.
 - **Strip** (`renderStrip`): fleet readout, search (`/`), the group filter
   (All · Attention · Running · Stopped · Standalone, with counts), Tools,
   Spend, ?, + New app.

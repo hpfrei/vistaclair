@@ -44,6 +44,8 @@
     const pending = new Map();       // wid -> { deskId, kind, key, patch } not yet sent
     let saveTimer = null;
     const deskEls = new Map();       // deskId -> { el, wins: Map(wid -> rec) }
+    const autoReqs = new Map();      // reqId -> { show } of this browser's autoPlace asks
+    let autoSeq = 0;
 
     const enabled = () => !!state && !isPhone();
     const desks = () => state?.desks || [];
@@ -68,10 +70,12 @@
       }
       if (!deskById(activeDeskId)) setActive(desks()[0]?.id || null, { quiet: true });
       render();
+      registry.emit?.({ type: 'desks' });
     }
 
     function handleMessage(msg) {
       if (msg.type === 'desks:state') applyState(msg.state);
+      else if (msg.type === 'desks:autoPlaced') onAutoPlaced(msg);
       else if (msg.type === 'desks:error') toast({ sender: 'Desks', level: 'warning', message: `Desk change refused: ${msg.error}` });
     }
 
@@ -191,6 +195,30 @@
       render();
     }
 
+    // A group of tabs onto the desk called `name`, tiled (the server creates or
+    // reuses the desk and records the group, so it happens once, whichever
+    // dashboards ask). `show`: this browser's own action, so on a placement it
+    // switches to that desk. Nothing is sent for a group already recorded.
+    const sameSet = (a, b) => a.length === b.length && a.every(t => b.some(u => u.kind === t.kind && u.key === t.key));
+    function isAutoPlaced(name, tabs) {
+      return (state?.placed || []).some(p => p.name === name && sameSet(p.tabs, tabs));
+    }
+    function autoPlace(name, tabs, { show = false } = {}) {
+      if (!enabled() || !tabs?.length || isAutoPlaced(name, tabs)) return false;
+      const reqId = `ap${Date.now().toString(36)}${++autoSeq}`;
+      autoReqs.set(reqId, { show });
+      send({ type: 'desks:autoPlace', name, tabs: tabs.map(t => ({ kind: t.kind, key: t.key, title: t.title || '' })), tile: true, reqId });
+      return true;
+    }
+    function onAutoPlaced(msg) {
+      const req = autoReqs.get(msg.reqId);
+      autoReqs.delete(msg.reqId);
+      if (!req?.show || !msg.ok || !msg.placed || !msg.deskId) return;
+      setActive(msg.deskId, { quiet: true });
+      switchView('desks');
+      render();
+    }
+
     // ---- the provider TabHosts ask (window.tabHosts.desks()) ----
 
     const provider = {
@@ -198,6 +226,7 @@
       list: () => desks().map(d => ({ id: d.id, name: d.name })),
       deskOf(kind, key) { const at = locate(kind, key); return at ? { id: at.desk.id, name: at.desk.name } : null; },
       moveTo, createAndMove, show, returnHome,
+      tile: tileAll, autoPlace, isAutoPlaced,
     };
 
     // ---- hosts <-> windows ----
@@ -622,6 +651,7 @@
         }
       }
       if (ev.type === 'busy') { renderBusy(); return; }
+      if (ev.type === 'desks') return;
       if (state) render();
     });
     registry.setDeskProvider(provider);
@@ -671,6 +701,7 @@
   D.phoneQuery?.addEventListener?.('change', () => {
     desksView.render();
     for (const h of root.tabHosts.all()) h.render();
+    root.tabHosts.emit?.({ type: 'desks' });
     if (phone() && !view.classList.contains('hidden')) root.switchView?.('claude');
   });
   root.addEventListener?.('beforeunload', () => desksView.flush());

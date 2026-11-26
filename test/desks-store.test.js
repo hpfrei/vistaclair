@@ -158,7 +158,7 @@ test('handler: desks:state on connect, every change broadcast to all, refusals t
   const sent = [];
   const ws = { send: (s) => sent.push(JSON.parse(s)) };
   h.onConnect(ws);
-  assert.deepStrictEqual(sent[0], { type: 'desks:state', state: { version: 1, desks: [] } });
+  assert.deepStrictEqual(sent[0], { type: 'desks:state', state: { version: 1, desks: [], placed: [] } });
   h.handleMessage(ws, { type: 'desks:create', id: 'A', name: 'Alpha' });
   h.handleMessage(ws, { type: 'desks:move', deskId: 'A', kind: 'cli', key: 'k' });
   assert.strictEqual(broadcasts.length, 2);
