@@ -7,6 +7,9 @@
 //   desks:return  { kind, key }             desks:rekey { kind, from, to }
 //   desks:window  { deskId, kind, key, patch: { geom?, z?, minimized?, maximized?, title? } }
 //   desks:windows { deskId, windows: [{ kind, key, patch }] }
+//   desks:autoPlace { name, tabs: [{ kind, key, title? }], tile?, reqId? } — the
+//     group goes on the desk called `name` (found or created), tiled, once:
+//     answered to the sender with desks:autoPlaced { reqId, ok, placed, deskId }
 //   desks:get     {}  (this socket only)
 // A refused change answers desks:error { op, error } to the sender only.
 const path = require('path');
@@ -35,6 +38,12 @@ function create(broadcaster, { file, store } = {}) {
 
   function handleMessage(ws, msg) {
     if (msg.type === 'desks:get') { ws.send(JSON.stringify(stateMsg())); return; }
+    if (msg.type === 'desks:autoPlace') {
+      const r = desks.autoPlace(msg) || { ok: false, error: 'refused' };
+      if (!r.ok) ws.send(JSON.stringify({ type: 'desks:error', op: msg.type, error: r.error || 'refused' }));
+      ws.send(JSON.stringify({ type: 'desks:autoPlaced', reqId: msg.reqId || null, ok: !!r.ok, placed: r.placed === true, deskId: r.deskId || null }));
+      return;
+    }
     const fn = OPS[msg.type];
     if (!fn) return;
     const r = desks[fn](msg);

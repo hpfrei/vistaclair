@@ -2567,6 +2567,7 @@
       openFullScreen(name);
       return;
     }
+    window.appDeskPairing?.userOpened(name);
     ensureTab(name);
     switchTab(name);
   }
@@ -2601,6 +2602,7 @@
   // Claude view. On a slave the server may answer `app:slaveEditConfirm`
   // first and the request is replayed from there.
   function openCli(name) {
+    window.appDeskPairing?.userOpened(name);
     const tabId = `app-${name}`;
     const cli = window.cliModule;
     if (cli?.tabs?.has(tabId)) {

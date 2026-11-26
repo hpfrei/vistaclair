@@ -462,7 +462,7 @@ function init(ctx) {
     get cspReady() { return cspReadyEnabled(); },
     clientModules: [
       // apps.js first: it defines vcAct, which the later modules render through.
-      { styles: ['/pro/apps.css', '/pro/apps-console.css'], scripts: ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js'] }
+      { styles: ['/pro/apps.css', '/pro/apps-console.css'], scripts: ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js', '/pro/app-desk-pairing.js'] }
     ],
     // Declared public route — Google redirects here cross-site, so the SameSite
     // cookie isn't sent. Replaces the stale hardcoded regex that used to live in

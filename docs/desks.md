@@ -21,6 +21,7 @@ Files:
 | `public/desks.js`, `public/desks.css` | the Desks view and window manager (`window.desksView`) |
 | `src/desks.js` | the server store, `data/desks.json` |
 | `src/ws/desks-handler.js` | the `desks:*` socket messages |
+| `docs/desks-store.md` | the store, its guarantees, the socket messages, `autoPlace` |
 | `public/cli.js` | the reference user: the CLIs strip on a TabHost |
 
 ## The content contract
@@ -70,6 +71,10 @@ For each tab, a kind gives its TabHost one object:
   to each one.
 - **icon** (optional): the host's `icon` is used for desk title bars and the
   taskbar.
+- **meta()** (optional): an opaque description of the tab, read through
+  `host.meta(key)` (null when absent). The host and Desks never look inside;
+  code that pairs tabs of different kinds does (the CLI gives
+  `{ settings }`). `host.canMove(key)` exposes the `canMove` option.
 - **Busy** is not part of the object: the kind calls `host.setBusy(key, bool)`
   whenever its tab starts or stops working (a CLI streaming). It is how
   Desks learns of it, with no per-kind code. Where the dot shows:
@@ -148,34 +153,8 @@ kind's own parts.
   or `{ divider: true }`. Use `tabContextMenu.open(items, { x, y })` /
   `attach(el, getItems)` for other menus, so they look the same.
 - For CLIs, `extraMenuItems` gives what the × menu gives: Close, Close and
-  remove interaction, and every add-on action from
-  `dashboard.registerTabAction`.
-  Close and remove interaction (`cli:closeTab` with `forget`) deletes the
-  saved session once the tab really closed (a refused close removes nothing)
-  through `deleteSavedOne`, the Sessions tab row's own delete (a worker's run
-  record and worktree go with it; a worker with unfinished work or a dirty
-  worktree is refused as the row's delete refuses it: `cli:actionResult` /
-  `cli:deleteRefused` to the requester), and pushes `cli:savedSessions` to every
-  client. On an **orchestrator** tab it deletes the whole run: the dashboard
-  confirms first (naming the run and its workers; cancel leaves the tab), then
-  sends `cli:closeTab` with `forget` and `deleteRun`, and the server calls
-  `orchestration.deleteRun`, the run card's Delete run (its refusal for a
-  working member or a dirty worktree comes back as `cli:actionResult`
-  `deleteRun` `refused` and is asked again with `force`). Without `deleteRun`
-  the server still refuses an orchestrator. Other clients hear
-  `orchestration:run` `deleted` and the tab list. Every card with a
-  **Delete permanently** (an idle session, a run whose orchestrator is not
-  running) has a **Select** box on that row; with the toolbar's Select all,
-  **Remove selected (N)** sends `cli:deleteSavedSessions { ids, runIds }` after
-  one confirm: each id goes through the single-row delete (`deleteSavedOne` in
-  `src/ws/cli-handler.js`), each run id through `orchestration.deleteRun`
-  unforced. The answer is the refreshed `cli:savedSessions` with `deleted` /
-  `skipped` (a running session, an orchestrator, a worker or run needing a
-  confirm is skipped; use its own Delete), then `cli:deleteSavedSessionsDone
-  { ok, error?, deleted, skipped }`. Until that Done the button is disabled
-  ("Removing N…" with a spinner, the boxes of those cards disabled); the state
-  is module state in `public/cli.js` (survives re-renders), an error shows a
-  toast, and a 60 s timeout clears it and re-requests the list.
+  remove interaction, and every add-on action. Its delete semantics are in
+  [`desks-store.md`](desks-store.md) (CLI tab close and remove).
 
 ### Registry: `window.tabHosts`
 
@@ -190,8 +169,21 @@ Desks (`public/desks.js`) is the provider:
 ```js
 { enabled(), list() → [{ id, name }], deskOf(kind, key) → { id, name } | null,
   moveTo(kind, key, deskId, title), createAndMove(kind, key, name, title),
-  show(kind, key), returnHome(kind, key, { activate }) }
+  show(kind, key), returnHome(kind, key, { activate }),
+  tile(deskId), autoPlace(name, tabs, { show }) → bool, isAutoPlaced(name, tabs) }
 ```
+
+- `tile(deskId)` is the desk's **Tile all**.
+- `autoPlace(name, tabs, { show })` asks the server to put `tabs`
+  (`[{ kind, key, title }]`) on the desk called `name`, found by exact name or
+  created, and tile it. The server records the group, so it happens once for
+  all dashboards and never again after the owner returns or moves a tab
+  (`desks-store.md`). Nothing is sent for a recorded group (`isAutoPlaced`).
+  `show: true` (the caller's own user action here) switches to that desk when
+  the answer says it was placed. The caller decides which tabs belong
+  together; Desks has no per-kind code.
+- The registry emits `{ type: 'desks' }` when the desk state arrives or
+  changes, or the provider's availability does (phone width).
 
 ## Desks view
 
@@ -225,62 +217,11 @@ Desks (`public/desks.js`) is the provider:
   - Its kind has no TabHost here, for example an add-on not installed: a note
     and **Remove from desk**. The entry is kept.
 
-## Never lose a tab
+## Never lose a tab, the store, the socket
 
-Each guarantee has a unit test.
-
-1. **A tab is in exactly one place**: its home strip or one desk window. It
-   always stays listed in its home strip.
-   - Tests: `test/tab-host.test.js`, "a tab on a desk stays in its home strip…".
-2. **Desk state lives on the server**, in `data/desks.json` (`src/desks.js`).
-   - Writes are atomic: a temporary file, then rename.
-   - A corrupt file is moved to `desks.json.corrupt-<ts>`, and the store
-     starts empty without crashing.
-   - Every change is broadcast as `desks:state` to every dashboard.
-   - Geometry saves are debounced (400 ms).
-   - Tests: `test/desks-store.test.js`.
-3. **Restore**: an open tab is mounted, a missing tab gets a placeholder, an
-   unknown kind gets a placeholder, and no entry is dropped silently.
-   - Tests: `test/desks-layout.test.js` (planner) and
-     `test/desks-controller.test.js`.
-4. **Closing a window** (Return here) sends the tab home and does not close
-   it.
-   - Deleting a desk sends its tabs home and shows an Undo toast.
-   - Only a tab's own close closes it, and its window then becomes a
-     placeholder.
-   - Tests: `test/desks-controller.test.js`, `test/desks-cli.test.js`.
-5. **Moving a tab to desk B takes it off desk A.** The store enforces this
-   in move, restore and load.
-   - Tests: `test/desks-store.test.js`, `test/desks-controller.test.js`.
-
-**Phones** (`max-width: 640px`):
-
-- There is no Desks header entry or mobile entry, and no Move to desk item.
-- Desk membership is ignored: every tab shows in its home strip.
-- The desk state is not changed. Crossing back to desktop width puts the
-  tabs back in their windows.
-
-## Socket messages (`desks:*`)
-
-The server sends `desks:state { state }` on connect and after every change.
-`desks:error { op, error }` goes to the sender only.
-
-The client sends:
-
-| Message | Fields |
-|---------|--------|
-| `desks:create` | `{ id, name }` — the client mints `id` (`[A-Za-z0-9_-]{1,64}`), so create + move can go back to back |
-| `desks:rename` | `{ id, name }` |
-| `desks:delete` | `{ id }` |
-| `desks:restore` | `{ desk, index }` — Undo of a delete. Windows whose tab is on another desk by now are skipped |
-| `desks:move` | `{ deskId, kind, key, title?, geom? }` |
-| `desks:return` | `{ kind, key }` |
-| `desks:rekey` | `{ kind, from, to }` |
-| `desks:window` | `{ deskId, kind, key, patch: { geom?, z?, minimized?, maximized?, title? } }` |
-| `desks:windows` | `{ deskId, windows: [{ kind, key, patch }] }` |
-| `desks:get` | `{}` |
-
-State: `{ version: 1, desks: [{ id, name, windows: [{ kind, key, title, geom, z, minimized, maximized }] }] }`.
+The server store (`data/desks.json`), its guarantees (with the test that holds
+each), phones, the `desks:*` messages and `autoPlace` are in
+[`desks-store.md`](desks-store.md).
 
 ## Adding a kind (Inspector, Apps)
 

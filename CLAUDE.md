@@ -17,6 +17,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `src/cli-session*.js`, `src/sdk-session.js`, `src/session-*.js`, `public/cli.js`, `public/sdk-panel.js` | CLI and Agent SDK sessions: launch, resume, uploads, totals, tokens |
 | `src/orchestration.js`, `lib/orchestrator-mcp.js`, `lib/orchestration-hook.js` | orchestrator runs: workers, queue, reports, the run board |
 | `docs/desks.md` | Desks and TabHost: the window manager for second-level tabs |
+| `docs/desks-store.md` | the Desks server store (`src/desks.js`), the `desks:*` socket messages, `autoPlace`, the CLI tab close / remove menu |
 | `src/login.js`, `src/login-routes.js`, `src/auth.js` | dashboard login: the token, one-time links, login challenges and providers (README "Dashboard login") |
 | `src/csp.js`, `SECURITY.md` (Content-Security-Policy) | the CSP of dashboard pages; `public/vendor/README.md` for the vendored libraries |
 | `docs/app-origin-design.md`, `docs/defensive-code-audit.md` | the apps-origin design (not built), the defensive code audit |
