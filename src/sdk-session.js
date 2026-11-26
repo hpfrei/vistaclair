@@ -649,9 +649,10 @@ class SdkSession {
     // The session's billing choice (settings.auth, from the New CLI form);
     // unset follows the global default: the subscription when one is active,
     // else the API key (the claudeAuth pref may say API key first).
-    const { credential, key } = caps.resolveAuth(DATA_HOME, { authMode: s.auth || undefined });
+    const { credential, key, fallback } = caps.resolveAuth(DATA_HOME, { authMode: s.auth || undefined });
     if (!credential) throw new Error('An Agent SDK session needs a Claude credential: add an Anthropic API key on the Models page, or sign in to a Claude subscription (Sign in to Claude, in the dashboard header).');
     this._credential = credential;
+    this._credentialFallback = !!fallback;
     this._authFailNotified = false;
     // Minted per spawn, revoked by _releasePacks when the spawn ends or is refused.
     sessionTokens.revoke(this._sessionToken);
@@ -785,6 +786,10 @@ class SdkSession {
       if (msg.apiKeySource && onKey !== (this._credential === 'api-key')) {
         const want = this._credential === 'api-key' ? 'the API key' : 'the Claude subscription';
         this.emitEvent({ platform: { kind: 'notice', level: 'warning', text: `Claude Code reports its credential as "${msg.apiKeySource}", not ${want}.` } });
+      }
+      if (this._credentialFallback) {
+        this._credentialFallback = false;
+        this.emitEvent({ platform: { kind: 'notice', level: 'warning', text: 'No Claude subscription login was detected, so this session runs on the Anthropic API key and is billed per token. Sign in to Claude (dashboard header) to use the subscription.' } });
       }
       if (typeof msg.model === 'string' && msg.model !== this._initModel) {
         this._initModel = msg.model;

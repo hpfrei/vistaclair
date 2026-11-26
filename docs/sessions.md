@@ -199,6 +199,19 @@ continues the other's. Its exit fires `addExitHook` like a PTY's; the APP.md
 follow-up takes `openCli`'s `engine` and `auth`. Commit pins
 `engine: 'cli'`.
 
+**Which credential a spawn gets** (`resolveAuth`, `src/capabilities.js`): one
+decision for every `claude` spawn. Order: the per-launch `settings.auth` /
+`authMode`, else the Models-page preference (`claudeAuth` in `app-prefs.json`),
+else the subscription. A stored key is used only when one of the first two says
+`apikey`. The single implicit path to the key is the fallback "no subscription
+login and a key exists": `resolveAuth` flags it (`fallback: true`), logs it
+once per 5 minutes (`[auth] No Claude subscription login detected…`), and an SDK
+session shows a warning notice at its init. `claude auth status` is read through
+a cache (`src/claude-auth.js`): a probe that prints nothing (timeout under
+load, crash) keeps the last known login (`failedProbes` counts them), and a
+login never read yet is unknown, not signed out, so neither triggers the
+fallback; only a printed `loggedIn: false` / non-claude.ai method does.
+
 **agy engine** (`engine: 'agy'`, core `src/agy-session.js`): an orchestration
 worker on Google's Antigravity CLI (`launch_cli` `model: 'neon'`, or `engine:
 'agy'` with a `gemini-…` id), on the owner's Google subscription only. It is an
