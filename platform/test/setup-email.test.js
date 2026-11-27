@@ -204,6 +204,8 @@ test('no inline add form; Add account opens one modal (also when opened twice) a
   const modals = t.d.body.querySelectorAll('.alert-modal-backdrop');
   assert.strictEqual(modals.length, 1, 'opening twice leaves one modal');
   assert.ok(modals[0].querySelector('#emailAddr'), 'the form is in the modal');
+  assert.strictEqual(modals[0].querySelector('.email-modal-title').textContent, 'Add email account');
+  assert.strictEqual(modals[0].querySelector('#emailSaveBtn').textContent, 'Save account');
   assert.ok(modals[0].querySelector('#emailProvider') && modals[0].querySelector('#emailTestBtn') && modals[0].querySelector('#emailSaveBtn'));
   assert.strictEqual(pane(t).querySelector('#emailAddr'), null);
 
@@ -238,6 +240,8 @@ test('Edit asks for the credentials and fills the same modal', opts, () => {
   const t = openEmail();
   t.send({ type: 'app:setup:emailCredentials', credentials: { email: 'a@example.com', username: 'a', password: 'pw', provider: 'fastmail', imap: { host: 'imap.fastmail.com', port: 993, tls: true }, smtp: { host: 'smtp.fastmail.com', port: 465, tls: true } } });
   assert.strictEqual(t.d.body.querySelectorAll('.alert-modal-backdrop').length, 1);
+  assert.strictEqual(t.d.body.querySelector('.email-modal-title').textContent, 'Edit email account');
+  assert.strictEqual(t.d.getElementById('emailSaveBtn').textContent, 'Save changes');
   assert.strictEqual(t.d.getElementById('emailAddr').value, 'a@example.com');
   assert.strictEqual(t.d.getElementById('emailImapHost').value, 'imap.fastmail.com');
 });
