@@ -158,7 +158,7 @@ First-class media AI. Keys are managed by the platform (OpenAI, xAI and Google o
 **Choosing a model — the same for `ai.tts`, `ai.transcribe`, `ai.image` and `ai.sfx`.** Every call has a default and every default can be overridden per call:
 1. `model` — a catalog model id (`ai.mediaModels` lists them; `'provider/model'` also works). The vendor follows from the model: never pick an endpoint yourself.
 2. `provider` alone (`'openai'`, `'xai'`, `'google'`) — that vendor's default model for the call.
-3. Neither — the **platform default** the owner set in Apps → Setup → AI Config (model plus voice / format / language / aspect ratio / size). Omit `model` unless your app lets the user choose.
+3. Neither — the **platform default** the owner set in Setup → AI Config (model plus voice / format / language / aspect ratio / size). Omit `model` unless your app lets the user choose.
 
 The params are **provider-neutral**: `voice`, `format`, `speed`, `language`, `instructions`, `aspectRatio`, `size` are translated to each vendor's own field names. A param the chosen model cannot honour is not sent and is listed in the result's `ignored` array (e.g. `instructions` on xAI) — check it rather than assuming. A value outside the model's range (format, size, aspect ratio, length) throws. A `model` that is unknown, of the wrong kind, or gone at the vendor **throws** and alerts the owner — keeping a stored model current is your app's job, so let the user re-pick (`<vc-model-picker kind="…">`) instead of hard-coding ids.
 
@@ -229,7 +229,7 @@ Automatic preprocessing (on by default), tuned for transcription accuracy: (1) *
 <!-- API:DETAIL key=audio-sfx -->
 #### Sound effects — `ai.sfx`
 
-Key: the owner's ElevenLabs key (Setup → AI Config). `durationSeconds` 0.5–30 (omit = the model decides); `promptInfluence` 0–1 (higher follows the prompt literally); `loop: true` asks for a seamless loop (model `eleven_text_to_sound_v2` only — a looping call that names no model gets it; a model that cannot loop lists `loop` in `ignored`). Formats: `mp3` (audio/mpeg, smallest, plays everywhere), `wav` (audio/wav), `ogg` (audio/ogg, Opus), `pcm` (audio/L16: raw 16-bit little-endian mono, rate in `sampleRate`). **A looping call with no `format` returns `wav`**: an mp3 encoder pads the start and end with silence, which leaves a gap at the loop point. `sampleRate` (8000–48000, default 44100) is for `wav` / `pcm` only; 44.1 kHz needs the owner's ElevenLabs Pro plan, otherwise the call is repeated once at 24 kHz and `sampleRate` says so. `durationSeconds` of the result is measured from the output. The platform default (model, format, durationSeconds, promptInfluence) is set in Apps → Setup → AI Config; a param on the call wins. Metered per generated second.
+Key: the owner's ElevenLabs key (Setup → AI Config). `durationSeconds` 0.5–30 (omit = the model decides); `promptInfluence` 0–1 (higher follows the prompt literally); `loop: true` asks for a seamless loop (model `eleven_text_to_sound_v2` only — a looping call that names no model gets it; a model that cannot loop lists `loop` in `ignored`). Formats: `mp3` (audio/mpeg, smallest, plays everywhere), `wav` (audio/wav), `ogg` (audio/ogg, Opus), `pcm` (audio/L16: raw 16-bit little-endian mono, rate in `sampleRate`). **A looping call with no `format` returns `wav`**: an mp3 encoder pads the start and end with silence, which leaves a gap at the loop point. `sampleRate` (8000–48000, default 44100) is for `wav` / `pcm` only; 44.1 kHz needs the owner's ElevenLabs Pro plan, otherwise the call is repeated once at 24 kHz and `sampleRate` says so. `durationSeconds` of the result is measured from the output. The platform default (model, format, durationSeconds, promptInfluence) is set in Setup → AI Config; a param on the call wins. Metered per generated second.
 
 ```js
 const sfx = await Bridge.call('ai.sfx', { prompt: 'heavy wooden door slamming', durationSeconds: 2 });
@@ -302,7 +302,7 @@ From routes.js: `ctx.webSearch(params)` — same shape.
 <!-- /API:SECTION -->
 <!-- API:SECTION key=music -->
 ### Local Music Generation (MusicGen — optional extra)
-Text→music and beat analysis running **locally** (Meta MusicGen on CPU, no API keys). Requires the "Local music generation" extra installed via Apps > Setup > Extras — check availability with `ai.music.status` before offering the feature (`installed: false` → tell the user to enable it in Setup > Extras).
+Text→music and beat analysis running **locally** (Meta MusicGen on CPU, no API keys). Requires the "Local music generation" extra installed via Setup > Extras — check availability with `ai.music.status` before offering the feature (`installed: false` → tell the user to enable it in Setup > Extras).
 
 - `ai.music.status()` — `{ installed, queue: { running, pending } }`.
 - `ai.music.generate({ prompt, duration?, seed?, model?, continueFrom?, out? })` — **job-shaped**: returns `{ jobId }` immediately, because CPU generation takes minutes (~2–6 min per 30 s clip). Track it like any job (`jobs.get`, `job:update` bridge events); the job result is `{ out, duration, model, seed }` with `out` app-relative (default `.data/music/<ts>.wav`, WAV 32 kHz mono). `duration` max 30 s per call; for longer beds chain calls with `continueFrom: previousOut` (windowed continuation). `model`: `'small'` (default) or `'medium'`. Generations are **queued platform-wide** (one at a time) — the job label shows queue position.
@@ -367,7 +367,7 @@ router.use(async (req, res, next) => { try { await ready; next(); } catch (e) { 
 
 Do **not** attach `.catch()` to the `ready` promise you gate on (e.g. `const ready = ctx.ensureSchema([...]).catch(console.warn)`) — that swallows the rejection, so the gate always passes and routes run against a broken schema. If you must log, re-throw inside the catch.
 
-**Auto-provisioning:** the platform installs MariaDB, creates an admin user and provisions per-app databases from the Setup panel. If the DB is not connected, direct the user to Apps > Setup. Never install `mariadb` or `mysql2` in the app.
+**Auto-provisioning:** the platform installs MariaDB, creates an admin user and provisions per-app databases from the Setup panel. If the DB is not connected, direct the user to the Setup tab. Never install `mariadb` or `mysql2` in the app.
 
 #### Time, expiry & DB-side computation
 
@@ -2072,7 +2072,7 @@ Chromium, so it works on a server with no display and no system Chrome.
 > **Opt-in only.** Wire Telegram into an app **only when the user explicitly asks for it**
 > (e.g. "send me Telegram alerts", "control this from Telegram", "make this a Telegram bot").
 > Never add Telegram on your own initiative. Each app has its **own** bot — the user pastes
-> a bot token (from @BotFather) under **Apps → Setup → Telegram** and binds it to this app.
+> a bot token (from @BotFather) under **Setup → Telegram** and binds it to this app.
 > If `ctx.telegram.configured()` / `Bridge.call('telegram.status')` reports `configured: false`,
 > tell the user to add a bot token in Setup; do not hardcode tokens.
 
@@ -2404,7 +2404,7 @@ gate. The owner can link Telegram or attach email to this account like any other
 
 > **Opt-in only.** Wire WhatsApp into an app **only when the user explicitly asks for it**.
 > Each app has its **own** WhatsApp Business number. The user pastes a **Phone Number ID**,
-> **Access Token**, and **App Secret** (from Meta for Developers) under **Apps → Setup →
+> **Access Token**, and **App Secret** (from Meta for Developers) under **Setup →
 > WhatsApp** and binds it to this app, then copies the generated **Callback URL** + **Verify
 > Token** into Meta's webhook config. If `ctx.whatsapp.configured()` /
 > `Bridge.call('whatsapp.status')` reports `configured: false`, tell the user to add credentials
@@ -2484,7 +2484,7 @@ one identity. There is **no WhatsApp mini-app surface** (unlike Telegram WebApps
 Read-only lookup of **another app's** messaging front doors — for showcase/directory apps that
 render "Try it" links or QR codes for sibling apps whose front door is a messaging bot. Answered
 entirely from the platform's binding store (the bot identity is cached when the owner binds the
-token in Apps → Setup), so it is cheap, never hits Telegram/Meta, and **works even when the
+token in Setup), so it is cheap, never hits Telegram/Meta, and **works even when the
 target app is stopped**. Identity fields only — token/secret material is never exposed.
 
 - Frontend: `Bridge.call('apps.access', { app: '<appName>' })`
@@ -2774,12 +2774,12 @@ The `ctx` object provides:
 
 ## Toolchains
 
-Heavy platform extras an app shells out to (Android SDK, Blender, Rust, Godot, Unity), at fixed `/opt` paths, installed from Apps → Setup → Extras.
+Heavy platform extras an app shells out to (Android SDK, Blender, Rust, Godot, Unity), at fixed `/opt` paths, installed from Setup → Extras.
 
 <!-- API:DETAIL key=toolchains -->
 ### Toolchains (platform extras with fixed paths)
 
-**The rule.** A toolchain lives at a fixed path under `/opt/vistaclair-<name>/`. Reference that path — never a PATH lookup (a box may carry another `blender` or `java` on PATH: a snap, a distro package, the wrong JDK). Declare it in `manifest.json` → `"toolchains": ["android" | "blender" | "rust" | "godot" | "unity"]`; that is a badge on the app's row showing whether this host has it, **not a gate** — nothing stops the app starting without it. So the app checks for the file itself and fails loudly with `<tool> toolchain missing — install under Apps → Setup → Extras`, never a stack trace or a silent fallback.
+**The rule.** A toolchain lives at a fixed path under `/opt/vistaclair-<name>/`. Reference that path — never a PATH lookup (a box may carry another `blender` or `java` on PATH: a snap, a distro package, the wrong JDK). Declare it in `manifest.json` → `"toolchains": ["android" | "blender" | "rust" | "godot" | "unity"]`; that is a badge on the app's row showing whether this host has it, **not a gate** — nothing stops the app starting without it. So the app checks for the file itself and fails loudly with `<tool> toolchain missing — install under Setup → Extras`, never a stack trace or a silent fallback.
 
 **Android** (`"android"`, extra `android-build`) — bootstrap only: OpenJDK 17, cmdline-tools, licences, platform-tools. Source `/opt/vistaclair-android/bin/android-env` (exports `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `PATH`). The SDK platform and build-tools belong to the app (except the three Godot pins, which the `godot` extra installs — see **Godot**): pin them in an app-side shim next to the gradle files and install them with `sdkmanager` on the first build. Pattern: my-cams `bin/apk-env` (sources `android-env`, falls back to caller-exported vars, pins the frozen versions), sourced by `bin/apk-build`.
 
@@ -2832,7 +2832,7 @@ The crate lives in the app (e.g. `native/`), with these files committed: `Cargo.
 
 | Path under `/opt/vistaclair-godot/` | What |
 |---|---|
-| `bin/godot` | The wrapper — always run this. Execs `versions/$VC_GODOT_VERSION/Godot_v<ver>-stable_linux.x86_64` (default 4.7.2); exit 127 + `install under Apps → Setup → Extras` when that version is absent |
+| `bin/godot` | The wrapper — always run this. Execs `versions/$VC_GODOT_VERSION/Godot_v<ver>-stable_linux.x86_64` (default 4.7.2); exit 127 + `install under Setup → Extras` when that version is absent |
 | `bin/godot-env` | Source it: exports `VC_GODOT_ROOT`, `VC_GODOT_VERSION`, `VC_GODOT` (the wrapper), `VC_GODOT_VENDORS` (`vendors/5.1.0/asset/addons/godotopenxrvendors`), and defines `vc_godot_release_signing <keystore path> <alias> <password>` (see **Release signing** below) |
 | `README.md` | The same orientation in short, including the signed release export |
 | `versions/4.7.2/editor_data/export_templates/4.7.2.stable/` | ALL export templates: android (debug/release APK + `android_source.zip` for gradle builds), linux, windows, macos, ios, web |
@@ -2868,5 +2868,5 @@ Signing: add `"com.vistaclair.build": "file:/opt/vistaclair-unity/packages/com.v
 
 Rust P/Invoke (with the `rust` extra: `aarch64-linux-android` + `cargo-ndk`): a `crate-type = ["cdylib"]` crate with `#[no_mangle] pub extern "C" fn …`; `. /opt/vistaclair-rust/bin/rust-env`, then `cargo build --release --locked` (host, for editor-time calls) and `ANDROID_NDK_HOME="$VC_UNITY_ANDROID/NDK" cargo ndk -t arm64-v8a -P 29 build --release --locked`. Copy `target/aarch64-linux-android/release/lib<name>.so` to `Assets/Plugins/Android/arm64-v8a/` (importer: Android, CPU ARM64) and the host `.so` to `Assets/Plugins/x86_64/` (importer: Editor, Linux x86_64); gitignore both. C#: `[DllImport("<name>")] static extern int f(int a);` (no `lib`, no `.so`). The APK carries `lib/arm64-v8a/lib<name>.so`.
 
-Licence: Unity Personal (or a Pro / Industry serial the owner stored) of the user the apps run as, kept in `~/.config/unityhub/`. The app sees only `bin/unity` exit 3 with `unity: no active Unity licence for <user> — the owner signs in once: Apps → Setup → Extras → Unity` on stderr (and `bin/unity-license status`: exit 0 active, 3 not): then stop and report `Unity licence missing — sign in under Apps → Setup → Extras → Unity`; never sign in, activate or run `bin/unity-license login` / `activate` from the app. The owner does it on the dashboard of the machine that builds: Setup → Extras → Unity → **Sign in to Unity** opens Unity's approval page in a new tab (or shows the link to open on any device), and the licence activates once approved. The platform re-activates a lapsed licence itself (`bin/unity` before each run, and an hourly check), and alerts the owner when it cannot (signed out).
+Licence: Unity Personal (or a Pro / Industry serial the owner stored) of the user the apps run as, kept in `~/.config/unityhub/`. The app sees only `bin/unity` exit 3 with `unity: no active Unity licence for <user> — the owner signs in once: Setup → Extras → Unity` on stderr (and `bin/unity-license status`: exit 0 active, 3 not): then stop and report `Unity licence missing — sign in under Setup → Extras → Unity`; never sign in, activate or run `bin/unity-license login` / `activate` from the app. The owner does it on the dashboard of the machine that builds: Setup → Extras → Unity → **Sign in to Unity** opens Unity's approval page in a new tab (or shows the link to open on any device), and the licence activates once approved. The platform re-activates a lapsed licence itself (`bin/unity` before each run, and an hourly check), and alerts the owner when it cannot (signed out).
 <!-- /API:DETAIL -->

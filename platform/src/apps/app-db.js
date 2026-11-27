@@ -161,7 +161,7 @@ async function testConnection(cfg) {
 }
 
 async function query(sql, params, database) {
-  if (!pool) throw new Error('Database not connected. Configure in Apps > Setup.');
+  if (!pool) throw new Error('Database not connected. Configure in the Setup tab.');
   const conn = await pool.getConnection();
   try {
     if (database) await conn.query(`USE \`${database.replace(/`/g, '``')}\``);

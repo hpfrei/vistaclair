@@ -28,7 +28,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `docs/print.md` | local printing: `platform-print.js`, `ctx.print`, the Setup → Drucker panel (`public/apps.js`, `printSetup`), CUPS, the daily page cap |
 | `docs/sites.md` | an app's sites (`site-runner.js`, `sites*.js`, `capabilities/sites.js`): manifest `sites`, the runner and its fence, the supervisor, snapshots, the `/s/<app>/<site>/` byte-proxy, deploy hash restart, the Sites tab |
 | `docs/analytics.md` | site analytics (`site-analytics.js`, `analytics*.js`, `capabilities/analytics.js`, `public/vc-analytics.js`): the opt-in, capture and the spool, the visitor hash and its salt, the GeoIP table, the `vc_platform_analytics` tables, ingest, rollup and prune, `ctx.analytics`, `<vc-analytics>`, the access-log import |
-| `docs/apps-view.md` | the dashboard's Apps tab: the grouped apps table, its columns and actions, the Setup button in the tab strip (`public/apps.js`) |
+| `docs/apps-view.md` | the dashboard's Apps tab: the grouped apps table, its columns and actions (`public/apps.js`); the top-level Setup tab (`public/setup-tab.js`, content in `public/apps.js`) |
 | `docs/ai-read-scope.md` | `readRoots` of an aiPrompt run: which paths a run granted a file tool may touch, the PreToolUse hook, defaults per caller (`ai-read-scope.js`) |
 | `docs/app-tools.md` | the MCP broker, `authorizeToolCall`, the tool contract, app-to-app dependencies, tool grants for orchestration runs |
 | `docs/tool-jobs-artifacts.md` | long-running job tools (ledger, routes, the Horst route), the artifact store, `/pro/artifacts/:id` and the artifact agent tools |

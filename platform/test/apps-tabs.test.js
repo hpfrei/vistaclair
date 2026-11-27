@@ -54,6 +54,7 @@ function patchHtml(El) {
         if (a[1].startsWith('data-')) el.dataset[a[1].slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
         else if (a[1] === 'class') el.className = v;
         else if (a[1] === 'id') el.id = v;
+        else if (a[1] === 'style') { for (const decl of v.split(';')) { const [k, ...r] = decl.split(':'); if (r.length) el.style[k.trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = r.join(':').trim(); } }
         else { el.attrs[a[1]] = v; el[a[1]] = v; }
       }
       top.appendChild(el);
@@ -80,7 +81,7 @@ function patchHtml(El) {
   });
 }
 
-function setup({ apps = [], desks = null } = {}) {
+function setup({ apps = [], desks = null, header = false } = {}) {
   const { makeDom } = require(path.join(CORE, 'test', 'desks-fake-dom.js'));
   const dom = makeDom();
   const d = dom.doc;
@@ -88,6 +89,15 @@ function setup({ apps = [], desks = null } = {}) {
   d.head = d.createElement('head');
   const mk = (id) => { const e = d.createElement('div'); e.id = id; d.body.appendChild(e); return e; };
   const headerTabs = mk('headerTabs');
+  if (header) {
+    // The dashboard's header as core ships it: the tabs, a separator, the
+    // views behind them (public/index.html).
+    for (const v of ['home', 'claude', 'directories']) {
+      const b = d.createElement('button'); b.className = 'header-tab'; b.dataset.view = v; headerTabs.appendChild(b);
+      mk('view-' + v);
+    }
+    const sepEl = d.createElement('span'); sepEl.className = 'header-tab-sep'; headerTabs.appendChild(sepEl);
+  }
 
   const sent = [];
   const handlers = {};
@@ -104,14 +114,22 @@ function setup({ apps = [], desks = null } = {}) {
       registerView: (v, fn) => { views[v] = fn; },
     },
   };
+  window.location = { origin: 'http://localhost:3456', search: '', href: 'http://localhost:3456/', reload() {} };
   const ctx = {
     window, document: d, console, CSS: { escape: (s) => String(s) },
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     requestAnimationFrame: () => 0, ResizeObserver: class { observe() {} disconnect() {} },
-    location: { search: '', reload() {} }, navigator: {}, URLSearchParams,
+    location: window.location, navigator: {}, URLSearchParams,
     localStorage: window.localStorage, sessionStorage: window.localStorage,
+    crypto: require('node:crypto').webcrypto, history: { state: null, replaceState() {} },
   };
   ctx.globalThis = ctx;
+  // Core's switchView (public/core.js): show one [id^="view-"], light its header tab, call its callback.
+  ctx.switchView = (view) => {
+    for (const t of headerTabs.querySelectorAll('.header-tab')) t.classList.toggle('active', t.dataset.view === view);
+    for (const el of d.body.children.filter((c) => (c.id || '').startsWith('view-'))) el.style.display = el.id === 'view-' + view ? '' : 'none';
+    if (views[view]) views[view]();
+  };
   // Browser globals that are window properties.
   for (const k of ['vcAct', 'spendAdmin']) Object.defineProperty(ctx, k, { get: () => window[k], configurable: true });
   window.document = d;
@@ -121,6 +139,10 @@ function setup({ apps = [], desks = null } = {}) {
   run(path.join(CORE, 'public', 'tab-host.js'));
   if (desks) window.tabHosts.setDeskProvider(desks);
   run(path.join(__dirname, '..', 'public', 'apps.js'));
+  if (header) {
+    run(path.join(__dirname, '..', 'public', 'horst-tab.js'));
+    run(path.join(__dirname, '..', 'public', 'setup-tab.js'));
+  }
 
   const send = (msg) => handlers['app:'](msg);
   send({ type: 'app:list', apps });
@@ -128,7 +150,7 @@ function setup({ apps = [], desks = null } = {}) {
   const strip = d.getElementById('appsTabStrip');
   const content = d.getElementById('apps-content');
   const tabButtons = () => strip.querySelectorAll('.view-tab[data-tab-key]');
-  return { window, d, dom, sent, send, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
+  return { window, switchView: ctx.switchView, d, dom, sent, send, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
 }
 
 const APPS = [
@@ -239,4 +261,67 @@ test('a tab on a desk is left alone by the home area; its click goes to the wind
   assert.strictEqual(t.host.get('alpha').root.parentNode, body);
   assert.notStrictEqual(t.host.get('alpha').root.style.display, 'none');
   assert.strictEqual(t.host.get('beta').root.style.display, 'none');
+});
+
+// --- Platform Setup is its own header tab (public/setup-tab.js), not an Apps-strip button ---
+
+const setupViews = (d) => d.body.querySelectorAll('#view-setup');
+
+test('the header has a Setup tab right after Horst; the Apps strip has no Setup button', opts, () => {
+  const t = setup({ apps: APPS, header: true });
+  const tabs = t.d.getElementById('headerTabs').querySelectorAll('.header-tab');
+  const order = tabs.map((b) => b.dataset.view);
+  const i = order.indexOf('horst');
+  assert.ok(i >= 0, 'Horst tab exists');
+  assert.strictEqual(order[i + 1], 'setup', `Setup directly after Horst: ${order.join(',')}`);
+  assert.strictEqual(setupViews(t.d).length, 1, 'one #view-setup');
+  assert.strictEqual(t.strip.querySelector('.apps-setup-btn'), null);
+  assert.strictEqual(t.d.getElementById('appsSetupBtn'), null);
+  assert.strictEqual(t.d.getElementById('appsSetupSlot'), null);
+  assert.ok(!/Setup/.test(t.strip.innerHTML || ''), 'no Setup text in the Apps strip');
+  // The tab carries the status dot.
+  const tab = tabs[i + 1];
+  assert.ok(/setup-tab-dot/.test(tab.innerHTML), 'status dot in the tab');
+});
+
+test('appsModule.showSetup(pane) shows the Setup view on that pane, once', opts, () => {
+  const t = setup({ apps: APPS, header: true });
+  t.mod.showSetup('extras');
+  const view = t.d.getElementById('view-setup');
+  assert.notStrictEqual(view.style.display, 'none', 'the Setup view is shown');
+  assert.strictEqual(t.d.getElementById('view-apps').style.display, 'none');
+  assert.ok(t.d.getElementById('headerTabs').querySelector('.header-tab[data-view="setup"]').classList.contains('active'));
+  const active = view.querySelectorAll('.setup-nav-item.active');
+  assert.strictEqual(active.length, 1);
+  assert.strictEqual(active[0].dataset.tab, 'extras');
+  assert.ok(t.d.getElementById('setupPane-extras').classList.contains('active'));
+  assert.ok(!t.d.getElementById('setupPane-system').classList.contains('active'));
+  assert.ok(t.sent.some((m) => m.type === 'app:extras:status'), 'the Extras pane loads its state');
+
+  const panel = view.querySelector('.setup-modal');
+  t.mod.showSetup('extras');
+  t.mod.showSetup('accounts');
+  assert.strictEqual(setupViews(t.d).length, 1, 'no second #view-setup');
+  assert.strictEqual(view.querySelectorAll('.setup-modal').length, 1, 'no second Setup panel');
+  assert.strictEqual(view.querySelector('.setup-modal'), panel, 'the panel is kept, not rebuilt');
+  assert.strictEqual(view.querySelectorAll('.setup-nav-item.active')[0].dataset.tab, 'accounts');
+  assert.strictEqual(view.querySelectorAll('.setup-close-x').length, 0, 'a view, not a modal: no close button');
+  assert.strictEqual(t.d.body.querySelectorAll('.alert-modal-backdrop').length, 0, 'no modal backdrop');
+});
+
+test('leaving and re-entering Setup keeps the pane; a changed db rebuilds it on the pane it was on', opts, () => {
+  const t = setup({ apps: APPS, header: true });
+  t.mod.showSetup('extras');
+  const view = t.d.getElementById('view-setup');
+  const panel = view.querySelector('.setup-modal');
+  t.switchView('apps');
+  t.switchView('setup');
+  assert.strictEqual(view.querySelector('.setup-modal'), panel, 'unchanged state: same panel');
+  assert.strictEqual(view.querySelectorAll('.setup-nav-item.active')[0].dataset.tab, 'extras');
+  t.send({ type: 'app:db:status', connected: true, config: { host: 'h', port: 3306 } });
+  t.switchView('apps');
+  t.switchView('setup');
+  assert.notStrictEqual(view.querySelector('.setup-modal'), panel, 'rebuilt for the new db state');
+  assert.strictEqual(view.querySelectorAll('.setup-modal').length, 1);
+  assert.strictEqual(view.querySelectorAll('.setup-nav-item.active')[0].dataset.tab, 'extras');
 });

@@ -73,7 +73,7 @@ namespace Vistaclair.Build
             }
             var debug = DebugKeystore();
             if (!File.Exists(debug))
-                throw new BuildFailedException("no UNITY_ANDROID_KEYSTORE_PATH and no shared debug keystore at " + debug + " — install the unity extra under Apps → Setup → Extras");
+                throw new BuildFailedException("no UNITY_ANDROID_KEYSTORE_PATH and no shared debug keystore at " + debug + " — install the unity extra under Setup → Extras");
             Apply(debug, "android", "androiddebugkey", "android");
             Debug.Log("[vistaclair.build] Android signing: the shared debug keystore " + debug);
         }

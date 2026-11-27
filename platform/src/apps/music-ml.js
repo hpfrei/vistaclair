@@ -32,7 +32,7 @@ function status() {
 
 function requireInstalled() {
   if (!installed()) {
-    throw new Error('Music generation not installed — enable it in Apps > Setup > Extras.');
+    throw new Error('Music generation not installed — enable it in Setup > Extras.');
   }
 }
 
@@ -98,7 +98,7 @@ function generate({ prompt, duration = 30, seed, model = 'small', continueFrom, 
 // venv + wrapper, not the MusicGen weights, so it works mid-install too.
 function analyze({ file, tightness, signal }) {
   if (!fs.existsSync(BEATGRID)) {
-    throw new Error('Music analysis not installed — enable "Local music generation" in Apps > Setup > Extras.');
+    throw new Error('Music analysis not installed — enable "Local music generation" in Setup > Extras.');
   }
   if (!file) throw new Error('music.analyze requires file');
   if (!fs.existsSync(file)) throw new Error('audio file not found: ' + file);

@@ -28,7 +28,7 @@ const appBridge = require('../app-bridge');
 const horstBrain = require('./horst-brain');
 
 const DB = 'vc_platform_memory'; // artifacts live beside the facts they feed
-const NOT_READY_MSG = 'Artifacts need the database — connect it in Apps > Setup.';
+const NOT_READY_MSG = 'Artifacts need the database — connect it in the Setup tab.';
 const DEFAULT_DOC_TYPES = ['receipt', 'bill', 'contract', 'warranty', 'ticket', 'tax', 'medical', 'id', 'other'];
 
 let _appsDir = null;

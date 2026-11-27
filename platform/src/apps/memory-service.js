@@ -39,7 +39,7 @@ function vecText(v) {
 // ---------------------------------------------------------------------------
 async function conn() {
   const pool = appDb.getPool();
-  if (!pool) throw new Error('Database not connected. Configure in Apps > Setup.');
+  if (!pool) throw new Error('Database not connected. Configure in the Setup tab.');
   const c = await pool.getConnection();
   await c.query(`USE \`${DB}\``);
   return c;

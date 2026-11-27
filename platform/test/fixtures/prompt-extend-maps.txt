@@ -10,7 +10,7 @@ manifest.json
 routes.js
 public/index.html
 - **Environment**: ENV-STUB
-Platform extras (user-installable via Apps > Setup > Extras): x: installed
+Platform extras (user-installable via Setup > Extras): x: installed
 - **Sudo**: You have passwordless sudo access. You can install system packages (sudo apt-get install -y ...), manage systemd services, and modify system configuration.
 
 ## Current APP.md
@@ -383,7 +383,7 @@ capability's section (`ctx.dbQuery` → `db`, `ctx.events` → `events`, `ctx.re
 
 ## Toolchains
 
-Heavy platform extras an app shells out to (Android SDK, Blender, Rust, Godot, Unity), at fixed `/opt` paths, installed from Apps → Setup → Extras.
+Heavy platform extras an app shells out to (Android SDK, Blender, Rust, Godot, Unity), at fixed `/opt` paths, installed from Setup → Extras.
 
 ### Toolchains (platform extras with fixed paths)
 
@@ -391,7 +391,7 @@ Heavy platform extras an app shells out to (Android SDK, Blender, Rust, Godot, U
 
 
 
-No MariaDB connection is configured. The user can set it up in Apps > Setup.
+No MariaDB connection is configured. The user can set it up in the Setup tab.
 
 ## APP.md Maintenance — Mandatory
 

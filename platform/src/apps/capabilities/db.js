@@ -26,7 +26,7 @@ module.exports = {
       dbQuery: (sql, params) => appDb.query(sql, params, appDb.getAppDb(name)?.database),
       async provisionDb() {
         if (appDb.getAppDb(name)) return appDb.getAppDb(name);
-        if (!appDb.getPool()) throw new Error('Database not connected. Configure in Apps > Setup.');
+        if (!appDb.getPool()) throw new Error('Database not connected. Configure in the Setup tab.');
         return appDb.provisionApp(name);
       },
       // Provision + run DDL serially. Replaces the provisionDb/CREATE TABLE IIFE
@@ -51,7 +51,7 @@ module.exports = {
     'db.status': async () => require('../app-db').status(),
     'db.provision': async (app) => {
       const appDb = require('../app-db');
-      if (!appDb.getPool()) throw new Error('Database not connected. Configure in Apps > Setup.');
+      if (!appDb.getPool()) throw new Error('Database not connected. Configure in the Setup tab.');
       const existing = appDb.getAppDb(app.name);
       if (existing) return existing;
       try { return await appDb.provisionApp(app.name); }

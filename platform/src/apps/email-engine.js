@@ -115,7 +115,7 @@ function setAccountSettings(email, updates) {
 // ---------------------------------------------------------------------------
 async function conn() {
   const pool = appDb.getPool();
-  if (!pool) throw new Error('Email engine not ready — configure database in Apps > Setup');
+  if (!pool) throw new Error('Email engine not ready — configure database in Setup');
   const c = await pool.getConnection();
   await c.query(`USE \`${DB}\``);
   return c;
@@ -1262,7 +1262,7 @@ async function folderCounts({ account } = {}) {
 
 // Provider-dispatched manual sync (Setup "Sync Now" / bridge email.syncNow).
 async function syncNow(account) {
-  if (!isReady()) throw new Error('Email engine not ready — configure database in Apps > Setup');
+  if (!isReady()) throw new Error('Email engine not ready — configure database in Setup');
   const type = accountType(account);
   const p = providers[type];
   if (!p?.syncNow) throw new Error(`No ${type} sync provider loaded`);

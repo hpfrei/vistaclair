@@ -98,7 +98,7 @@ function substitute(template, vars) {
 
 function formatDbCli(dbInfo) {
   if (!dbInfo || !dbInfo.configured) {
-    return 'No MariaDB connection is configured. The user can set it up in Apps > Setup.';
+    return 'No MariaDB connection is configured. The user can set it up in the Setup tab.';
   }
   if (!dbInfo.database) {
     return "The app's database will be auto-provisioned when the app starts. Use `ctx.provisionDb()` in routes.js to provision on demand.";
@@ -345,7 +345,7 @@ function buildAccountsSummary(appName) {
     if (t.configured) {
       lines.push(`**Telegram bot (this app)**: @${t.botUsername} — configured`);
     } else {
-      lines.push('**Telegram bot (this app)**: none configured (opt-in — only wire Telegram if the user explicitly asks; the user binds a bot token in Apps → Setup → Telegram)');
+      lines.push('**Telegram bot (this app)**: none configured (opt-in — only wire Telegram if the user explicitly asks; the user binds a bot token in Setup → Telegram)');
     }
   } catch { lines.push('**Telegram bot (this app)**: unavailable'); }
   lines.push('\nMail and calendar data for all these accounts is already synced by the platform engines — access it via `ctx.email.*` / `ctx.calendar.*` (or `email.*`/`calendar.*` bridge calls), never raw IMAP/SMTP/Gmail/Calendar APIs. Other surfaces: `ctx.googleAuth.*` (non-mail Google APIs) and `ctx.telegram.*` (see API Reference).');
@@ -520,7 +520,7 @@ function buildPrompt(action, { appName, description, userRequest, proxyPort, dbI
     const extras = require('./platform-extras').list()
       .map((x) => `${x.id}: ${x.installed ? 'installed' : x.installing ? 'installing' : 'NOT installed'}`)
       .join(', ');
-    envSummary += `\nPlatform extras (user-installable via Apps > Setup > Extras): ${extras}`;
+    envSummary += `\nPlatform extras (user-installable via Setup > Extras): ${extras}`;
   } catch {}
   const scaffolds = readPrompt('_scaffolds');
   const appMdFormat = readPrompt('_appmd-format');

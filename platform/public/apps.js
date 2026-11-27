@@ -157,11 +157,10 @@
   appsView.id = 'view-apps';
   appsView.className = 'hidden';
   appsView.style.display = 'none';
-  // The strip: the fixed All Apps button, the TabHost's tab buttons (placed
-  // before the slot), then the slot holding the Setup button.
+  // The strip: the fixed All Apps button, then the TabHost's tab buttons.
+  // (Platform Setup is its own header tab, injected by setup-tab.js.)
   appsView.innerHTML = '<div class="view-nav" id="appsTabStrip">'
     + '<button class="view-tab active" data-app-tab="grid">All Apps</button>'
-    + '<span id="appsSetupSlot" style="display:contents"></span>'
     + '</div><div id="apps-content"></div>';
   const lastView = document.getElementById('view-directories');
   if (lastView?.nextSibling) lastView.parentNode.insertBefore(appsView, lastView.nextSibling);
@@ -264,7 +263,7 @@
     });
   }
 
-  // Uniform "Applied" confirmation for the Setup modal: shows a green ✓ Applied
+  // Uniform "Applied" confirmation for the Setup tab: shows a green ✓ Applied
   // pill in the status element and pulses the enclosing section card.
   function flashSetupApplied(statusElOrId, message) {
     const el = typeof statusElOrId === 'string' ? document.getElementById(statusElOrId) : statusElOrId;
@@ -353,7 +352,6 @@
     appsHost = window.createTabHost({
       kind: 'apps', label: 'App', icon: '✦', homeView: 'apps',
       stripEl: strip,
-      beforeEl: document.getElementById('appsSetupSlot'),
       contentEl: getContainer(),
       canMove: (key) => !FIXED_TABS.has(key),
       reopen: reopenAppTab,
@@ -377,8 +375,7 @@
     if (!strip) return;
     initTabHost();
     strip.querySelector('[data-app-tab="grid"]')?.classList.toggle('active', apps.activeTab === 'grid');
-    const slot = document.getElementById('appsSetupSlot');
-    if (slot) slot.innerHTML = renderSetupBtn();
+    patchSetupBtn();
     appsHost.render();
   }
 
@@ -575,7 +572,7 @@
     });
   }
 
-  // --- Setup button (right end of the Apps tab strip, visible on every tab) ---
+  // --- Setup header tab: status dot + issue badge (the tab is setup-tab.js's) ---
 
   function accountIssues() {
     const c = apps.connectivity;
@@ -583,7 +580,7 @@
   }
 
   // `?setup=<pane>` (e.g. ?setup=extras — the master's publish warning links a
-  // slave's Unity sign-in here) opens Setup on that pane once, then drops the
+  // slave's Unity sign-in here) opens the Setup tab on that pane once, then drops the
   // parameter from the address.
   let setupDeepLinkDone = false;
   function openSetupDeepLink() {
@@ -607,6 +604,15 @@
     return !!(st && !st.error && !st.active);
   }
 
+  // The pane the header tab opens on: the issue, else the lapsed Unity licence,
+  // else null (keep the pane the owner was on).
+  function setupAttentionPane() {
+    return accountIssues() > 0 ? 'accounts' : unityLicenceAttention() ? 'extras' : null;
+  }
+
+  // The inside of the Setup header tab: dot (warn on account issues or a
+  // missing / lapsed Unity licence, ok when the db is connected, blinking while
+  // accounts are checked), label, issue badge. Patched on every refreshGrid.
   function renderSetupBtn() {
     const issues = accountIssues();
     const unity = unityLicenceAttention();
@@ -616,13 +622,15 @@
     const title = count > 0
       ? [issues > 0 ? `${issues} account issue${issues === 1 ? '' : 's'}` : '', unity ? 'Unity licence missing — sign in under Extras' : ''].filter(Boolean).join(' · ') + ' — click to fix'
       : `Platform setup · db ${apps.db.connected ? 'connected' : 'not configured'}${checking ? ' · checking accounts…' : ''}`;
-    const target = issues > 0 ? ['accounts'] : unity ? ['extras'] : [];
-    return `<button class="vc-btn apps-setup-btn" id="appsSetupBtn" ${vcAct.attrs('click', 'appsModule.showSetup', target)} title="${escHtml(title)}"><span class="vc-dot ${dot}${checking ? ' checking' : ''}"></span>Setup${count > 0 ? `<span class="vc-badge">${count}</span>` : ''}</button>`;
+    return { title, html: `<span class="setup-tab-dot ${dot}${checking ? ' checking' : ''}"></span>Setup${count > 0 ? `<span class="setup-tab-badge">${count}</span>` : ''}` };
   }
 
   function patchSetupBtn() {
-    const el = document.getElementById('appsSetupBtn');
-    if (el) el.outerHTML = renderSetupBtn();
+    const tab = document.querySelector('.header-tab[data-view="setup"]');
+    if (!tab) return;
+    const r = renderSetupBtn();
+    tab.title = r.title;
+    tab.innerHTML = r.html;
   }
 
   function renderStrip() {
@@ -1246,7 +1254,7 @@
     window.horstModule?.fillCardStatus?.();
   }
 
-  // --- Extras (shared render for Setup modal) ---
+  // --- Extras (shared render for Setup tab) ---
 
   // The tab "Sign in to Unity" opened (null when the browser blocked it: the
   // card's link is the fallback). Not persisted: after a reload the link is.
@@ -1425,7 +1433,7 @@
     }
   }
 
-  // --- Account health (shared render for Setup modal) ---
+  // --- Account health (shared render for Setup tab) ---
 
   function refreshSetupAccountHealth() {
     const el = document.getElementById('setupAccountHealth');
@@ -2445,12 +2453,7 @@
   // Open the Apps Guide scrolled to a specific section, with a brief highlight.
   function openHelpAt(anchorId) {
     document.querySelector('.app-tools-modal')?.remove();
-    const setupModal = document.querySelector('.setup-modal');
-    if (setupModal) {
-      window.appsRenderTgAwaiting = null;
-      apps._onSetupOverview = null;
-      (setupModal.closest('.alert-modal-backdrop') || setupModal).remove();
-    }
+    leaveSetupForApps();
     openHelp();
     requestAnimationFrame(() => {
       const panel = panelOf('_help');
@@ -3087,7 +3090,7 @@
   let depsRefreshTimer = null;
 
   function appDepsPaneOpen() {
-    return !!document.getElementById('setupPane-tools-access')?.classList.contains('active');
+    return setupView()?.style.display !== 'none' && !!document.getElementById('setupPane-tools-access')?.classList.contains('active');
   }
 
   // app:deps:changed arrives for every structural change; a burst of them
@@ -3441,12 +3444,64 @@
 
   // --- Platform Setup ---
 
-  function showSetup(initialTab) {
+  // The Setup tab (#view-setup and its header tab are setup-tab.js's). The
+  // view is built once and kept: leaving and coming back keeps the pane and
+  // what was typed. It is rebuilt only when what it was built from (the db
+  // connection, the account issue count) has changed, on the next entry, with
+  // the pane the owner was on. Everything else on a pane is server state.
+  let setupSig = null;
+  let setupRebuildOnDb = false;
+  function setupSignature() {
+    return JSON.stringify([apps.db.connected, apps.db.config || null, accountIssues()]);
+  }
+  function setupView() { return document.getElementById('view-setup'); }
+  function activeSetupPane() {
+    const el = setupView()?.querySelector('.setup-nav-item.active');
+    return el ? el.dataset.tab : null;
+  }
+  function selectSetupPane(pane) {
+    setupView()?.querySelector(`.setup-nav-item[data-tab="${pane}"]`)?.click();
+  }
+  // Build the view if it is missing or stale; select `pane` when given.
+  // Called when the view is shown (core's switchView callback, via
+  // setup-tab.js) and by showSetup.
+  function ensureSetup(pane) {
+    const view = setupView();
+    if (!view) return;
+    const built = !!view.querySelector('.setup-modal');
+    if (!built || setupSig !== setupSignature()) {
+      buildSetup(pane || (built ? activeSetupPane() : null) || undefined);
+      return;
+    }
+    if (pane) selectSetupPane(pane);
+  }
+  // Open the Setup tab on a pane (every former modal caller).
+  function showSetup(pane) {
+    if (!setupView()) { console.warn('Setup tab host (setup-tab.js) is not loaded'); return; }
+    ensureSetup(pane);
+    if (typeof switchView === 'function') switchView('setup');
+    else showViewFallback('setup');
+  }
+  // Header-tab click: the issue pane when there is one, else where it was.
+  function openSetupFromTab() { ensureSetup(setupAttentionPane() || undefined); }
+  function showViewFallback(name) {
+    document.querySelectorAll('[id^="view-"]').forEach(el => {
+      el.style.display = el.id === 'view-' + name ? '' : 'none';
+    });
+  }
+  // Leaving Setup for a place in the Apps view (the Apps Guide, the Tools overview).
+  function leaveSetupForApps() {
+    const v = setupView();
+    if (!v || v.style.display === 'none') return;
+    if (typeof switchView === 'function') switchView('apps');
+    else showViewFallback('apps');
+  }
+
+  function buildSetup(initialTab) {
     const cfg = apps.db.config || {};
-    const backdrop = document.createElement('div');
-    backdrop.className = 'alert-modal-backdrop';
+    const view = setupView();
     const modal = document.createElement('div');
-    modal.className = 'alert-modal setup-modal';
+    modal.className = 'alert-modal setup-modal setup-view';
     const origin = window.location.origin;
     const redirectUri = origin + '/pro/auth/google/callback';
 
@@ -3470,7 +3525,6 @@
     const accountsBadge = (() => { const c = apps.connectivity; if (c && c.status === 'done') { const issues = (c.results || []).filter(r => r.issues && r.issues.length > 0); const total = issues.reduce((n, r) => n + r.issues.length, 0); if (total > 0) return '<span class="setup-nav-badge">' + total + '</span>'; } return ''; })();
     const tgBadge = (() => { const n = tgAwaitingApps().length; return n > 0 ? '<span class="setup-nav-badge" id="tgNavBadge">' + n + '</span>' : '<span class="setup-nav-badge" id="tgNavBadge" style="display:none;"></span>'; })();
     modal.innerHTML = `
-      <button class="setup-close-x" aria-label="Close" title="Close">&times;</button>
       <div class="setup-shell">
       <nav class="setup-nav">
         <div class="setup-nav-title"><span class="setup-nav-title-icon">&#9881;</span>Platform Setup</div>
@@ -4212,8 +4266,9 @@
       </div>
       </div>
       </div>`;
-    backdrop.appendChild(modal);
-    document.body.appendChild(backdrop);
+    view.innerHTML = '';
+    view.appendChild(modal);
+    setupSig = setupSignature();
 
     // --- Tab switching ---
     modal.querySelectorAll('.setup-nav-item').forEach(tab => {
@@ -4322,9 +4377,7 @@
       el.innerHTML = html;
     }
     document.getElementById('toolsAccessOpenBtn')?.addEventListener('click', () => {
-      window.appsRenderTgAwaiting = null;
-      apps._onSetupOverview = null;
-      backdrop.remove();
+      leaveSetupForApps();
       openToolsOverview();
     });
 
@@ -4476,10 +4529,6 @@
       };
     }
 
-    const close = () => { window.appsRenderTgAwaiting = null; apps._onSetupOverview = null; backdrop.remove(); };
-    modal.querySelector('.setup-close-x').addEventListener('click', close);
-    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
-
     // Fetch bound-bot status once on open so the Telegram nav badge ("N apps
     // awaiting a bot") is correct before the tab is ever opened.
     renderTgAwaiting();
@@ -4491,7 +4540,7 @@
       sendWs({ type: 'app:db:test', config: getFormCfg() });
     });
     const disconnectBtn = modal.querySelector('.db-cfg-disconnect');
-    if (disconnectBtn) disconnectBtn.addEventListener('click', () => { sendWs({ type: 'app:db:disconnect' }); close(); });
+    if (disconnectBtn) disconnectBtn.addEventListener('click', () => { setupRebuildOnDb = true; sendWs({ type: 'app:db:disconnect' }); });
     modal.querySelector('.db-cfg-save').addEventListener('click', () => {
       const cfg = getFormCfg();
       if (!cfg.user) { const el = document.getElementById('dbCfgStatus'); el.textContent = 'User is required'; el.className = 'setup-status error'; return; }
@@ -4762,8 +4811,8 @@
     window.appsModule = window.appsModule || {};
     window.appsModule.tgPreselect = tgPreselect;
     // Bridge for the module-scope telegramStatus handler to refresh the
-    // awaiting callout/badge and dropdown annotations once bots arrive. Cleared
-    // when the modal closes so a stale closure is never called.
+    // awaiting callout/badge and dropdown annotations once bots arrive. A rebuild
+    // replaces it, so the closure never points at a removed pane.
     window.appsRenderTgAwaiting = () => { renderTgAwaiting(); populateTgAppSelect(); };
 
     document.getElementById('tgTokenToggle')?.addEventListener('click', () => {
@@ -5438,7 +5487,7 @@
       if (b.dataset.act === 'reset') { saveMediaDefault(method, { model: '', voice: '' }); return; }
       if (b.dataset.act === 'pick') {
         if (!window.appModelPicker) return;
-        // The Setup modal is fixed-position; the picker mounts in its own layer above it.
+        // The picker mounts in its own full-screen layer above the dashboard.
         const layer = document.createElement('div');
         layer.style.cssText = 'position:fixed;inset:0;z-index:10000;';
         document.body.appendChild(layer);
@@ -5961,6 +6010,10 @@
         if (msg.connected && apps._dbConnectPending) {
           apps._dbConnectPending = false;
           flashSetupApplied('dbCfgStatus', 'Connected & saved');
+        }
+        if (setupRebuildOnDb) {   // after Disconnect: the pane shows the new state
+          setupRebuildOnDb = false;
+          if (setupView()?.querySelector('.setup-modal')) buildSetup(activeSetupPane() || undefined);
         }
         refreshGrid();
         for (const tab of apps.openTabs) {
@@ -8257,6 +8310,9 @@
     openAppSettings,
     stopAppConfirm,
     showSetup,
+    ensureSetup,
+    openSetupFromTab,
+    patchSetupBtn,
     showToast,
     openApp,
     openHelp,

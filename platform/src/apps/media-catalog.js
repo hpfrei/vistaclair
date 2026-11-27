@@ -5,7 +5,7 @@
 //   3. the live state the daily refresh writes (<APPS_DIR>/.media-catalog.json):
 //      per adapter the model ids the vendor lists, shutdown dates, and voices.
 // Plus the platform defaults (platform-settings `mediaDefaults`), set in
-// Apps → Setup → AI Config. ai-media's resolver, the Setup picker,
+// Setup → AI Config. ai-media's resolver, the Setup picker,
 // <vc-model-picker kind=…> and Horst's model review all read this one module.
 
 const fs = require('fs');

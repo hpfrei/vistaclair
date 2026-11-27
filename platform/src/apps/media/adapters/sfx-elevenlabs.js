@@ -31,7 +31,7 @@ module.exports = {
   provider: 'elevenlabs',
   label: 'ElevenLabs',
   keyProvider: 'elevenlabs',
-  keyWhere: 'in Apps → Setup → AI Config',
+  keyWhere: 'in Setup → AI Config',
   defaultModel: V3,
   loopModel: V2,
   seedModels: [V3, V2],
