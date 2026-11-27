@@ -153,7 +153,7 @@ test('the godot wrapper runs the pinned binary and fails loudly when it is missi
   assert.ok(body.includes(`ROOT=${extras.GODOT_ROOT}`));
   assert.ok(body.includes('VER="${VC_GODOT_VERSION:-4.7.2}"'));
   assert.ok(body.includes('BIN="$ROOT/versions/$VER/Godot_v$VER-stable_linux.x86_64"'));
-  assert.ok(body.includes('install under Apps → Setup → Extras') && body.includes('exit 127'));
+  assert.ok(body.includes('install under Setup → Extras') && body.includes('exit 127'));
   assert.ok(body.includes('exec "$BIN" "$@"'));
 });
 

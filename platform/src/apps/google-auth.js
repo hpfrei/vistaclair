@@ -75,7 +75,7 @@ function consumeState(state) {
 }
 
 function getAuthUrl(scopes, redirectUri, email = null) {
-  if (!config.clientId) throw new Error('Google OAuth not configured. Set client ID in Apps > Setup.');
+  if (!config.clientId) throw new Error('Google OAuth not configured. Set client ID in the Setup tab.');
   const carried = email ? (config.accounts?.[email]?.grantedScopes || []) : [];
   const allScopes = new Set([...carried, ...scopes]);
 
@@ -216,7 +216,7 @@ async function refreshAccessToken(email) {
 
 async function getAccessToken(scopes, redirectUri, targetEmail) {
   if (!config.clientId) {
-    return { authRequired: true, error: 'Google OAuth not configured. Set client ID in Apps > Setup.' };
+    return { authRequired: true, error: 'Google OAuth not configured. Set client ID in the Setup tab.' };
   }
 
   const accounts = config.accounts || {};

@@ -69,7 +69,7 @@ function renderGodotWrapper(ver) {
     `ROOT=${GODOT_ROOT}`,
     `VER="\${VC_GODOT_VERSION:-${ver}}"`,
     'BIN="$ROOT/versions/$VER/Godot_v$VER-stable_linux.x86_64"',
-    '[ -x "$BIN" ] || { echo "godot $VER missing under $ROOT/versions — install under Apps → Setup → Extras" >&2; exit 127; }',
+    '[ -x "$BIN" ] || { echo "godot $VER missing under $ROOT/versions — install under Setup → Extras" >&2; exit 127; }',
     'exec "$BIN" "$@"',
     '',
   ].join('\n');
@@ -123,7 +123,7 @@ function renderGodotReadme(ver = GODOT_VERSION, vendorsVer = GODOT_VENDORS_VERSI
     `Godot ${ver}-stable, headless, self-contained (settings, templates and caches in`,
     `versions/${ver}/editor_data/, never ~/.local/share/godot), with every export template`,
     `and the godot_openxr_vendors ${vendorsVer} addon. Written by the vistaclair platform extra \`godot\``,
-    '(Apps → Setup → Extras); do not edit by hand, a reinstall rewrites it.',
+    '(Setup → Extras); do not edit by hand, a reinstall rewrites it.',
     '',
     '    . /opt/vistaclair-godot/bin/godot-env      # VC_GODOT, VC_GODOT_VERSION, VC_GODOT_VENDORS',
     '    "$VC_GODOT" --headless --path <project> --import',

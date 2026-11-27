@@ -30,7 +30,7 @@ module.exports = {
     brief: 'exec: shell commands and long-running processes spawned by apps (killing one is approval-gated)',
     senses: [
       { kind: 'spawn:failed', description: 'A process an app spawned exited with a non-zero code (not killed)', defaultPolicy: 'agenda' },
-      { kind: 'toolchain:license-lapsed', description: 'A platform toolchain\'s licence (the unity extra) is not active and the hourly check could not re-activate it — the owner signs in under Apps → Setup → Extras', defaultPolicy: 'notify' },
+      { kind: 'toolchain:license-lapsed', description: 'A platform toolchain\'s licence (the unity extra) is not active and the hourly check could not re-activate it — the owner signs in under Setup → Extras', defaultPolicy: 'notify' },
     ],
     wire({ publish }) {
       const offExit = require('../spawn-manager').onExit((appName, spawnId, code, killed, command) => {
@@ -42,7 +42,7 @@ module.exports = {
       const offLicence = require('../platform-extras-unity-license').observe((ev) => {
         const why = ev.reason === 'signed-out' ? 'the account is signed out' : `re-activation failed${ev.error ? `: ${ev.error}` : ''}`;
         publish('toolchain:license-lapsed', { toolchain: ev.toolchain, reason: ev.reason, error: ev.error },
-          { dedupeKey: `toolchain-license:${ev.toolchain}:${ev.reason}`, summary: `Unity licence not active — ${why}. Sign in under Apps → Setup → Extras → Unity`.slice(0, 200) });
+          { dedupeKey: `toolchain-license:${ev.toolchain}:${ev.reason}`, summary: `Unity licence not active — ${why}. Sign in under Setup → Extras → Unity`.slice(0, 200) });
       });
       return () => { offExit?.(); offLicence(); };
     },

@@ -329,7 +329,7 @@ Calendar, write-through CRUD) — no `googleapis`, no direct Calendar API calls.
 > `ctx.telegram.onUpdate`/`send` and the `/link` code. Only when the user explicitly asked for Telegram.
 
 Only use this when the user explicitly asks for Telegram. Each app has its own bot — the
-user binds a token under Apps → Setup → Telegram. The platform handles inbound delivery
+user binds a token under Setup → Telegram. The platform handles inbound delivery
 (long-poll or webhook); the app just sends and reacts. Add `"capabilities": { "telegram": true }`
 to `manifest.json` whenever you wire Telegram — Setup → Telegram uses it to flag the app as
 awaiting a bot and guide the user to bind one.
@@ -359,7 +359,7 @@ module.exports = function setup(router, ctx) {
   // Send a notification from anywhere in the app (e.g. a cron-driven endpoint).
   router.post('/api/notify', async (req, res) => {
     if (!ctx.telegram.configured()) {
-      return res.status(400).json({ error: 'No Telegram bot — add one in Apps → Setup → Telegram' });
+      return res.status(400).json({ error: 'No Telegram bot — add one in Setup → Telegram' });
     }
     const { chatId, text } = req.body;
     const result = await ctx.telegram.send(chatId, text);

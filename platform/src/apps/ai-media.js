@@ -59,7 +59,7 @@ function _saveEnhancedAudio(appName, buf, ext) {
 //   1. params.model           — a catalog modelId ('provider/model' also accepted)
 //   2. params.provider alone  — that vendor's default model for the method
 //   3. the platform default   — platform-settings `mediaDefaults[method].model`
-//                               (Apps → Setup → AI Config); skipped with a toast
+//                               (Setup → AI Config); skipped with a toast
 //                               when the daily refresh found it gone
 //   4. the built-in default   — media.BUILTIN_PROVIDER's adapter default
 // The other platform defaults (voice, format, language, aspectRatio, …) fill
@@ -123,7 +123,7 @@ function resolveMediaModel(appName, method, params = {}) {
     if (!_fallbackToasted.has(tk)) {
       _fallbackToasted.add(tk);
       toast('warning', `Default ${label} model unavailable`,
-        `The platform default "${conf.model}" for ${method} is ${row ? 'no longer offered by the provider' : 'not in the model catalog'} — using "${b.defaultModel}" until it is changed in Apps → Setup → AI Config.`);
+        `The platform default "${conf.model}" for ${method} is ${row ? 'no longer offered by the provider' : 'not in the model catalog'} — using "${b.defaultModel}" until it is changed in Setup → AI Config.`);
     }
     return { adapter: b, model: b.defaultModel, source: 'builtin', fallbackFrom: conf.model };
   }

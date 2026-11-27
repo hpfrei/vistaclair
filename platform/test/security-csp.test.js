@@ -131,7 +131,7 @@ test('descriptor: cspReady only when VISTACLAIR_PRO_CSP_READY is on', () => {
 // work. Every file the pages load must be reachable under them.
 const OLD_MODULES = ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js',
   // later owner-only dashboard modules (served behind the owner cookie, no exemption needed)
-  '/pro/app-desk-pairing.js'];
+  '/pro/app-desk-pairing.js', '/pro/setup-tab.js'];
 const OLD_EXEMPT = ['/pro/auth/google/callback', '/pro/telegram', '/pro/whatsapp', '/pro/calendar/webhook', '/pro/app-launcher.html', '/pro/app-auth.js', '/pro/tg-session', '/api/peer',
   '/pro/app-overlays.js', '/pro/apps.css', '/pro/app-theme.css', '/pro/proposal-cards.js', '/pro/vista', '/pro/tg-common', '/pro/marked.min.js', '/pro/purify.min.js'];
 const exempt = (p, list) => list.some((e) => p === e || p.startsWith(e + '/'));

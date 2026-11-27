@@ -108,7 +108,7 @@
   window.transcribe = transcribe;
 
   // speak(input, opts?) -> { audio, mimeType, dataUri, model, voice, ignored? }. opts: { model, voice, format,
-  // speed, language, instructions, provider }. Omitted ones use the platform default (Apps → Setup → AI Config).
+  // speed, language, instructions, provider }. Omitted ones use the platform default (Setup → AI Config).
   // Play the result: new Audio((await speak(text)).dataUri).play();
   function speak(input, opts) {
     return Bridge.call('ai.tts', Object.assign({ input: input }, opts || {}));

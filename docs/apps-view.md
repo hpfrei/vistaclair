@@ -7,8 +7,8 @@ a reload loses nothing. Only collapse and sort are client-side, in
 
 ## Layout
 
-- **Tab strip** (`#appsTabStrip`): All Apps (a fixed button), the open tabs,
-  and **Setup**. The open tabs are a core `TabHost` of kind `apps` (docs/desks.md
+- **Tab strip** (`#appsTabStrip`): All Apps (a fixed button), then the open
+  tabs. The open tabs are a core `TabHost` of kind `apps` (docs/desks.md
   in core): key = the app name, root = the app panel (built once, an iframe
   inside), so a tab has the shared right-click menu with **Move to desk ▸** and
   can be a window on a Desk (the iframe reloads once per move unless the
@@ -17,16 +17,8 @@ a reload loses nothing. Only collapse and sort are client-side, in
   so a desk placeholder's Reopen works; a full-screen app has no tab. All
   per-app DOM updates (`app:started` / `app:stopped` iframe src, pills, power
   button, placeholder) go through `panelOf(name)`, never a query on
-  `#apps-content`. Setup sits
-  at the right end on every tab (`renderSetupBtn` / `patchSetupBtn`, patched
-  on every `refreshGrid`): dot warn on account issues or a missing / lapsed
-  Unity licence (`unityLicenceAttention`, from the extras rows sent on
-  connect), ok when the db is connected, blinking while accounts are checked;
-  issue badge; opens `showSetup('accounts')` on account issues, else
-  `showSetup('extras')` for the licence. The Drucker pane (`printSetup` in `public/apps.js`, `docs/print.md`) sits under Remote.
-  `?setup=<pane>` in the dashboard URL
-  opens that Setup pane once (`openSetupDeepLink`; the publish wizard links a
-  slave's `?setup=extras`).
+  `#apps-content`. Platform Setup is not in this strip: it has its own header
+  tab (next section).
 - **App and change session on one desk** (`public/app-desk-pairing.js`, a
   platform client module after `apps.js`; the desk API is generic, in
   `docs/desks.md` / `docs/desks-store.md`). When an app's tab (`apps` host)
@@ -63,6 +55,39 @@ a reload loses nothing. Only collapse and sort are client-side, in
 
   Empty groups are hidden; headers show the count (`shown / total` while
   searching) and collapse on click. The bottom row is "describe an app".
+
+## The Setup tab (`public/setup-tab.js`, content in `public/apps.js`)
+
+Platform Setup configures the whole platform (System / DB, Health, Extras,
+Remote, Drucker, Google, Email, Telegram, WhatsApp, Cron, Tools & Access, AI
+Config, Memory), so it is a top-level header tab, **Setup**, right after
+**Horst**, not part of the Apps view.
+
+- **Host** (`setup-tab.js`, a platform client module after `apps.js` and
+  `horst-tab.js`; core knows nothing of it): the header tab, the empty
+  `#view-setup`, a Setup item in the phone "More" sheet (the header tabs are
+  hidden on a phone), the `registerView('setup')` callback and the tab click.
+  Core's `switchView` shows the view generically.
+- **Content** (`buildSetup` in `apps.js`): the left nav
+  (`.setup-nav-item[data-tab]`) and the panes, filling the view; narrower than
+  720px the nav collapses to a strip on top. `appsModule.showSetup(pane)` (every
+  caller, e.g. the account-health banner) builds if needed, selects the pane and
+  switches to the view. `?setup=<pane>` in the dashboard URL does the same once
+  (`openSetupDeepLink`; the publish wizard links a slave's `?setup=extras`).
+- **Kept view**: built once; leaving and coming back keeps the pane and what
+  was typed. It is rebuilt on the next entry (same pane) only when what it was
+  built from changed (`setupSignature`: db connection, account issue count),
+  and after Disconnect. No close button, timers or document listeners; panes
+  load their state from the server when selected (GUI-reload safe).
+  `ensureSetup()` runs on every entry; the tab click first asks
+  `openSetupFromTab()` for the issue pane.
+- **Tab status** (`patchSetupBtn`, on every `refreshGrid`): dot warn on account
+  issues or a missing / lapsed Unity licence (`unityLicenceAttention`, from the
+  extras rows sent on connect), ok when the db is connected, blinking while
+  accounts are checked; issue badge; a click opens the Health pane on account
+  issues, else Extras for the licence, else the pane it was on. The Drucker pane
+  (`printSetup`, `docs/print.md`) sits under Remote.
+- Tests: `platform/test/apps-tabs.test.js`.
 
 ## Columns
 

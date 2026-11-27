@@ -1,6 +1,6 @@
 # Platform extras & toolchains (`platform-extras.js`)
 
-Big optional components live in `EXTRAS`, installed from Apps → Setup → Extras
+Big optional components live in `EXTRAS`, installed from Setup → Extras
 with persisted, broadcast progress (a restart marks a stale install
 `interrupted`). Each has a cheap `probe()`, a fixed root under `/opt`, and
 exported path constants consumers join off — never a PATH lookup: `ffmpeg`,

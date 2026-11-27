@@ -62,7 +62,7 @@ test('the unity wrapper checks the licence first, skips it for -version, exits 3
   assert.ok(body.includes('BIN="$ROOT/versions/$VC_UNITY_VERSION/Editor/Unity"'));
   assert.ok(body.includes('exit 127'));
   assert.ok(body.includes('"$ROOT/bin/unity-license" ensure') && body.includes('exit 3'));
-  assert.ok(body.includes('Apps → Setup → Extras'));
+  assert.ok(body.includes('Setup → Extras'));
   assert.ok(body.indexOf('-version') < body.indexOf('unity-license" ensure'), '-version runs before the licence check');
   assert.ok(body.trim().endsWith('exec "$BIN" "$@"'));
 });

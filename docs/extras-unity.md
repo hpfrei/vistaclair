@@ -1,7 +1,7 @@
 # The `unity` platform extra (`platform-extras-unity.js`)
 
 Unity for headless Android / Meta Quest builds at `/opt/vistaclair-unity`
-(`UNITY_ROOT`), installed from Apps → Setup → Extras like every extra
+(`UNITY_ROOT`), installed from Setup → Extras like every extra
 (`docs/extras.md`: persisted progress, `probe()`, fixed paths). Its own module,
 re-exported by `platform-extras.js`; the files it ships live in `src/apps/unity/`.
 App-facing recipes: the **Unity** section of the `toolchains` sidecar in
@@ -85,7 +85,7 @@ blockers allow it), the server starts `login`, and `steerUnitySignInTab` points
 that tab at the approval URL from the next `app:extras:status`; the card follows
 to signed in and active. The link (clickable, Copy link, Cancel) stays on the
 card for a blocked popup, a reload or a phone. A missing / lapsed licence marks
-the row, the Extras nav item and the Setup button (`unityLicenceAttention`; the
+the row, the Extras nav item and the Setup header tab (`unityLicenceAttention`; the
 extras rows are sent on every dashboard connect).
 `parseUnityLicenseStatus(text, { detail })`, `unityLicenseStatus({ bin })`
 (never throws), `reprobeUnity()` (re-runs the probe, rewrites

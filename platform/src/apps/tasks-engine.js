@@ -27,7 +27,7 @@ const rrule = require('./rrule');
 
 const DB = 'vc_platform_tasks';
 const EMBED_DIM = embeddings.DIM;
-const NOT_READY_MSG = 'Todos need the database — connect it in Apps > Setup.';
+const NOT_READY_MSG = 'Todos need the database — connect it in the Setup tab.';
 const RECUR_UNITS = rrule.RECUR_UNITS;
 const SNOOZE_UNIT_MS = { m: 60e3, h: 3600e3, d: 86400e3, w: 7 * 86400e3 };
 const DEFAULT_SNOOZE_PRESETS = ['1h', '1d', '1w'];

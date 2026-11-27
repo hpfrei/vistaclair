@@ -1288,7 +1288,7 @@ async function enrichTelegramMedia(msg) {
 async function speakReply(chatId, text) {
   if (getSettings().voiceReplies === false) return;
   try {
-    // Model and voice are the platform TTS default (Apps → Setup → AI Config);
+    // Model and voice are the platform TTS default (Setup → AI Config);
     // mp3 because Telegram plays the reply as an audio file.
     const r = await appBridge.aiTts('platform', { input: String(text || '').slice(0, 4000), format: 'mp3' });
     if (!r?.audio) return;
@@ -2533,7 +2533,7 @@ function mountApi(router) {
 
   // --- todos (platform tasks-engine; the Horst UI surface) ---
   const todosReady = (res) => {
-    if (!tasksEngine.isReady()) { res.status(400).json({ error: 'Todos need the database — connect it in Apps > Setup.' }); return false; }
+    if (!tasksEngine.isReady()) { res.status(400).json({ error: 'Todos need the database — connect it in the Setup tab.' }); return false; }
     return true;
   };
   router.get(`${base}/todos`, wrap(async (req, res) => {
@@ -2604,7 +2604,7 @@ function mountApi(router) {
 
   // --- artifacts (the filing cabinet) ---
   router.get(`${base}/artifacts`, wrap(async (req, res) => {
-    if (!horstArtifacts.isReady()) return res.status(400).json({ error: 'Artifacts need the database — connect it in Apps > Setup.' });
+    if (!horstArtifacts.isReady()) return res.status(400).json({ error: 'Artifacts need the database — connect it in the Setup tab.' });
     res.json({ artifacts: await horstArtifacts.list({ type: req.query.type, vendor: req.query.vendor, query: req.query.q, limit: Number(req.query.limit) || 50 }) });
   }));
   router.get(`${base}/artifacts/:id`, wrap(async (req, res) => {
@@ -2882,7 +2882,7 @@ function mountApi(router) {
   // Brain browser: search the semantic store directly (hits = consolidated
   // facts with provenance, recent = fresh unconsolidated observations).
   router.get(`${base}/memory/search`, wrap(async (req, res) => {
-    if (!memoryService.isReady()) return res.status(400).json({ error: 'Memory needs the database — connect it in Apps > Setup.' });
+    if (!memoryService.isReady()) return res.status(400).json({ error: 'Memory needs the database — connect it in the Setup tab.' });
     const q = String(req.query.q || '').trim();
     if (!q) return res.json({ hits: [], recent: [] });
     const r = await memoryService.recall({

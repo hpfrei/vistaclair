@@ -356,8 +356,6 @@
 .vc-row-blank:hover { border-color: var(--vc-signal); color: var(--vc-ink); }
 
 /* Setup: right end of the Apps tab strip, on every tab */
-#appsTabStrip .apps-setup-btn { margin-left: auto; align-self: center; flex: none; height: 26px; padding: 0 11px; margin-bottom: 3px; background: color-mix(in srgb, var(--bg-surface) 92%, transparent); }
-#appsTabStrip .apps-setup-btn .vc-dot.checking { animation: vc-blink 1.2s ease-in-out infinite; }
 
 /* ---------- consoles (modals) ---------- */
 .vc-overlay {
