@@ -1550,16 +1550,19 @@
       return `<span style="color:var(--text-muted);font-size:11px;">${escHtml(s)}</span>`;
     };
     const fmtTime = (t) => t ? new Date(t).toLocaleString() : '—';
-    el.innerHTML = '<table class="setup-db-table"><thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Last sync</th><th>Depth</th><th>Reply signature</th><th></th></tr></thead><tbody>'
+    el.innerHTML = '<table class="setup-db-table"><thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Last sync</th><th>Depth</th><th>Reply signature</th><th>AI-managed</th><th></th></tr></thead><tbody>'
       + accounts.map(a => {
         const esc = escHtml(a.account);
         const depth = a.settings?.backfillDepth || 'all';
         const sigText = a.settings?.signature || '';
         const sigHtml = a.settings?.signatureHtml || '';
         const enabled = !!a.enabled;
+        const ai = a.aiManaged || { mode: 'off', allowlist: [], label: '', footer: '', capMailbox: 50, capCorrespondent: 3 };
+        const aiOn = ai.mode && ai.mode !== 'off';
+        const aiBadge = aiOn ? `<span class="setup-check warn" title="Replies from this mailbox are written and sent by the AI without review (${ai.mode === 'open' ? 'to anyone' : 'to the allowlist'}).">AI-managed · ${ai.mode === 'open' ? 'open' : 'allowlist'}</span>` : '';
         const err = a.lastError ? `<div style="font-size:11px;color:var(--red,#e74c3c);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(a.lastError)}">${escHtml(a.lastError.slice(0, 120))}</div>` : '';
         return `<tr>
-          <td>${esc}</td>
+          <td>${esc}${aiBadge ? `<div>${aiBadge}</div>` : ''}</td>
           <td style="font-size:11px;">${escHtml(a.type || '')}</td>
           <td>${badge(a)}${err}</td>
           <td style="font-size:11px;" title="Reconcile: ${escHtml(fmtTime(a.lastReconcileAt))}">${escHtml(fmtTime(a.lastSyncAt))}</td>
@@ -1567,11 +1570,12 @@
             ${['30d', '6m', '1y', 'all'].map(d => `<option value="${d}" ${d === depth ? 'selected' : ''}>${d}</option>`).join('')}
           </select></td>
           <td><button class="setup-btn" style="font-size:11px;" data-engine-sig="${esc}">${sigText || sigHtml ? 'Edit' : 'Add'}</button></td>
+          <td><button class="setup-btn" style="font-size:11px;" data-engine-ai="${esc}">${aiOn ? (ai.mode === 'open' ? 'On · open' : 'On · allowlist') : 'Off'}</button></td>
           <td style="white-space:nowrap;">
             <button class="setup-btn" style="font-size:11px;" data-engine-toggle="${esc}" data-enabled="${enabled ? '1' : ''}">${enabled ? 'Disable' : 'Enable'}</button>
             <button class="setup-btn" style="font-size:11px;" data-engine-sync="${esc}" ${enabled ? '' : 'disabled'}>Sync Now</button>
           </td></tr>
-        <tr data-sig-row="${esc}" style="display:none;"><td colspan="7" style="background:var(--bg);">
+        <tr data-sig-row="${esc}" style="display:none;"><td colspan="8" style="background:var(--bg);">
           <div style="display:flex;gap:12px;flex-wrap:wrap;padding:6px 0;">
             <label style="flex:1 1 260px;font-size:11px;color:var(--text-muted);">Plain text
               <textarea data-sig-text="${esc}" rows="4" style="width:100%;font-family:monospace;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px;">${escHtml(sigText)}</textarea>
@@ -1583,6 +1587,37 @@
           <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
             <button class="setup-btn" style="font-size:11px;" data-sig-save="${esc}">Save signature</button>
             <span data-sig-note="${esc}" style="font-size:11px;color:var(--text-muted);">Used on replies Horst composes for this account.</span>
+          </div>
+        </td></tr>
+        <tr data-ai-row="${esc}" style="display:none;"><td colspan="8" style="background:var(--bg);">
+          <div style="font-size:11px;color:var(--text-muted);padding:6px 0;">AI-managed: triage drafts a reply to every clean mail here that needs one and <b>sends it without your review</b> — in-thread, to the sender only, marked with the label, the footer and the headers <code>Auto-Submitted: auto-replied</code> / <code>X-AI-Generated: yes</code>. Never to your own addresses, no-reply senders, mailing lists or auto-replies. Anything outside the mode, the allowlist or the caps stays an approval card. Needs Horst's triage on.</div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;padding:2px 0 6px;">
+            <label style="flex:0 0 auto;font-size:11px;color:var(--text-muted);">Mode<br>
+              <select data-ai-mode="${esc}" style="font-size:11px;padding:2px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;">
+                ${[['off', 'Off — every reply is a card'], ['allowlist', 'Allowlist — send to listed addresses'], ['open', 'Open — send to anyone']].map(([v, t]) => `<option value="${v}" ${v === (ai.mode || 'off') ? 'selected' : ''}>${t}</option>`).join('')}
+              </select>
+            </label>
+            <label style="flex:1 1 220px;font-size:11px;color:var(--text-muted);">Sender name (From label)
+              <input data-ai-label="${esc}" value="${escHtml(ai.label || '')}" style="width:100%;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:3px;">
+            </label>
+            <label style="flex:0 0 auto;font-size:11px;color:var(--text-muted);">Max per day (mailbox)<br>
+              <input type="number" min="1" max="1000" data-ai-capm="${esc}" value="${escHtml(String(ai.capMailbox || 50))}" style="width:70px;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:3px;">
+            </label>
+            <label style="flex:0 0 auto;font-size:11px;color:var(--text-muted);">Max per day (per correspondent)<br>
+              <input type="number" min="1" max="1000" data-ai-capc="${esc}" value="${escHtml(String(ai.capCorrespondent || 3))}" style="width:70px;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:3px;">
+            </label>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;padding-bottom:6px;">
+            <label style="flex:1 1 260px;font-size:11px;color:var(--text-muted);">Allowlist <span style="opacity:.7;">(one per line: an address, or @domain)</span>
+              <textarea data-ai-allow="${esc}" rows="4" style="width:100%;font-family:monospace;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px;">${escHtml((ai.allowlist || []).join('\n'))}</textarea>
+            </label>
+            <label style="flex:1 1 260px;font-size:11px;color:var(--text-muted);">Footer <span style="opacity:.7;">(appended to every autonomous reply; may not be empty while on)</span>
+              <textarea data-ai-footer="${esc}" rows="4" style="width:100%;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px;">${escHtml(ai.footer || '')}</textarea>
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
+            <button class="setup-btn" style="font-size:11px;" data-ai-save="${esc}">Save</button>
+            <span data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</span>
           </div>
         </td></tr>`;
       }).join('')
@@ -1619,6 +1654,27 @@
     el.querySelectorAll('[data-engine-sig]').forEach(btn => btn.addEventListener('click', () => {
       const row = el.querySelector(`[data-sig-row="${btn.dataset.engineSig}"]`);
       if (row) row.style.display = row.style.display === 'none' ? '' : 'none';
+    }));
+    el.querySelectorAll('[data-engine-ai]').forEach(btn => btn.addEventListener('click', () => {
+      const row = el.querySelector(`[data-ai-row="${btn.dataset.engineAi}"]`);
+      if (row) row.style.display = row.style.display === 'none' ? '' : 'none';
+    }));
+    el.querySelectorAll('[data-ai-save]').forEach(btn => btn.addEventListener('click', () => {
+      const email = btn.dataset.aiSave;
+      const field = (attr) => el.querySelector(`[${attr}="${email}"]`);
+      const aiManaged = {
+        mode: field('data-ai-mode')?.value || 'off',
+        label: field('data-ai-label')?.value || '',
+        footer: field('data-ai-footer')?.value || '',
+        allowlist: String(field('data-ai-allow')?.value || '').split(/[\s,;]+/).filter(Boolean),
+        capMailbox: Number(field('data-ai-capm')?.value) || 50,
+        capCorrespondent: Number(field('data-ai-capc')?.value) || 3,
+      };
+      const note = field('data-ai-note');
+      if (aiManaged.mode !== 'off' && !aiManaged.footer.trim()) { if (note) note.textContent = 'The footer may not be empty while the mailbox is AI-managed.'; return; }
+      if (aiManaged.mode === 'allowlist' && !aiManaged.allowlist.length && note) note.textContent = 'Saved — the allowlist is empty, so every reply stays a card.';
+      else if (note) note.textContent = 'Saved.';
+      sendWs({ type: 'app:setup:emailEngineAiManaged', email, aiManaged });
     }));
     el.querySelectorAll('[data-sig-save]').forEach(btn => btn.addEventListener('click', () => {
       const email = btn.dataset.sigSave;

@@ -369,9 +369,16 @@ const encodeHeaderWord = (v) => (/^[\x20-\x7E]*$/.test(v)
   ? v
   : `=?utf-8?B?${Buffer.from(v, 'utf8').toString('base64')}?=`);
 
-function buildMimeMessage({ from, to, cc, bcc, subject, body, htmlBody, inReplyTo, references, attachments }) {
+// A display name as a quoted-string (ASCII) or an RFC 2047 encoded-word.
+const displayName = (v) => {
+  const n = hdrSafe(v);
+  return /^[\x20-\x7E]*$/.test(n) ? `"${n.replace(/["\\]/g, '\\$&')}"` : encodeHeaderWord(n);
+};
+
+function buildMimeMessage({ from, fromName, to, cc, bcc, subject, body, htmlBody, inReplyTo, references, attachments, extraHeaders }) {
   const boundary = 'boundary_' + Date.now() + '_' + Math.random().toString(36).slice(2);
-  let raw = `From: ${hdrSafe(from)}\r\nTo: ${hdrSafe(to)}\r\n`;
+  const fromHdr = fromName ? `${displayName(fromName)} <${hdrSafe(from)}>` : hdrSafe(from);
+  let raw = `From: ${fromHdr}\r\nTo: ${hdrSafe(to)}\r\n`;
   if (cc) raw += `Cc: ${hdrSafe(cc)}\r\n`;
   if (bcc) raw += `Bcc: ${hdrSafe(bcc)}\r\n`;
   raw += `Subject: ${encodeHeaderWord(hdrSafe(subject))}\r\n`;
@@ -380,6 +387,9 @@ function buildMimeMessage({ from, to, cc, bcc, subject, body, htmlBody, inReplyT
   if (inReplyTo) raw += `In-Reply-To: ${hdrSafe(inReplyTo)}\r\n`;
   const refs = hdrSafe(references || inReplyTo);
   if (refs) raw += `References: ${refs}\r\n`;
+  for (const [k, v] of Object.entries(extraHeaders || {})) {
+    if (/^[A-Za-z][A-Za-z0-9-]*$/.test(k)) raw += `${k}: ${hdrSafe(v)}\r\n`;
+  }
   raw += `MIME-Version: 1.0\r\n`;
 
   // Body block: text/plain alone, or multipart/alternative when an HTML part

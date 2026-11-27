@@ -13,7 +13,8 @@
   app's governed tool in the broker) and `updateProposal` via `app:<name>`
   refuse it. `capabilities/governance.js` stamps `origin: 'app'` over any
   `meta.origin` an app passes.
-  Platform kinds include `email.send` (propose, G9 floor), `email.modify`,
+  Platform kinds include `email.send` (propose, G9 floor; policy grant for an
+  AI-managed mailbox, below), `email.modify`,
   `app.restart/start/stop`, `cron.set`, `calendar.create/update/delete`,
   `telegram.send`, `email.sync.reconnect`, `job.cancel/retry`,
   `spawn.kill/restart`, `server.restart`, `app.publish/rollback`,
@@ -45,6 +46,16 @@
   `result.inverse` (registered kind, object payload) and `stageUndo`
   (`platform-horst.js`) stages it as a fresh proposal. `calendar.create` →
   `calendar.delete` is the one derived inverse.
+- **Policy grant**: a platform kind's `policy(payload, meta)` may lift ONE
+  `requestAction` above a `propose` dial (ceiling included): it returns
+  `{ level: 'auto+notify'|'auto', via, payload, commit?, settle? }` or null.
+  Never for `meta.app`, never while paused; app kinds cannot carry one. The
+  grant's payload is frozen and validated; after the prior-action check the
+  policy is asked again with nothing awaited before the executor (a miss
+  stages the original payload as a card, audit `downgraded`); `commit()` runs
+  before, `settle(ok)` after the executor. The proposal carries `autoVia`;
+  audit and decision ledger record `auto by <via>`. Only user: `email.send`
+  (`docs/engines.md`, "AI-managed mailbox": via `mailbox policy <account>`).
 - **Dials** (`.horst/dials.json`): per kind, clamped to hard ceilings, audited
   on change. **Kill switch** `paused`: heartbeat/triage/briefing/model review skip and
   nothing auto-executes; chat and manual approvals still work.

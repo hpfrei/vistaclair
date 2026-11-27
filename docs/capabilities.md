@@ -95,6 +95,7 @@ loses the behaviour.
 | `identity(payload, meta)` | optional | stable key for the ACT, or null. Omitting it disables dedup — the same act stages twice. See `horst-identity.js` |
 | `card(payload, proposal)` | optional | the ONE card descriptor, projected to Telegram, the Mini App and the Horst tab by `horst-cards.js`. Omitting it sends the payload to the owner as raw JSON |
 | `approveFrom(proposal, via)` | optional | null, or why an approval from surface `via` (`ui-full`, `ui`, `miniapp`, `telegram`, `app:<name>`…) may not stand; `decide` refuses it, the Telegram card drops Approve, and refusing `ui` marks the proposal `fullViewApprove` (Horst tab: full card only) |
+| `policy(payload, meta)` | optional | platform kinds only: null, or a grant lifting one `requestAction` above the dial (`docs/governance.md`, "Policy grant") |
 | `compose(payload)` | optional | recomputes derived payload fields at every freeze point. Omitting it lets an edited payload keep a stale rendered body |
 | `undo`, `idempotent` | optional | reversibility claims (`=== true`); they justify an autonomous default |
 | `appProposable` | optional | `true`: apps may propose and edit this platform kind; absent, it is platform-owned and governance refuses an app that stages or edits it (`docs/governance.md`) |

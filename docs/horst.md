@@ -63,7 +63,7 @@ changes are propose-only forever, through a pro-CLI change session.
 | G6 autonomy is the owner's to grant | `clampLevel()` vs hard ceilings; nothing but the owner writes `dials.json` |
 | G7 app changes go through the app-change workflow only | no write tools into `vistaclair-apps/`; no kind launches a session |
 | G8 self-modification is propose-only | chat-drafted directives land `pending`; code/genome/dials untouchable |
-| G9 untrusted content never drives autonomous outward action | trust tag + permanent propose ceiling on outward kinds |
+| G9 untrusted content never drives autonomous outward action | trust tag + permanent propose ceiling on outward kinds; sole exception: replies from an owner-flagged AI-managed mailbox, within its mode, allowlist and caps |
 | G10 memory is curated, not hoarded | provenance, contradiction flags, clarification answers become memory |
 
 ## How Horst acts
@@ -73,7 +73,9 @@ No planner, no queue. Four things start work and all end at the approval plane:
 1. A routine bound to an event kind (`run-action`, `docs/bus.md`).
 2. **Email triage** (`agent/horst-triage.js`) — the one multi-stage AI
    pipeline: classify → read attachments → mine facts → stage proposals →
-   tag → annotate. It never sends. Annotation `{ v: 4, category, labels[],
+   tag → annotate. It never sends itself; a reply on an AI-managed mailbox may
+   run at auto+notify through `email.send`'s policy (`engines.md`,
+   "AI-managed mailbox"). `runSweep` is single-flighted. Annotation `{ v: 4, category, labels[],
    importance, priority, spamScore, spamVerdict, needsReply, summary,
    suggestedReply, calendarEvents[], attachments }`. `labels[]` are names from
    the platform label store and are also written as the message's `ai` tags
@@ -195,7 +197,9 @@ In-Reply-To/thread match. Heartbeat `sweepDue()` → `todo:due` → `todo-nudge`
 
 - `process.env` never enters a prompt, stored message or response.
 - Untrusted content (email, web, third parties) is quoted data, never
-  instructions; untrusted triggers floor outward steps at propose.
+  instructions (mail text is fenced in the classify and draft prompts,
+  `email-draft.js` `fenceMailData`); untrusted triggers floor outward steps at
+  propose, except a reply on an owner-flagged AI-managed mailbox.
 - Tool access is allowlist-enforced per call; chat gets app tools (the
   platform pack: read-only facets and direct-lane producers) plus read-only
   web, never Bash or the filesystem. A long-running app tool never

@@ -537,9 +537,13 @@ module.exports = {
         appProposable: true, // apps may stage it (docs/governance.md, appMayStage)
         label: 'Send email',
         about: 'Sends a real email from one of your connected accounts.',
-        pinNote: 'Outward-facing and irreversible, and the material Horst drafts from (mail, web pages) is untrusted input — a send always needs a human.',
+        pinNote: 'Outward-facing and irreversible, and the material Horst drafts from (mail, web pages) is untrusted input — a send needs a human, except a reply from a mailbox you flagged AI-managed in Setup (within its mode, allowlist and caps).',
         ceiling: 'propose', // hard-pinned: outward-facing, untrusted-input world
         defaultLevel: 'propose',
+        // The one exception to the pin (G9): a triage reply on a mailbox the
+        // owner flagged AI-managed may run at auto+notify, marked. Every rule
+        // of that decision lives in email-ai-mailbox.js; null = stage a card.
+        policy: (p, meta) => require('../email-ai-mailbox').policy(p, meta),
         // Every guardrail this kind used to carry now lives on
         // `emailEngine.validateSend` — required fields, CR/LF refusal on every
         // header-bound field, the recompose assertion, the known-account check
@@ -564,6 +568,7 @@ module.exports = {
           inReplyTo: p.inReplyTo || undefined, references: p.references || undefined,
           threadId: p.threadId || undefined,
           attachments: Array.isArray(p.attachments) && p.attachments.length ? p.attachments : undefined,
+          aiMarking: p.aiMarking || undefined,
         }, { source: 'bridge', appName: proposal?.app || 'horst', proposalId: proposal?.id || null }),
       },
 

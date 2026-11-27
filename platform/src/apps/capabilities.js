@@ -187,6 +187,10 @@ function validateFacet(h, file) {
     // payload can never be frozen with a rendered form that disagrees with the
     // inputs it claims to derive from.
     if (d.compose != null && typeof d.compose !== 'function') fail(file, `horst kind "${k}" compose must be a function or null`);
+    // policy(payload, meta) → null, or a grant { level, via, payload, commit,
+    // settle } that lets ONE request run above the dial (governance
+    // requestAction). The one exception mechanism to a pinned ceiling.
+    if (d.policy != null && typeof d.policy !== 'function') fail(file, `horst kind "${k}" policy must be a function or null`);
     // identity(payload, meta) → a stable act key, or null when this kind cannot
     // be identified from its payload. An explicit `null` is the "no dedupe"
     // declaration; the key must be PRESENT either way (capabilities-check #20),

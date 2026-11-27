@@ -84,6 +84,31 @@ the same engine method, so a guardrail lives on the method (`capabilities.md`,
   nodemailer SMTP plus best-effort IMAP APPEND (returns no uid) — each
   transport relies on exactly one of the two dedupe keys in
   `platform_email_sent`.
+- **AI-managed mailbox** (`email-ai-mailbox.js`): per account
+  `aiManaged { mode: off|allowlist|open, allowlist[] (address or @domain),
+  label, footer, capMailbox 50, capCorrespondent 3 }` in the engine settings,
+  set in Setup → mail account row (`app:setup:emailEngineAiManaged`, owner
+  click only; footer may not be empty while on). Default label
+  `<local part> (AI assistant)`, default footer "This reply was written and
+  sent by an AI assistant without human review. If something is wrong, reply
+  to this mail; a person reads this mailbox." Triage (`horst.md`) drafts every
+  `needsReply` + `clean` mail there (no importance floor, own budget, even with
+  `autoDraftReplies` off) when `eligible(parent)` holds; the `email.send`
+  kind's `policy` returns an auto+notify grant only for a triage reply (never
+  `meta.app`, never chat) whose to/subject/In-Reply-To are exactly the
+  code-derived reply to the sender, no CC/BCC/attachments, mode `open` or the
+  recipient on the allowlist. Guards (any → card or no draft): sender is an
+  own address, `noreply`/`no-reply`/`mailer-daemon`/`postmaster`;
+  `Auto-Submitted` other than `no`; `Precedence: bulk|list|junk`; `List-Id`;
+  rolling-24 h caps per mailbox and per correspondent; a prior autonomous
+  reply to the same Message-ID (ledger `<appsDir>/.email-ai-mailbox.json`,
+  30 d; a send is reserved before the executor, dropped if it fails). Only the
+  autonomous send is marked: payload `aiMarking { label, footer }` → the footer
+  block after reply and signature (`email-compose`), and in `send()` the From
+  display name plus `Auto-Submitted: auto-replied`, `X-AI-Generated: yes` on
+  both transports. An approved card and every manual send stay unmarked.
+  Mode `off` stops sends at once: governance re-asks the policy right before
+  executing.
 - **Sent reads** (`listSent`): the send log unioned with the synced Sent
   folder, deduped by Message-ID then provider uid. Items carry a 200-char
   `snippet`; `includeBody: true` adds `body`, the full outgoing text the log

@@ -264,6 +264,10 @@ function registerPlatformKinds(map) {
       // Dropping it would let an edited payload keep a stale rendered body —
       // exactly the silent disagreement it exists to prevent.
       compose: typeof def.compose === 'function' ? def.compose : null,
+      // policy(payload, meta) → null or a grant that lets ONE request run above
+      // the dial (email.send on an AI-managed mailbox). Platform kinds only —
+      // registerKind never copies it, so an app kind cannot carry one.
+      policy: typeof def.policy === 'function' ? def.policy : null,
       // Reversibility claims. Dropping these would silently strip the only
       // justification an autonomous default has (capabilities-check #21).
       undo: def.undo === true,
@@ -1311,6 +1315,18 @@ async function decide(id, decision, via = 'ui', opts = {}) {
   return proposal;
 }
 
+// Ask a kind's policy about one request. A grant must name a level above
+// propose and carry the payload that will run; that payload is frozen and
+// validated like any other, so a policy can mark a payload but never smuggle
+// an invalid one past the kind.
+function policyGrant(def, payload, meta) {
+  const g = def.policy(payload, meta);
+  if (!g || !['auto+notify', 'auto'].includes(g.level) || typeof g.via !== 'string' || !g.via) return null;
+  const marked = freeze(def, g.payload || payload);
+  def.validate(marked);
+  return { ...g, payload: marked };
+}
+
 // Triage/automation entry point: consult the dial and either act, stage, or
 // just observe. Chat-originated actions should call createProposal directly
 // (an explicit user conversation always yields an explicit proposal).
@@ -1320,7 +1336,15 @@ async function requestAction(kind, payload, meta = {}) {
   if (meta.app && !appMayStage(def)) throw refuseAppKind(kind, meta.app);
   payload = freeze(def, payload);
   def.validate(payload);
-  const level = getDials()[kind].level;
+  let level = getDials()[kind].level;
+
+  // A kind's own policy may lift ONE request above the dial (docs/governance.md
+  // "Policy grant"). Never while paused, never for an app, never from observe.
+  let grant = null;
+  if (def.policy && !meta.app && !deps.isPaused?.() && (level === 'propose')) {
+    try { grant = policyGrant(def, payload, meta); } catch { grant = null; }
+    if (grant) level = grant.level;
+  }
 
   if (level === 'observe') {
     audit({ action: 'observed', kind, summary: meta.summary || def.describe(payload), ok: true, via: meta.origin || 'auto' });
@@ -1364,8 +1388,24 @@ async function requestAction(kind, payload, meta = {}) {
     return { mode: 'proposed', proposal, downgraded: true };
   }
 
+  // A policy grant is asked again here, after the await above and with nothing
+  // awaited before the executor: switching the policy off (or pausing) in the
+  // meantime stages the request as a normal card instead. The payload that
+  // runs is the grant's (e.g. marked), and that is what the ledger records.
+  if (grant) {
+    let again = null;
+    if (!deps.isPaused?.()) { try { again = policyGrant(def, payload, meta); } catch { again = null; } }
+    if (!again) {
+      audit({ action: 'downgraded', kind, summary: `${meta.summary || def.describe(payload)} — policy no longer allows it; staged for approval`, ok: true, via: grant.via });
+      return { mode: 'proposed', proposal: createProposal(kind, payload, meta), downgraded: true };
+    }
+    grant = again;
+    payload = grant.payload;
+  }
+
   // Execute immediately, recorded as a pre-approved proposal so the audit trail
   // and UI show exactly what ran.
+  const via = grant ? `auto by ${grant.via}` : 'auto';
   const data = loadProposals();
   let proposal = {
     id: newId(), kind, summary: meta.summary || def.describe(payload), detail: meta.detail || null,
@@ -1376,13 +1416,16 @@ async function requestAction(kind, payload, meta = {}) {
     intentKey: identityOf(def, payload, meta),
     status: 'approved', createdAt: Date.now(), decidedAt: Date.now(), executedAt: null, result: null, error: null,
     auto: true,
+    ...(grant ? { autoVia: via } : {}),
   };
   data.items.unshift(proposal);
   data.items = data.items.slice(0, PROPOSAL_CAP);
   saveProposals(data);
-  const outcome = await runExecutor(def, proposal, 'auto');
+  try { grant?.commit?.(); } catch (err) { console.warn(`[governance] policy commit failed (${kind}):`, err.message); }
+  const outcome = await runExecutor(def, proposal, via);
+  try { grant?.settle?.(outcome.status === 'executed'); } catch (err) { console.warn(`[governance] policy settle failed (${kind}):`, err.message); }
   proposal = patchProposal(proposal.id, outcome) || Object.assign(proposal, outcome);
-  decisions.record(ledgerRow(proposal, 'auto', 'auto'));
+  decisions.record(ledgerRow(proposal, 'auto', via));
   try { deps.broadcaster?.broadcast({ type: 'horst:proposal', proposal: withCard(proposal) }); } catch {}
   if (level === 'auto+notify') { try { deps.notifyDecision?.(proposal, 'auto'); } catch {} }
   return { mode: 'executed', proposal };

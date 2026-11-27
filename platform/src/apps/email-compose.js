@@ -339,6 +339,7 @@ const HTML_ROOT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Robot
 const HTML_QUOTE = 'margin:1.5em 0 0;padding:0 0 0 1em;border-left:2px solid #d0d7de;color:#57606a';
 const HTML_ATTR = 'margin:1.5em 0 0;font-size:13px;color:#57606a';
 const HTML_SIG = 'margin:1.5em 0 0;font-size:13px;color:#666';
+const HTML_AI_FOOTER = 'margin:1.5em 0 0;padding:.5em 0 0;border-top:1px solid #d0d7de;font-size:13px;color:#57606a';
 
 const URL_RE = /(https?:\/\/[^\s<>()]+|[^\s<>()@]+@[^\s<>()@]+\.[a-z]{2,})/gi;
 
@@ -365,6 +366,7 @@ function renderText(blocks) {
     if (b.type === 'para') parts.push({ sep: '\n\n', s: b.text });
     else if (b.type === 'sig-sep') parts.push({ sep: '\n\n', s: '-- ' }); // RFC 3676 §4.3; the trailing space is load-bearing
     else if (b.type === 'signature') parts.push({ sep: '\n', s: b.text });
+    else if (b.type === 'ai-footer') parts.push({ sep: '\n\n', s: `---\n${b.text}` });
     else if (b.type === 'attribution') parts.push({ sep: '\n\n', s: b.text });
     else if (b.type === 'quote') parts.push({ sep: '\n', s: b.text });
   }
@@ -377,6 +379,7 @@ function renderHtml(blocks) {
     if (b.type === 'para') out.push(`<p style="margin:0 0 1em">${inlineHtml(b.text)}</p>`);
     else if (b.type === 'sig-sep') continue; // the styled block below carries the separation visually
     else if (b.type === 'signature') out.push(`<div style="${HTML_SIG}">${b.html}</div>`);
+    else if (b.type === 'ai-footer') out.push(`<div style="${HTML_AI_FOOTER}">${inlineHtml(b.text)}</div>`);
     else if (b.type === 'attribution') out.push(`<div style="${HTML_ATTR}">${escapeHtml(b.text)}</div>`);
     else if (b.type === 'quote') out.push(`<blockquote type="cite" style="${HTML_QUOTE}">${b.html}</blockquote>`);
   }
@@ -413,12 +416,15 @@ function stripTags(html) {
   return String(html).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\s+\n/g, '\n').trim();
 }
 
-function blocksFor({ replyText, quote, signatureText, signatureHtml, includeSignature }) {
+// `aiFooter`: the disclosure of an autonomous send from an AI-managed mailbox
+// (email-ai-mailbox.js). After the reply and its signature, before the quote.
+function blocksFor({ replyText, quote, signatureText, signatureHtml, includeSignature, aiFooter }) {
   const paras = String(replyText || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
     .map((text) => ({ type: 'para', text }));
   return [
     ...paras,
     ...signatureBlocks({ signatureText, signatureHtml, includeSignature }),
+    ...(String(aiFooter || '').trim() ? [{ type: 'ai-footer', text: String(aiFooter).trim() }] : []),
     ...(quote ? [{ type: 'attribution', text: quote.attribution }, { type: 'quote', text: quote.text, html: quote.html }] : []),
   ];
 }
@@ -482,6 +488,7 @@ function recompose(payload) {
     signatureText: p.signatureText,
     signatureHtml: p.signatureHtml,
     includeSignature: p.includeSignature,
+    aiFooter: p.aiMarking?.footer,
   }));
 
   return { ...p, body: parts.text, htmlBody: parts.html, composeVersion: COMPOSE_VERSION };
