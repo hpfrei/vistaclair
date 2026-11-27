@@ -128,6 +128,7 @@ const ALLOW = {
   // approves — the signature is stitched at compose time and shown on the card
   // before anything is sent, so the owner click IS the approval.
   'app:setup:emailEngineSignature': 'owner preference (reply signature)',
+  'app:setup:emailEngineAiManaged': 'the owner\'s AI-managed mailbox flag (Setup → mail account) — owner-click only, deliberately no kind: Horst never grants himself send autonomy (G6/G9)',
   'app:setup:calendarSelect': 'infra setup (calendar selection)',
   'app:setup:calendarSyncNow': 'idempotent inward sync trigger (owner diagnostic)',
   'app:setup:aiConfig': 'AI-assisted config editor — owner reviews the actions it applies',

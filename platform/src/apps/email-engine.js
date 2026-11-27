@@ -374,6 +374,7 @@ function init(dir, store, bc) {
   secretStore = store;
   broadcaster = bc;
   settings = loadSettings();
+  require('./email-ai-mailbox').init(dir);
   // Internal cron handler for the retention sweep. index.js registers the other
   // email.* handlers; this one lives here so it ships with the engine and needs
   // no index.js wiring (registerInternal is a plain map entry, safe pre-init).
@@ -485,6 +486,7 @@ function validateSend(params) {
     throw new Error(`unknown email account "${p.account}"`);
   }
   validateAttachments(p.attachments);
+  require('./email-ai-mailbox').validateMarking(p.aiMarking);
 }
 
 // An attachment the caller did not upload: a pointer at one already in the
@@ -1587,7 +1589,14 @@ async function send(params, origin = { source: 'bridge' }) {
   const p = providers[type];
   if (!p?.send) throw new Error(`No ${type} send provider loaded for ${account}`);
   const attachments = await resolveSendAttachments(account, params.attachments);
-  const outbound = attachments === params.attachments ? params : { ...params, attachments };
+  let outbound = attachments === params.attachments ? params : { ...params, attachments };
+  // An autonomous send from an AI-managed mailbox (email-ai-mailbox.js): the
+  // From display name and the marker headers are set here, by code, for both
+  // transports. The footer is already in the body (email-compose).
+  if (params.aiMarking) {
+    const { MARK_HEADERS } = require('./email-ai-mailbox');
+    outbound = { ...outbound, fromName: String(params.aiMarking.label), extraHeaders: { ...MARK_HEADERS } };
+  }
   const result = await p.send(account, outbound);
   await logSend(outbound, result, origin);
   dispatch('email:sent', {
@@ -2572,6 +2581,7 @@ async function status() {
       backfillTotal: a.backfill_total,
       backfillDone: a.backfill_done,
       settings: accountSettings(a.account),
+      aiManaged: require('./email-ai-mailbox').config(a.account),
     })),
   };
 }

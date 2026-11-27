@@ -742,12 +742,14 @@ async function send(account, payload) {
     auth: { user: creds.username, pass: creds.password },
   });
   const mailOpts = {
-    from: account, to, subject, text: body,
+    from: payload.fromName ? { name: hdrSafe(payload.fromName), address: account } : account, to, subject, text: body,
     html: htmlBody || undefined, // nodemailer builds multipart/alternative
     cc: cc || undefined,
     bcc: bcc || undefined,
     inReplyTo: inReplyTo || undefined,
     references: references || inReplyTo || undefined,
+    // Autonomous-send markers (email-ai-mailbox.js), set by engine.send only.
+    ...(payload.extraHeaders ? { headers: Object.fromEntries(Object.entries(payload.extraHeaders).map(([k, v]) => [k, hdrSafe(v)])) } : {}),
   };
   if (attachments?.length) {
     mailOpts.attachments = attachments.map((a) => ({

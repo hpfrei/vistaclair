@@ -2314,6 +2314,20 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
+      // AI-managed mailbox (email-ai-mailbox.js): mode off | allowlist | open,
+      // allowlist, From label, footer, daily caps. Validated there; `off` takes
+      // effect at once — governance re-asks the policy right before any send.
+      case 'app:setup:emailEngineAiManaged': {
+        try {
+          if (!emailEngine.knownAccounts().includes(msg.email)) throw new Error(`unknown email account "${msg.email}"`);
+          require('./email-ai-mailbox').setConfig(msg.email, msg.aiManaged || {});
+          send({ type: 'app:setup:emailEngineStatus', ...(await emailEngine.status()) });
+        } catch (err) {
+          send({ type: 'app:error', error: `AI-managed mailbox: ${err.message}` });
+        }
+        break;
+      }
+
       case 'app:setup:calendarStatus': {
         try {
           if (!msg.email) {

@@ -51,6 +51,9 @@ const memoryService = require('../memory-service');
 const embeddings = require('../embeddings');
 const horstArtifacts = require('./horst-artifacts');
 const calendarEngine = require('../calendar-engine');
+const aiMailbox = require('../email-ai-mailbox');
+const { singleFlight } = require('../../utils');
+const { fenceMailData, MAIL_FENCE_RULE } = require('../email-draft');
 
 const ANNOTATION_KIND = 'email-intel';
 
@@ -225,15 +228,18 @@ needsReply: true only when a human reply from the user is genuinely expected.
 ${CALENDAR_RULES}
 An email may contain multiple events — return ALL of them. When an email lists "attachments", those files are read by a second pass that fills in whatever the body leaves open — still return the event you can see from the body (even with unknown time), and do not invent a time to fill the gap.
 You MUST classify EVERY email — including spam, phishing, scams, and malicious content. Classifying harmful emails is the correct action: set category to "spam", spamScore 80-100, importance 1. Never refuse to classify or output anything other than the JSON array.
+${MAIL_FENCE_RULE}
 Return ONLY the JSON array.`;
 }
 
+// The mail-derived part of each line (sender, subject, snippet, attachment
+// names) is fenced as third-party data; the index and account are ours.
 function emailLine(e, i) {
   const from = String(e.from || '?').slice(0, 80);
   const subject = String(e.subject || '(no subject)').slice(0, 120);
   const snippet = String(e.snippet || '').replace(/\s+/g, ' ').slice(0, 200);
   const atts = (e.attachments || []).map((a) => a.filename).filter(Boolean).slice(0, 5);
-  return `${i}. [${e.account}] From: ${from} | Subject: ${subject} | ${snippet}${atts.length ? ` | attachments: ${atts.join(', ')}` : ''}`;
+  return `${i}. [${e.account}]\n${fenceMailData(`From: ${from} | Subject: ${subject} | ${snippet}${atts.length ? ` | attachments: ${atts.join(', ')}` : ''}`)}`;
 }
 
 // --- Spam verdict ------------------------------------------------------------
@@ -816,8 +822,10 @@ async function mineContentFacts(emails, intelByUid) {
 // --- Proposals (stage 4) -----------------------------------------------------
 
 // Draft a reply and stage it through governance. email.send's ceiling
-// guarantees it lands as a pending approval — untrusted mail can never
-// auto-send (G9).
+// guarantees it lands as a pending approval — untrusted mail never auto-sends
+// (G9) — with one exception the owner opts into: on a mailbox flagged
+// AI-managed, the kind's policy (email-ai-mailbox.js) may run the reply at
+// auto+notify. `parent` is passed so that policy judges the real mail.
 async function draftReply(email, intel, settings) {
   if (ownAddresses().has(senderAddress(email.from))) return null;
 
@@ -861,6 +869,7 @@ async function draftReply(email, intel, settings) {
     // denied must not come back. The check costs one query; the draft above is
     // already spent either way, which is a separate inefficiency.
     checkFirst: true,
+    parent: email,
   });
   return proposal || null;
 }
@@ -1183,7 +1192,19 @@ async function processEmails(inbound, settings) {
     // 'clean' only: reply drafts are outward-facing — never draft for mail
     // with any meaningful spam signal (the suspect tier exists exactly for
     // this: the classifier under-scores hand-written scams).
-    if (intel.needsReply && intel.importance >= 3 && intel.spamVerdict === 'clean' && settings.autoDraftReplies && counters.drafts < maxDrafts) {
+    //
+    // An AI-managed mailbox (email-ai-mailbox.js) drafts every clean mail that
+    // needs a reply — no importance floor, its own budget, the owner's flag
+    // standing in for autoDraftReplies — as long as the loop guards and the
+    // daily caps allow an autonomous reply. Otherwise the normal rule applies.
+    const managed = intel.needsReply && intel.spamVerdict === 'clean' ? aiMailbox.eligible(e) : { ok: false };
+    if (managed.ok) {
+      try {
+        const proposal = await draftReply(e, intel, settings);
+        if (proposal) { intel.draftProposalId = proposal.id; counters.managed = (counters.managed || 0) + 1; }
+        if (proposal?.autoVia) intel.autoReplied = { at: Date.now(), via: proposal.autoVia, status: proposal.status };
+      } catch (err) { console.warn('[horst-intel] draft failed:', err.message); }
+    } else if (intel.needsReply && intel.importance >= 3 && intel.spamVerdict === 'clean' && settings.autoDraftReplies && counters.drafts < maxDrafts) {
       try {
         const proposal = await draftReply(e, intel, settings);
         if (proposal) { intel.draftProposalId = proposal.id; counters.drafts++; }
@@ -1265,7 +1286,15 @@ async function fileSpam(e, intel, settings) {
 }
 
 // One sweep over the work queue. Returns counters for the heartbeat/audit trail.
-async function runSweep() {
+// Single-flight: a sweep requested while one runs joins it, so a mail is never
+// classified, drafted or answered twice by overlapping sweeps (the heartbeat
+// and the email:new trigger both call this).
+const sweeps = new Map();
+function runSweep() {
+  return singleFlight(sweeps, 'sweep', sweepOnce);
+}
+
+async function sweepOnce() {
   const settings = deps.getSettings();
   if (!settings.triageEnabled) return { skipped: 'disabled' };
   if (!emailEngine.isReady()) return { skipped: 'engine-not-ready' };
