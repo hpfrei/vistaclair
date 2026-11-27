@@ -1552,6 +1552,17 @@
     if (emailModal) emailModal.close();
   }
 
+  // The save button's resting label: "Save changes" while editing, else "Save account".
+  const emailSaveLabel = () => (emailModal && emailModal.editing ? 'Save changes' : 'Save account');
+
+  // Switch the open modal to editing an existing account (pre-filled by the caller).
+  function setEmailModalEditing() {
+    if (!emailModal) return;
+    emailModal.editing = true;
+    const t = emailModal.backdrop.querySelector('.email-modal-title'); if (t) t.textContent = 'Edit email account';
+    const b = emailModal.backdrop.querySelector('#emailSaveBtn'); if (b && !b.disabled) b.textContent = emailSaveLabel();
+  }
+
   function openEmailModal() {
     if (emailModal) return emailModal.backdrop;
     const backdrop = document.createElement('div');
@@ -1563,7 +1574,7 @@
     modal.style.maxWidth = '520px';
     modal.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;">
-        <div style="font-weight:600;font-size:15px;flex:1;">Add email account</div>
+        <div class="email-modal-title" style="font-weight:600;font-size:15px;flex:1;">Add email account</div>
         <button type="button" class="email-modal-x" aria-label="Close" style="background:none;border:none;color:var(--text-muted);font-size:20px;line-height:1;cursor:pointer;">&times;</button>
       </div>
       <div class="setup-hint" style="margin:0;">Credentials are stored encrypted. Apps never see the password.</div>
@@ -1610,7 +1621,7 @@
         <button id="emailTestBtn" class="setup-btn" type="button">Test Connection</button>
         <div style="flex:1;"></div>
         <button class="setup-btn email-modal-cancel" type="button">Cancel</button>
-        <button id="emailSaveBtn" class="setup-btn setup-btn-primary" type="button">Save Account</button>
+        <button id="emailSaveBtn" class="setup-btn setup-btn-primary" type="button">Save account</button>
       </div>`;
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
@@ -1623,7 +1634,7 @@
       emailModal = null;
       if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') prevFocus.focus();
     }
-    emailModal = { backdrop, close };
+    emailModal = { backdrop, close, editing: false };
     document.addEventListener('keydown', onKey, true);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
     modal.querySelector('.email-modal-x').addEventListener('click', close);
@@ -6397,7 +6408,7 @@
           closeEmailModal();
           showToast({ title: 'Email', message: 'Account saved', level: 'info' });
         } else {
-          if (btn) { btn.textContent = 'Save Account'; btn.disabled = false; }
+          if (btn) { btn.textContent = emailSaveLabel(); btn.disabled = false; }
           if (status) { status.className = 'setup-status'; status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save')}</span>`; }
         }
         break;
@@ -6433,6 +6444,7 @@
         const creds = msg.credentials;
         if (!creds) break;
         openEmailModal();
+        setEmailModalEditing();
         const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
         set('emailAddr', creds.email);
         set('emailUser', creds.username);
