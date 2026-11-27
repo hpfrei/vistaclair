@@ -544,11 +544,13 @@
 .setup-btn-danger:hover { border-color: var(--vc-bad); color: var(--vc-bad); box-shadow: 0 0 0 3px var(--vc-bad-bg); }
 .setup-action-btn { font-family: var(--vc-mono); font-size: 12px; font-weight: 500; border-radius: 9px; background: var(--vc-signal); border: 1px solid var(--vc-signal); color: #fff; }
 .setup-action-btn:hover { box-shadow: 0 0 0 4px var(--vc-signal-glow); filter: none; }
-.setup-modal .app-create-form label { font-family: var(--vc-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--vc-dim); }
-.setup-modal .app-create-form input, .setup-modal .app-create-form select, .setup-modal .app-create-form textarea {
+.setup-modal .app-create-form label, .email-add-modal .app-create-form label { font-family: var(--vc-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--vc-dim); }
+.setup-modal .app-create-form input, .setup-modal .app-create-form select, .setup-modal .app-create-form textarea,
+.email-add-modal .app-create-form input, .email-add-modal .app-create-form select, .email-add-modal .app-create-form textarea {
   border-radius: 9px; border: 1px solid var(--vc-hair); background: var(--bg-surface); font-family: var(--vc-mono); font-size: 12.5px; color: var(--vc-ink); padding: 8px 12px; transition: border-color .15s, box-shadow .15s;
 }
-.setup-modal .app-create-form input:focus, .setup-modal .app-create-form select:focus, .setup-modal .app-create-form textarea:focus { outline: none; border-color: var(--vc-signal); box-shadow: 0 0 0 3px var(--vc-signal-glow); }
+.setup-modal .app-create-form input:focus, .setup-modal .app-create-form select:focus, .setup-modal .app-create-form textarea:focus,
+.email-add-modal .app-create-form input:focus, .email-add-modal .app-create-form select:focus, .email-add-modal .app-create-form textarea:focus { outline: none; border-color: var(--vc-signal); box-shadow: 0 0 0 3px var(--vc-signal-glow); }
 .setup-db-table th { font-family: var(--vc-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--vc-dim); font-weight: 500; }
 .setup-db-table td { font-family: var(--vc-mono); font-size: 12px; border-bottom: 1px solid var(--vc-hair-2); }
 .setup-db-table code { background: transparent; color: var(--vc-ink-2); padding: 0; }

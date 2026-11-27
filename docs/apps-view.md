@@ -87,7 +87,18 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   accounts are checked; issue badge; a click opens the Health pane on account
   issues, else Extras for the licence, else the pane it was on. The Drucker pane
   (`printSetup`, `docs/print.md`) sits under Remote.
-- Tests: `platform/test/apps-tabs.test.js`.
+- **Email pane** (`#setupPane-email`): one accounts table, one row per
+  account, merged from `app:setup:emailList` (the IMAP/SMTP vault: login test,
+  Test / Edit / Remove) and `app:setup:emailEngineStatus` (sync status, last
+  sync, depth, reply signature, AI-managed, Enable / Sync Now); an account
+  known to only one source still gets a row without the other half's cells and
+  actions. The engine vector is one line above the table. **Add account**
+  (next to the title) and **Edit** open one modal (`openEmailModal`, built per
+  open, at most one; Escape / backdrop / × close it; a save error stays in it,
+  success closes it and the server's `emailList` refreshes the table).
+- Tests: `platform/test/apps-tabs.test.js`, `platform/test/setup-email.test.js`.
+- Not built: creating the mailbox on a fleet slave's self-hosted mail server
+  from Setup → Email.
 
 ## Columns
 
