@@ -1522,25 +1522,196 @@
     window.addEventListener('message', handler);
   }
 
-  // --- Email engine panel (Setup > Email > Sync Engine) ---
-  function renderEmailEngineStatus(msg) {
-    const vecEl = document.getElementById('emailEngineVector');
-    const el = document.getElementById('emailEngineList');
-    if (!el) return;
-    if (vecEl) {
-      if (!msg.ready) {
-        vecEl.innerHTML = `<span class="setup-check warn">Engine not ready</span> <span style="color:var(--text-muted);">${escHtml(msg.error || 'Database not connected — configure it in the System tab.')}</span>`;
-      } else {
-        vecEl.innerHTML = (msg.vector
-          ? '<span class="setup-check ok">Semantic search enabled</span> <span style="color:var(--text-muted);">(MariaDB VECTOR available)</span>'
-          : '<span class="setup-check warn">Keyword search only</span> <span style="color:var(--text-muted);">(MariaDB VECTOR unavailable — similarSearch falls back to FULLTEXT)</span>')
-          + (msg.attachmentCache?.warning ? ` <span class="setup-check warn">${escHtml(msg.attachmentCache.warning)}</span>` : '');
-      }
+  // --- Email accounts table (Setup > Email) ---
+  // One table, one row per account, merging the two sources the server sends:
+  // `app:setup:emailList` (the IMAP/SMTP vault: identity, login test) and
+  // `app:setup:emailEngineStatus` (the sync engine: status, depth, signature,
+  // AI-managed). An account known to only one of them still gets a row, with
+  // the other half's cells empty and its actions left out.
+  const emailAcct = { list: null, engine: null };
+
+  const EMAIL_PRESETS = {
+    outlook: { imapHost: 'imap-mail.outlook.com', imapPort: 993, smtpHost: 'smtp-mail.outlook.com', smtpPort: 587, tls: true, hint: 'Requires an <strong>app password</strong>. <a href="https://account.live.com/proofs/AppPassword" target="_blank">Generate one here</a>.' },
+    yahoo: { imapHost: 'imap.mail.yahoo.com', imapPort: 993, smtpHost: 'smtp.mail.yahoo.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> in <a href="https://login.yahoo.com/myaccount/security/" target="_blank">Security settings</a>.' },
+    icloud: { imapHost: 'imap.mail.me.com', imapPort: 993, smtpHost: 'smtp.mail.me.com', smtpPort: 587, tls: true, hint: 'Create an <strong>app-specific password</strong> at <a href="https://appleid.apple.com/account/manage" target="_blank">Apple ID</a>.' },
+    protonmail: { imapHost: '127.0.0.1', imapPort: 1143, smtpHost: '127.0.0.1', smtpPort: 1025, tls: false, hint: 'Requires <a href="https://proton.me/mail/bridge" target="_blank">ProtonMail Bridge</a> running locally. Use the Bridge password, not your ProtonMail password.' },
+    fastmail: { imapHost: 'imap.fastmail.com', imapPort: 993, smtpHost: 'smtp.fastmail.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> in <a href="https://www.fastmail.com/settings/security/devicekeys" target="_blank">Security settings</a>.' },
+    gmx: { imapHost: 'imap.gmx.com', imapPort: 993, smtpHost: 'mail.gmx.com', smtpPort: 587, tls: true, hint: 'Make sure IMAP is enabled in your GMX settings.' },
+    zoho: { imapHost: 'imap.zoho.com', imapPort: 993, smtpHost: 'smtp.zoho.com', smtpPort: 465, tls: true, hint: 'If 2FA is enabled, generate an <strong>app password</strong> at <a href="https://accounts.zoho.com/home#security/security_apppassword" target="_blank">Zoho Security</a>.' },
+    yandex: { imapHost: 'imap.yandex.com', imapPort: 993, smtpHost: 'smtp.yandex.com', smtpPort: 465, tls: true, hint: 'Create an <strong>app password</strong> at <a href="https://id.yandex.com/security/app-passwords" target="_blank">Yandex Security</a>.' },
+    aol: { imapHost: 'imap.aol.com', imapPort: 993, smtpHost: 'smtp.aol.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> at <a href="https://login.aol.com/myaccount/security/" target="_blank">AOL Security</a>.' },
+    custom: { imapHost: '', imapPort: 993, smtpHost: '', smtpPort: 587, tls: true, hint: 'Enter your mail server details. Common ports: IMAP 993 (TLS), SMTP 587 (STARTTLS) or 465 (SSL).' },
+  };
+
+  // Add / edit account modal. Built fresh on every open (so every listener
+  // dies with its element), at most one at a time; Escape, a backdrop click,
+  // × and Cancel close it. The ids (#emailAddr, ...) exist only while it is open.
+  let emailModal = null;   // { backdrop, close }
+
+  function closeEmailModal() {
+    if (emailModal) emailModal.close();
+  }
+
+  function openEmailModal() {
+    if (emailModal) return emailModal.backdrop;
+    const backdrop = document.createElement('div');
+    backdrop.className = 'alert-modal-backdrop email-add-backdrop';
+    const modal = document.createElement('div');
+    modal.className = 'alert-modal email-add-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.style.maxWidth = '520px';
+    modal.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div style="font-weight:600;font-size:15px;flex:1;">Add email account</div>
+        <button type="button" class="email-modal-x" aria-label="Close" style="background:none;border:none;color:var(--text-muted);font-size:20px;line-height:1;cursor:pointer;">&times;</button>
+      </div>
+      <div class="setup-hint" style="margin:0;">Credentials are stored encrypted. Apps never see the password.</div>
+            <div class="app-create-form">
+              <label>Provider
+                <select id="emailProvider" style="width:100%;padding:6px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
+                  <option value="">Select a provider...</option>
+                  <option value="outlook">Outlook / Hotmail / Live</option>
+                  <option value="yahoo">Yahoo Mail</option>
+                  <option value="icloud">iCloud Mail</option>
+                  <option value="protonmail">ProtonMail (Bridge)</option>
+                  <option value="fastmail">Fastmail</option>
+                  <option value="gmx">GMX</option>
+                  <option value="zoho">Zoho Mail</option>
+                  <option value="yandex">Yandex Mail</option>
+                  <option value="aol">AOL Mail</option>
+                  <option value="custom">Custom / Self-Hosted</option>
+                </select>
+              </label>
+            </div>
+            <div id="emailProviderHint" class="setup-provider-hint" style="display:none;"></div>
+            <div class="app-create-form">
+              <label>Email Address<input id="emailAddr" type="email" placeholder="user@example.com"></label>
+              <label>Username (usually same as email)<input id="emailUser" type="text" placeholder="user@example.com"></label>
+              <label>Password / App Password
+                <div class="setup-password-wrap">
+                  <input id="emailPass" type="password" placeholder="password or app password" autocomplete="off">
+                  <button class="setup-eye-btn" id="emailPassToggle" type="button">&#x1f441;</button>
+                </div>
+              </label>
+              <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:end;">
+                <label>IMAP Server<input id="emailImapHost" type="text" placeholder="imap.example.com"></label>
+                <label>Port<input id="emailImapPort" type="number" value="993" style="width:70px;"></label>
+                <label style="display:flex;align-items:center;gap:4px;padding-bottom:8px;"><input id="emailImapTls" type="checkbox" checked> TLS</label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:end;">
+                <label>SMTP Server<input id="emailSmtpHost" type="text" placeholder="smtp.example.com"></label>
+                <label>Port<input id="emailSmtpPort" type="number" value="587" style="width:70px;"></label>
+                <label style="display:flex;align-items:center;gap:4px;padding-bottom:8px;"><input id="emailSmtpTls" type="checkbox" checked> TLS</label>
+              </div>
+            </div>
+      <div id="emailTestStatus" class="setup-status"></div>
+      <div class="setup-btn-row">
+        <button id="emailTestBtn" class="setup-btn" type="button">Test Connection</button>
+        <div style="flex:1;"></div>
+        <button class="setup-btn email-modal-cancel" type="button">Cancel</button>
+        <button id="emailSaveBtn" class="setup-btn setup-btn-primary" type="button">Save Account</button>
+      </div>`;
+    backdrop.appendChild(modal);
+    document.body.appendChild(backdrop);
+
+    const prevFocus = document.activeElement;
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    function close() {
+      document.removeEventListener('keydown', onKey, true);
+      backdrop.remove();
+      emailModal = null;
+      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') prevFocus.focus();
     }
-    const accounts = msg.accounts || [];
-    if (!msg.ready) { el.innerHTML = ''; return; }
-    if (accounts.length === 0) {
-      el.innerHTML = '<div class="setup-hint" style="margin:0;">No accounts known to the engine yet. Add accounts above (IMAP) or in the Google tab (Gmail), then enable sync here.</div>';
+    emailModal = { backdrop, close };
+    document.addEventListener('keydown', onKey, true);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    modal.querySelector('.email-modal-x').addEventListener('click', close);
+    modal.querySelector('.email-modal-cancel').addEventListener('click', close);
+
+    const $ = (id) => modal.querySelector('#' + id);
+    $('emailProvider').addEventListener('change', (e) => {
+      const preset = EMAIL_PRESETS[e.target.value];
+      const hintEl = $('emailProviderHint');
+      if (!preset) { if (hintEl) hintEl.style.display = 'none'; return; }
+      if (hintEl) { hintEl.innerHTML = preset.hint; hintEl.style.display = ''; }
+      const set = (id, val) => { const el = $(id); if (el) el.value = val; };
+      set('emailImapHost', preset.imapHost); set('emailImapPort', preset.imapPort);
+      set('emailSmtpHost', preset.smtpHost); set('emailSmtpPort', preset.smtpPort);
+      $('emailImapTls').checked = preset.tls !== false;
+      $('emailSmtpTls').checked = preset.tls !== false;
+    });
+    $('emailPassToggle').addEventListener('click', () => {
+      const input = $('emailPass');
+      input.type = input.type === 'password' ? 'text' : 'password';
+    });
+    const formData = () => ({
+      email: $('emailAddr').value?.trim(),
+      username: $('emailUser').value?.trim() || $('emailAddr').value?.trim(),
+      password: $('emailPass').value,
+      provider: $('emailProvider').value || 'custom',
+      imap: { host: $('emailImapHost').value?.trim(), port: parseInt($('emailImapPort').value) || 993, tls: $('emailImapTls').checked !== false },
+      smtp: { host: $('emailSmtpHost').value?.trim(), port: parseInt($('emailSmtpPort').value) || 587, tls: $('emailSmtpTls').checked !== false },
+    });
+    const needs = (data) => {
+      if (data.email && data.password && data.imap.host) return false;
+      const el = $('emailTestStatus'); el.textContent = 'Email, password, and IMAP host required'; el.className = 'setup-status error';
+      return true;
+    };
+    $('emailTestBtn').addEventListener('click', () => {
+      const data = formData();
+      if (needs(data)) return;
+      const btn = $('emailTestBtn'); btn.disabled = true; btn.textContent = 'Testing...';
+      const el = $('emailTestStatus'); el.textContent = 'Connecting...'; el.className = 'setup-status';
+      sendWs({ type: 'app:setup:emailTest', account: data });
+    });
+    $('emailSaveBtn').addEventListener('click', () => {
+      const data = formData();
+      if (needs(data)) return;
+      const btn = $('emailSaveBtn'); btn.disabled = true; btn.textContent = 'Saving...';
+      const el = $('emailTestStatus'); el.textContent = 'Testing connection...'; el.className = 'setup-status';
+      sendWs({ type: 'app:setup:emailAdd', account: data });
+    });
+    $('emailAddr').focus();
+    return backdrop;
+  }
+
+  function renderEmailVector(msg) {
+    const vecEl = document.getElementById('emailEngineVector');
+    if (!vecEl) return;
+    if (!msg.ready) {
+      vecEl.innerHTML = `<span class="setup-check warn">Engine not ready</span> <span style="color:var(--text-muted);">${escHtml(msg.error || 'Database not connected — configure it in the System tab.')}</span>`;
+    } else {
+      vecEl.innerHTML = (msg.vector
+        ? '<span class="setup-check ok">Semantic search enabled</span> <span style="color:var(--text-muted);">(MariaDB VECTOR available)</span>'
+        : '<span class="setup-check warn">Keyword search only</span> <span style="color:var(--text-muted);">(MariaDB VECTOR unavailable — similarSearch falls back to FULLTEXT)</span>')
+        + (msg.attachmentCache?.warning ? ` <span class="setup-check warn">${escHtml(msg.attachmentCache.warning)}</span>` : '');
+    }
+  }
+
+  function renderEmailEngineStatus(msg) {
+    emailAcct.engine = msg;
+    renderEmailVector(msg);
+    renderEmailAccounts();
+  }
+
+  function renderEmailAccounts() {
+    const el = document.getElementById('emailAccountsList');
+    if (!el) return;
+    const engine = emailAcct.engine && emailAcct.engine.ready ? emailAcct.engine : null;
+    const listed = emailAcct.list || [];
+    const engAccounts = engine ? (engine.accounts || []) : [];
+    const byKey = new Map();
+    const rowOf = (email) => {
+      const k = String(email).toLowerCase();
+      if (!byKey.has(k)) byKey.set(k, { email, vault: null, eng: null });
+      return byKey.get(k);
+    };
+    for (const a of listed) rowOf(a.email).vault = a;
+    for (const a of engAccounts) rowOf(a.account).eng = a;
+    const rows = [...byKey.values()];
+    if (rows.length === 0) {
+      el.innerHTML = '<div class="setup-hint" style="margin:0;">No email accounts yet. Use Add account (IMAP/SMTP), or connect Gmail in the Google tab.</div>';
       return;
     }
     const badge = (a) => {
@@ -1557,32 +1728,53 @@
       if (s === 'disabled') return '<span style="color:var(--text-muted);font-size:11px;">Disabled</span>';
       return `<span style="color:var(--text-muted);font-size:11px;">${escHtml(s)}</span>`;
     };
+    const dash = '<span style="color:var(--text-muted);">—</span>';
     const fmtTime = (t) => t ? new Date(t).toLocaleString() : '—';
-    el.innerHTML = '<table class="setup-db-table"><thead><tr><th>Account</th><th>Type</th><th>Status</th><th>Last sync</th><th>Depth</th><th>Reply signature</th><th>AI-managed</th><th></th></tr></thead><tbody>'
-      + accounts.map(a => {
-        const esc = escHtml(a.account);
-        const depth = a.settings?.backfillDepth || 'all';
-        const sigText = a.settings?.signature || '';
-        const sigHtml = a.settings?.signatureHtml || '';
-        const enabled = !!a.enabled;
-        const ai = a.aiManaged || { mode: 'off', allowlist: [], label: '', footer: '', capMailbox: 50, capCorrespondent: 3 };
-        const aiOn = ai.mode && ai.mode !== 'off';
-        const aiBadge = aiOn ? `<span class="setup-check warn" title="Replies from this mailbox are written and sent by the AI without review (${ai.mode === 'open' ? 'to anyone' : 'to the allowlist'}).">AI-managed · ${ai.mode === 'open' ? 'open' : 'allowlist'}</span>` : '';
-        const err = a.lastError ? `<div style="font-size:11px;color:var(--red,#e74c3c);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(a.lastError)}">${escHtml(a.lastError.slice(0, 120))}</div>` : '';
-        return `<tr>
-          <td>${esc}${aiBadge ? `<div>${aiBadge}</div>` : ''}</td>
-          <td style="font-size:11px;">${escHtml(a.type || '')}</td>
-          <td>${badge(a)}${err}</td>
-          <td style="font-size:11px;" title="Reconcile: ${escHtml(fmtTime(a.lastReconcileAt))}">${escHtml(fmtTime(a.lastSyncAt))}</td>
+    const ed = 'font-size:11px;';
+    el.innerHTML = '<table class="setup-db-table"><thead><tr><th>Account</th><th>Login</th><th>Sync</th><th>Last sync</th><th>Depth</th><th>Reply signature</th><th>AI-managed</th><th></th></tr></thead><tbody>'
+      + rows.map(({ email, vault, eng }) => {
+        const esc = escHtml(email);
+        const v = vault;
+        const a = eng;
+        const sub = v ? `${v.provider || 'custom'} · ${v.imap?.host || ''}:${v.imap?.port || ''}` : (a?.type || '');
+        let login = dash;
+        if (v) {
+          login = v.lastTestedAt
+            ? (v.lastTestOk ? '<span class="setup-check ok">OK</span>' : `<span class="setup-check warn" title="${escHtml(v.lastTestError || '')}">Fail</span>`)
+            : '<span class="setup-check testing">testing...</span>';
+        }
+        let syncCells = `<td>${dash}</td><td>${dash}</td><td>${dash}</td><td>${dash}</td><td>${dash}</td>`;
+        let engineBtns = '';
+        let aiBadge = '';
+        let sigText = '', sigHtml = '', ai = null;
+        if (a) {
+          const depth = a.settings?.backfillDepth || 'all';
+          sigText = a.settings?.signature || '';
+          sigHtml = a.settings?.signatureHtml || '';
+          const enabled = !!a.enabled;
+          ai = a.aiManaged || { mode: 'off', allowlist: [], label: '', footer: '', capMailbox: 50, capCorrespondent: 3 };
+          const aiOn = ai.mode && ai.mode !== 'off';
+          aiBadge = aiOn ? `<span class="setup-check warn" title="Replies from this mailbox are written and sent by the AI without review (${ai.mode === 'open' ? 'to anyone' : 'to the allowlist'}).">AI-managed · ${ai.mode === 'open' ? 'open' : 'allowlist'}</span>` : '';
+          const err = a.lastError ? `<div style="font-size:11px;color:var(--red,#e74c3c);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(a.lastError)}">${escHtml(a.lastError.slice(0, 120))}</div>` : '';
+          syncCells = `<td>${badge(a)}${err}</td>
+          <td style="${ed}" title="Reconcile: ${escHtml(fmtTime(a.lastReconcileAt))}">${escHtml(fmtTime(a.lastSyncAt))}</td>
           <td><select data-engine-depth="${esc}" style="font-size:11px;padding:2px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;">
             ${['30d', '6m', '1y', 'all'].map(d => `<option value="${d}" ${d === depth ? 'selected' : ''}>${d}</option>`).join('')}
           </select></td>
-          <td><button class="setup-btn" style="font-size:11px;" data-engine-sig="${esc}">${sigText || sigHtml ? 'Edit' : 'Add'}</button></td>
-          <td><button class="setup-btn" style="font-size:11px;" data-engine-ai="${esc}">${aiOn ? (ai.mode === 'open' ? 'On · open' : 'On · allowlist') : 'Off'}</button></td>
-          <td style="white-space:nowrap;">
-            <button class="setup-btn" style="font-size:11px;" data-engine-toggle="${esc}" data-enabled="${enabled ? '1' : ''}">${enabled ? 'Disable' : 'Enable'}</button>
-            <button class="setup-btn" style="font-size:11px;" data-engine-sync="${esc}" ${enabled ? '' : 'disabled'}>Sync Now</button>
-          </td></tr>
+          <td><button class="setup-btn" style="${ed}" data-engine-sig="${esc}">${sigText || sigHtml ? 'Edit' : 'Add'}</button></td>
+          <td><button class="setup-btn" style="${ed}" data-engine-ai="${esc}">${aiOn ? (ai.mode === 'open' ? 'On · open' : 'On · allowlist') : 'Off'}</button></td>`;
+          engineBtns = `<button class="setup-btn" style="${ed}" data-engine-toggle="${esc}" data-enabled="${enabled ? '1' : ''}">${enabled ? 'Disable' : 'Enable'}</button>
+            <button class="setup-btn" style="${ed}" data-engine-sync="${esc}" ${enabled ? '' : 'disabled'}>Sync Now</button>`;
+        }
+        const vaultBtns = v ? `<button class="setup-btn" style="${ed}" data-email-test="${esc}" title="Test connection">Test</button>
+            <button class="setup-btn" style="${ed}" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:emailReveal', email }])} title="Edit account">Edit</button>
+            <button class="setup-btn" style="${ed}color:var(--red,#e74c3c);" data-email-remove="${esc}" title="Remove account">Remove</button>` : '';
+        return `<tr data-email-row="${esc}">
+          <td>${esc}${sub ? `<div style="${ed}color:var(--text-muted);">${escHtml(sub)}</div>` : ''}${aiBadge ? `<div>${aiBadge}</div>` : ''}</td>
+          <td data-email-status="${esc}">${login}</td>
+          ${syncCells}
+          <td style="white-space:nowrap;">${vaultBtns}${engineBtns}</td></tr>
+        ${a ? `
         <tr data-sig-row="${esc}" style="display:none;"><td colspan="8" style="background:var(--bg);">
           <div style="display:flex;gap:12px;flex-wrap:wrap;padding:6px 0;">
             <label style="flex:1 1 260px;font-size:11px;color:var(--text-muted);">Plain text
@@ -1627,9 +1819,19 @@
             <button class="setup-btn" style="font-size:11px;" data-ai-save="${esc}">Save</button>
             <span data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</span>
           </div>
-        </td></tr>`;
+        </td></tr>` : ''}`;
       }).join('')
       + '</tbody></table>';
+    el.querySelectorAll('[data-email-test]').forEach(btn => btn.addEventListener('click', () => {
+      const email = btn.dataset.emailTest;
+      const cell = el.querySelector(`[data-email-status="${CSS.escape(email)}"]`);
+      if (cell) cell.innerHTML = '<span class="setup-check testing">testing...</span>';
+      sendWs({ type: 'app:setup:emailTest', email });
+    }));
+    el.querySelectorAll('[data-email-remove]').forEach(btn => btn.addEventListener('click', async () => {
+      const email = btn.dataset.emailRemove;
+      if (await showConfirm(`Remove ${email}?`, { confirmLabel: 'Remove', danger: true })) sendWs({ type: 'app:setup:emailRemove', email });
+    }));
     el.querySelectorAll('[data-engine-toggle]').forEach(btn => btn.addEventListener('click', () => {
       btn.disabled = true;
       sendWs({ type: 'app:setup:emailEngineEnable', email: btn.dataset.engineToggle, enabled: !btn.dataset.enabled });
@@ -3736,66 +3938,15 @@
         <div class="setup-pane" id="setupPane-email">
           <div class="setup-pane-intro">
             <h3>Email</h3>
-            <p>Register IMAP/SMTP mailboxes centrally, with credentials stored encrypted. The platform keeps each enabled account synced (IMAP IDLE push / Gmail incremental) so apps see new mail instantly.</p>
-            <span class="setup-intro-apps">Apps read and send mail through <code>ctx.email</code> / the <code>email.*</code> bridge &mdash; they get parsed, synced messages without ever handling raw passwords or running their own mail loop.</span>
+            <p>IMAP/SMTP and Gmail mailboxes with encrypted credentials, kept synced for apps (<code>ctx.email</code> / <code>email.*</code>).</p>
           </div>
           <div class="setup-section">
-            <div class="setup-section-title">Email Accounts (IMAP/SMTP)</div>
-            <div class="setup-hint">Configure email accounts centrally. Apps access them via <code style="font-size:11px;">ctx.emailAccounts.getCredentials(email)</code>. Credentials are stored encrypted.</div>
-            <div class="app-create-form">
-              <label>Provider
-                <select id="emailProvider" style="width:100%;padding:6px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
-                  <option value="">Select a provider...</option>
-                  <option value="outlook">Outlook / Hotmail / Live</option>
-                  <option value="yahoo">Yahoo Mail</option>
-                  <option value="icloud">iCloud Mail</option>
-                  <option value="protonmail">ProtonMail (Bridge)</option>
-                  <option value="fastmail">Fastmail</option>
-                  <option value="gmx">GMX</option>
-                  <option value="zoho">Zoho Mail</option>
-                  <option value="yandex">Yandex Mail</option>
-                  <option value="aol">AOL Mail</option>
-                  <option value="custom">Custom / Self-Hosted</option>
-                </select>
-              </label>
+            <div class="setup-section-title" style="display:flex;align-items:center;gap:10px;">Accounts
+              <span style="flex:1;"></span>
+              <button id="emailAddOpenBtn" class="setup-btn setup-btn-primary" type="button" style="font-size:12px;">Add account</button>
             </div>
-            <div id="emailProviderHint" class="setup-provider-hint" style="display:none;"></div>
-            <div class="app-create-form">
-              <label>Email Address<input id="emailAddr" type="email" placeholder="user@example.com"></label>
-              <label>Username (usually same as email)<input id="emailUser" type="text" placeholder="user@example.com"></label>
-              <label>Password / App Password
-                <div class="setup-password-wrap">
-                  <input id="emailPass" type="password" placeholder="password or app password" autocomplete="off">
-                  <button class="setup-eye-btn" id="emailPassToggle" type="button">&#x1f441;</button>
-                </div>
-              </label>
-              <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:end;">
-                <label>IMAP Server<input id="emailImapHost" type="text" placeholder="imap.example.com"></label>
-                <label>Port<input id="emailImapPort" type="number" value="993" style="width:70px;"></label>
-                <label style="display:flex;align-items:center;gap:4px;padding-bottom:8px;"><input id="emailImapTls" type="checkbox" checked> TLS</label>
-              </div>
-              <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:end;">
-                <label>SMTP Server<input id="emailSmtpHost" type="text" placeholder="smtp.example.com"></label>
-                <label>Port<input id="emailSmtpPort" type="number" value="587" style="width:70px;"></label>
-                <label style="display:flex;align-items:center;gap:4px;padding-bottom:8px;"><input id="emailSmtpTls" type="checkbox" checked> TLS</label>
-              </div>
-            </div>
-            <div id="emailTestStatus" class="setup-status"></div>
-            <div class="setup-btn-row">
-              <button id="emailTestBtn" class="setup-btn">Test Connection</button>
-              <div style="flex:1;"></div>
-              <button id="emailSaveBtn" class="setup-btn setup-btn-primary">Save Account</button>
-            </div>
-          </div>
-          <div class="setup-section">
-            <div class="setup-section-title">Configured Accounts</div>
-            <div id="emailAccountsList"></div>
-          </div>
-          <div class="setup-section">
-            <div class="setup-section-title">Sync Engine</div>
-            <div class="setup-hint">The platform email engine keeps enabled accounts synced (IMAP IDLE push / Gmail incremental). Apps read mail via <code style="font-size:11px;">ctx.email</code> / the <code style="font-size:11px;">email.*</code> bridge.</div>
             <div id="emailEngineVector" style="font-size:12px;margin-bottom:8px;"></div>
-            <div id="emailEngineList"></div>
+            <div id="emailAccountsList"></div>
           </div>
         </div>
 
@@ -4638,63 +4789,7 @@
       sendWs({ type: 'app:setup:oauthTest', redirectUri });
     });
 
-    // --- Email tab handlers ---
-    const PRESETS = {
-      outlook: { imapHost: 'imap-mail.outlook.com', imapPort: 993, smtpHost: 'smtp-mail.outlook.com', smtpPort: 587, tls: true, hint: 'Requires an <strong>app password</strong>. <a href="https://account.live.com/proofs/AppPassword" target="_blank">Generate one here</a>.' },
-      yahoo: { imapHost: 'imap.mail.yahoo.com', imapPort: 993, smtpHost: 'smtp.mail.yahoo.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> in <a href="https://login.yahoo.com/myaccount/security/" target="_blank">Security settings</a>.' },
-      icloud: { imapHost: 'imap.mail.me.com', imapPort: 993, smtpHost: 'smtp.mail.me.com', smtpPort: 587, tls: true, hint: 'Create an <strong>app-specific password</strong> at <a href="https://appleid.apple.com/account/manage" target="_blank">Apple ID</a>.' },
-      protonmail: { imapHost: '127.0.0.1', imapPort: 1143, smtpHost: '127.0.0.1', smtpPort: 1025, tls: false, hint: 'Requires <a href="https://proton.me/mail/bridge" target="_blank">ProtonMail Bridge</a> running locally. Use the Bridge password, not your ProtonMail password.' },
-      fastmail: { imapHost: 'imap.fastmail.com', imapPort: 993, smtpHost: 'smtp.fastmail.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> in <a href="https://www.fastmail.com/settings/security/devicekeys" target="_blank">Security settings</a>.' },
-      gmx: { imapHost: 'imap.gmx.com', imapPort: 993, smtpHost: 'mail.gmx.com', smtpPort: 587, tls: true, hint: 'Make sure IMAP is enabled in your GMX settings.' },
-      zoho: { imapHost: 'imap.zoho.com', imapPort: 993, smtpHost: 'smtp.zoho.com', smtpPort: 465, tls: true, hint: 'If 2FA is enabled, generate an <strong>app password</strong> at <a href="https://accounts.zoho.com/home#security/security_apppassword" target="_blank">Zoho Security</a>.' },
-      yandex: { imapHost: 'imap.yandex.com', imapPort: 993, smtpHost: 'smtp.yandex.com', smtpPort: 465, tls: true, hint: 'Create an <strong>app password</strong> at <a href="https://id.yandex.com/security/app-passwords" target="_blank">Yandex Security</a>.' },
-      aol: { imapHost: 'imap.aol.com', imapPort: 993, smtpHost: 'smtp.aol.com', smtpPort: 465, tls: true, hint: 'Generate an <strong>app password</strong> at <a href="https://login.aol.com/myaccount/security/" target="_blank">AOL Security</a>.' },
-      custom: { imapHost: '', imapPort: 993, smtpHost: '', smtpPort: 587, tls: true, hint: 'Enter your mail server details. Common ports: IMAP 993 (TLS), SMTP 587 (STARTTLS) or 465 (SSL).' },
-    };
-
-    document.getElementById('emailProvider')?.addEventListener('change', (e) => {
-      const preset = PRESETS[e.target.value];
-      const hintEl = document.getElementById('emailProviderHint');
-      if (!preset) { if (hintEl) hintEl.style.display = 'none'; return; }
-      if (hintEl) { hintEl.innerHTML = preset.hint; hintEl.style.display = ''; }
-      const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-      set('emailImapHost', preset.imapHost); set('emailImapPort', preset.imapPort);
-      set('emailSmtpHost', preset.smtpHost); set('emailSmtpPort', preset.smtpPort);
-      const tlsImap = document.getElementById('emailImapTls'); if (tlsImap) tlsImap.checked = preset.tls !== false;
-      const tlsSmtp = document.getElementById('emailSmtpTls'); if (tlsSmtp) tlsSmtp.checked = preset.tls !== false;
-    });
-
-    document.getElementById('emailPassToggle')?.addEventListener('click', () => {
-      const input = document.getElementById('emailPass');
-      if (input) input.type = input.type === 'password' ? 'text' : 'password';
-    });
-
-    function getEmailFormData() {
-      return {
-        email: document.getElementById('emailAddr')?.value?.trim(),
-        username: document.getElementById('emailUser')?.value?.trim() || document.getElementById('emailAddr')?.value?.trim(),
-        password: document.getElementById('emailPass')?.value,
-        provider: document.getElementById('emailProvider')?.value || 'custom',
-        imap: { host: document.getElementById('emailImapHost')?.value?.trim(), port: parseInt(document.getElementById('emailImapPort')?.value) || 993, tls: document.getElementById('emailImapTls')?.checked !== false },
-        smtp: { host: document.getElementById('emailSmtpHost')?.value?.trim(), port: parseInt(document.getElementById('emailSmtpPort')?.value) || 587, tls: document.getElementById('emailSmtpTls')?.checked !== false },
-      };
-    }
-
-    document.getElementById('emailTestBtn')?.addEventListener('click', () => {
-      const data = getEmailFormData();
-      if (!data.email || !data.password || !data.imap.host) { const el = document.getElementById('emailTestStatus'); el.textContent = 'Email, password, and IMAP host required'; el.className = 'setup-status error'; return; }
-      const btn = document.getElementById('emailTestBtn'); btn.disabled = true; btn.textContent = 'Testing...';
-      const el = document.getElementById('emailTestStatus'); el.textContent = 'Connecting...'; el.className = 'setup-status';
-      sendWs({ type: 'app:setup:emailTest', account: data });
-    });
-
-    document.getElementById('emailSaveBtn')?.addEventListener('click', () => {
-      const data = getEmailFormData();
-      if (!data.email || !data.password || !data.imap.host) { const el = document.getElementById('emailTestStatus'); el.textContent = 'Email, password, and IMAP host required'; el.className = 'setup-status error'; return; }
-      const btn = document.getElementById('emailSaveBtn'); btn.disabled = true; btn.textContent = 'Saving...';
-      const el = document.getElementById('emailTestStatus'); el.textContent = 'Testing connection...'; el.className = 'setup-status';
-      sendWs({ type: 'app:setup:emailAdd', account: data });
-    });
+    document.getElementById('emailAddOpenBtn')?.addEventListener('click', () => openEmailModal());
 
     // --- Cron tab handlers ---
     function renderCronTargetFields() {
@@ -6285,86 +6380,38 @@
 
       // --- Email accounts ---
       case 'app:setup:emailList': {
-        const el = document.getElementById('emailAccountsList');
-        if (!el) break;
-        const accounts = msg.accounts || [];
-        if (accounts.length === 0) {
-          el.innerHTML = '<div class="setup-hint" style="margin:0;">No email accounts configured yet.</div>';
-          break;
-        }
-        const needsTest = [];
-        el.innerHTML = '<table class="setup-db-table"><thead><tr><th>Email</th><th>Provider</th><th>IMAP</th><th>Status</th><th></th></tr></thead><tbody>'
-          + accounts.map(a => {
-            const escaped = escHtml(a.email);
-            let status;
-            if (a.lastTestedAt && a.lastTestOk) {
-              status = '<span class="setup-check ok">OK</span>';
-            } else if (a.lastTestedAt && !a.lastTestOk) {
-              status = '<span class="setup-check warn">Fail</span>';
-              needsTest.push(a.email);
-            } else {
-              status = '<span class="setup-check testing">testing...</span>';
-              needsTest.push(a.email);
-            }
-            return `<tr data-email-row="${escaped}">
-              <td>${escaped}</td>
-              <td style="font-size:11px;">${escHtml(a.provider || 'custom')}</td>
-              <td style="font-size:11px;">${escHtml(a.imap?.host || '')}:${a.imap?.port || ''}</td>
-              <td data-email-status="${escaped}">${status}</td>
-              <td style="white-space:nowrap;">
-                <button class="setup-btn" style="font-size:11px;" data-email-test="${escaped}" title="Test connection">Test</button>
-                <button class="setup-btn" style="font-size:11px;" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:emailReveal', email: a.email }])} title="Fill form with account">Edit</button>
-                <button class="setup-btn" style="font-size:11px;color:var(--red,#e74c3c);" data-email-remove="${escaped}" title="Remove account">Remove</button>
-              </td></tr>`;
-          }).join('')
-          + '</tbody></table>';
-        el.querySelectorAll('[data-email-test]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            const email = btn.dataset.emailTest;
-            const cell = el.querySelector(`[data-email-status="${CSS.escape(email)}"]`);
-            if (cell) cell.innerHTML = '<span class="setup-check testing">testing...</span>';
-            sendWs({ type: 'app:setup:emailTest', email });
-          });
-        });
-        el.querySelectorAll('[data-email-remove]').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const email = btn.dataset.emailRemove;
-            if (await showConfirm(`Remove ${email}?`, { confirmLabel: 'Remove', danger: true })) sendWs({ type: 'app:setup:emailRemove', email });
-          });
-        });
-        for (const email of needsTest) {
-          sendWs({ type: 'app:setup:emailTest', email });
-        }
+        if (!document.getElementById('emailAccountsList')) break;
+        emailAcct.list = msg.accounts || [];
+        renderEmailAccounts();
+        // Accounts never tested (or last test failed) are re-tested now; the
+        // result lands in the row through emailTestResult.
+        for (const a of emailAcct.list) if (!a.lastTestedAt || !a.lastTestOk) sendWs({ type: 'app:setup:emailTest', email: a.email });
         break;
       }
       case 'app:setup:emailAddResult': {
+        // Success closes the modal (the table is refreshed by the emailList the
+        // server sends next); an error stays in the modal.
         const btn = document.getElementById('emailSaveBtn');
         const status = document.getElementById('emailTestStatus');
         if (msg.ok) {
-          if (btn) { btn.textContent = 'Saved!'; setTimeout(() => { btn.textContent = 'Save Account'; btn.disabled = false; }, 2000); }
-          flashSetupApplied(status, 'Account saved');
-          ['emailAddr', 'emailUser', 'emailPass', 'emailImapHost', 'emailSmtpHost'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-          const provEl = document.getElementById('emailProvider'); if (provEl) provEl.value = '';
-          const hintEl = document.getElementById('emailProviderHint'); if (hintEl) hintEl.style.display = 'none';
+          closeEmailModal();
+          showToast({ title: 'Email', message: 'Account saved', level: 'info' });
         } else {
           if (btn) { btn.textContent = 'Save Account'; btn.disabled = false; }
-          if (status) { status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save')}</span>`; }
+          if (status) { status.className = 'setup-status'; status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save')}</span>`; }
         }
         break;
       }
       case 'app:setup:emailRemoveResult': {
-        const status = document.getElementById('emailTestStatus');
-        if (msg.ok) {
-          if (status) { status.innerHTML = '<span class="setup-test-ok">Account removed.</span>'; }
-        } else {
-          if (status) { status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove')}</span>`; }
-        }
+        showToast({ title: 'Email', message: msg.ok ? 'Account removed.' : (msg.error || 'Failed to remove'), level: msg.ok ? 'info' : 'error' });
         break;
       }
       case 'app:setup:emailTestResult': {
         const btn = document.getElementById('emailTestBtn');
         const status = document.getElementById('emailTestStatus');
         if (msg.email) {
+          const known = (emailAcct.list || []).find(x => x.email === msg.email);
+          if (known) { known.lastTestedAt = Date.now(); known.lastTestOk = !!msg.ok; known.lastTestError = msg.ok ? '' : (msg.error || ''); }
           const cell = document.querySelector(`[data-email-status="${CSS.escape(msg.email)}"]`);
           if (cell) {
             cell.innerHTML = msg.ok
@@ -6385,6 +6432,7 @@
       case 'app:setup:emailCredentials': {
         const creds = msg.credentials;
         if (!creds) break;
+        openEmailModal();
         const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
         set('emailAddr', creds.email);
         set('emailUser', creds.username);
@@ -6405,7 +6453,7 @@
         // .accounts) and per-account live updates from dispatchStatus (has
         // .account). Live updates just trigger a re-query for fresh state.
         if (msg.account && !msg.accounts) {
-          if (document.getElementById('emailEngineList')) sendWs({ type: 'app:setup:emailEngineStatus' });
+          if (document.getElementById('emailAccountsList')) sendWs({ type: 'app:setup:emailEngineStatus' });
           break;
         }
         renderEmailEngineStatus(msg);
