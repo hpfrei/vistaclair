@@ -566,12 +566,18 @@ async function handleWs(msg, send, bc) {
 
     // The remote-session opt-in (peer-remote-slave.js) — this dashboard is the
     // only place it changes; no rs:cmd and no /api/peer route touches it.
-    case 'app:peer:remoteSessions':
+    case 'app:peer:remoteSessions': {
+      // The reqId a dashboard toggle sends comes back as `ack` on the broadcast
+      // (or app:peer:remoteSessionsError to the sender): Setup shows ✓ Saved / the error.
+      let failed = null;
       try { hostConfig.setRemoteSessions({ enabled: msg.enabled, allowApiKey: msg.allowApiKey }); } catch (err) {
+        failed = err.message;
         console.warn('[publish] remote sessions not changed:', err.message);
       }
-      bc?.broadcast?.({ type: 'app:peer:slaveStatus', ...pairing.slaveStatus() });
+      if (failed) send({ type: 'app:peer:remoteSessionsError', reqId: msg.reqId || null, error: failed });
+      bc?.broadcast?.({ type: 'app:peer:slaveStatus', ...pairing.slaveStatus(), ack: !failed && msg.reqId ? { reqId: msg.reqId } : undefined });
       return true;
+    }
 
     case 'app:peer:slaveReset':
       pairing.resetPairing();

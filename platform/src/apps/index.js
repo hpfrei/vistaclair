@@ -1602,9 +1602,17 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
+      // The reqId a Setup control sends comes back as `ack` on the broadcast (every
+      // client re-renders from it) or as app:settings:error to the sender.
       case 'app:settings:set': {
-        if (msg.key) platformSettings.set(msg.key, msg.value);
-        bc.broadcast({ type: 'app:settings', settings: platformSettings.all() });
+        try {
+          if (!msg.key) throw new Error('No setting key');
+          platformSettings.set(msg.key, msg.value);
+        } catch (err) {
+          send({ type: 'app:settings:error', reqId: msg.reqId || null, key: msg.key || null, error: err.message });
+          break;
+        }
+        bc.broadcast({ type: 'app:settings', settings: platformSettings.all(), ack: msg.reqId ? { reqId: msg.reqId, key: msg.key } : undefined });
         break;
       }
 

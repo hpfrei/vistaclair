@@ -91,6 +91,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   }
 
   const sent = [];
+  const timers = [];   // setTimeout callbacks, run by runTimers()
   const handlers = {};
   const views = {};
   const window = {
@@ -108,7 +109,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   window.location = { origin: 'http://localhost:3456', search: '', href: 'http://localhost:3456/', reload() {} };
   const ctx = {
     window, document: d, console, CSS: { escape: (s) => String(s) },
-    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+    setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     requestAnimationFrame: () => 0, ResizeObserver: class { observe() {} disconnect() {} },
     location: window.location, navigator: {}, URLSearchParams,
     localStorage: window.localStorage, sessionStorage: window.localStorage,
@@ -141,7 +142,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   const strip = d.getElementById('appsTabStrip');
   const content = d.getElementById('apps-content');
   const tabButtons = () => strip.querySelectorAll('.view-tab[data-tab-key]');
-  return { window, switchView: ctx.switchView, d, dom, sent, send, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
+  return { window, switchView: ctx.switchView, d, dom, sent, send, runTimers: () => { while (timers.length) timers.shift()(); }, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
 }
 
 
@@ -218,6 +219,8 @@ test('no inline add form; Add account opens one modal (also when opened twice) a
   assert.strictEqual(t.d.body.querySelectorAll('.alert-modal-backdrop').length, 1);
   assert.ok(/nope/.test(t.d.getElementById('emailTestStatus').innerHTML));
   t.send({ type: 'app:setup:emailAddResult', ok: true });
+  assert.ok(/Saved/.test(t.d.getElementById('emailTestStatus').innerHTML), 'the modal says Saved first');
+  t.runTimers();
   assert.strictEqual(t.d.body.querySelectorAll('.alert-modal-backdrop').length, 0, 'success closes the modal');
   assert.strictEqual(t.d.getElementById('emailAddr'), null);
 

@@ -1456,9 +1456,16 @@
   border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
   animation: setup-applied-in 0.22s ease-out;
 }
-.setup-applied::before {
-  content: '\2713';
-  font-weight: 700;
+/* setupFeedback (apps.js): Saving… / Unsaved changes / inline slot next to a control */
+.setup-status.saving { color: var(--text-dim); }
+.setup-status.saving::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--text-dim); animation: setup-saving-pulse 1s ease-in-out infinite; }
+.setup-status.dirty { color: var(--orange, #c07020); }
+.setup-fb-inline { display: inline-block; margin: 0 0 0 8px; min-height: 0; vertical-align: middle; }
+@keyframes setup-saving-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.setup-changed-remote { animation: setup-changed-remote 2.2s ease-out; }
+@keyframes setup-changed-remote {
+  0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #4a90d9) 55%, transparent); background-color: color-mix(in srgb, var(--accent, #4a90d9) 18%, transparent); }
+  100% { box-shadow: none; }
 }
 @keyframes setup-applied-in {
   from { opacity: 0; transform: translateY(3px) scale(0.96); }
