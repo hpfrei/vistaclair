@@ -124,7 +124,10 @@
 
   registerModule('app:peer:', (msg) => {
     switch (msg.type) {
-      case 'app:peer:slaveStatus':
+      case 'app:peer:slaveStatus': {
+        const prevRs = peerState.remoteSessions;
+        const S = window.appsModule?.setup;
+        if (msg.ack?.reqId && S) S.reqOk(msg.ack.reqId);
         peerState.role = msg.role || 'master';
         peerState.slave = msg.slave || null;
         peerState.enabledApps = msg.enabledApps || null;
@@ -132,12 +135,28 @@
         peerState.remoteSessions = msg.remoteSessions || { enabled: false, allowApiKey: false };
         updateSlaveBadge();
         renderRemotePaneIfOpen();
+        if (S && remotePaneEl?.isConnected) {
+          S.fbRestore(remotePaneEl);
+          // Changed from elsewhere (another browser): highlight, no "Saved".
+          if (prevRs && !msg.ack) for (const k of ['enabled', 'allowApiKey']) if (!!prevRs[k] !== !!peerState.remoteSessions[k]) { const b = remotePaneEl.querySelector(`[data-rs="${k}"]`); if (b) S.highlight(b); }
+        }
+        break;
+      }
+      case 'app:peer:remoteSessionsError':
+        window.appsModule?.setup?.reqFail(msg.reqId, msg.error || 'The slave refused the change');
+        renderRemotePaneIfOpen();
         break;
       case 'app:peer:list':
         peerState.peers = msg.peers || [];
+        // The list after a trust-owner-clicks change is its ack: it shows the new value.
+        for (const [id, t] of [...trustReqs]) {
+          const cur = peerState.peers.find((x) => x.name === id || x.id === id);
+          if (cur && (cur.trustOwnerClicks === true) === t.turnOn) { trustReqs.delete(id); window.appsModule?.setup?.reqOk(t.reqId); }
+        }
         window.appsModule?.patchRemoteChips?.();
         peerState.requests = msg.requests || [];
         renderRemotePaneIfOpen();
+        if (remotePaneEl?.isConnected) window.appsModule?.setup?.fbRestore(remotePaneEl);
         break;
       case 'app:peer:testResult':
         peerState.testResults[msg.id] = msg;
@@ -196,10 +215,17 @@
       case 'app:peer:session:joinRunsResult':
         // The sessions-state broadcast that follows re-renders the switch; a
         // refusal shows on the slave's row (and the switch snaps back).
+        {
+          const S = window.appsModule?.setup;
+          const id = rsJoinReqs.get(msg.peer);
+          rsJoinReqs.delete(msg.peer);
+          if (id && S) { if (msg.ok) S.reqOk(id); else S.reqFail(id, rsView.errorText(msg.code, msg.peer, msg.error)); }
+        }
         if (!msg.ok && typeof msg.peer === 'string') {
           peerState.rs.errors[msg.peer] = rsView.errorText(msg.code, msg.peer, msg.error);
-          renderRsSections();
         }
+        renderRsSections();
+        if (remotePaneEl?.isConnected) window.appsModule?.setup?.fbRestore(remotePaneEl);
         break;
       case 'app:peer:session:killResult':
       {
@@ -858,6 +884,8 @@
 
   const rsViewFor = (name) => peerState.rs.peers.find((p) => p.peer === name) || null;
 
+  const trustReqs = new Map();    // peer id -> { reqId, turnOn } of an in-flight trust-owner-clicks switch
+  const rsJoinReqs = new Map();   // peer -> setup request id of an in-flight join-runs switch
   function renderRsSections() {
     if (!remotePaneEl?.isConnected || peerState.role === 'slave') return;
     remotePaneEl.querySelectorAll('[data-rs-peer]').forEach(renderRsSection);
@@ -873,6 +901,8 @@
       const box = e.target.closest('input[data-act="rs-joinruns"]');
       if (!box) return;
       delete peerState.rs.errors[peer];
+      const S = window.appsModule?.setup;
+      if (S) rsJoinReqs.set(peer, S.newReq('rs-joinruns:' + peer, { el: box, revert: () => { box.checked = !box.checked; } }));
       sendWs({ type: 'app:peer:session:joinRuns', peer, on: box.checked });
     });
     el.addEventListener('click', async (e) => {
@@ -1013,8 +1043,8 @@
           <div class="setup-row"><span>Hosted apps</span><span>${escHtml((peerState.enabledApps || []).join(', ') || 'none yet — publish from the master')}</span></div>
           <div class="setup-hint">Apps published from the master are read-only mirrors here — edit them on the master and publish again. Their configuration (access level, login channels, custom domain) is per host: App Config here saves for this slave only and survives publishes. Apps created locally on this instance stay fully editable and start/autostart as normal.</div>
           <div class="setup-row"><span>Remote sessions</span><span>
-            <label><input type="checkbox" data-rs="enabled" ${peerState.remoteSessions.enabled ? 'checked' : ''}> Let the master launch Agent SDK sessions here</label><br>
-            <label><input type="checkbox" data-rs="allowApiKey" ${peerState.remoteSessions.allowApiKey ? 'checked' : ''} ${peerState.remoteSessions.enabled ? '' : 'disabled'}> &hellip;billed to this server's API key</label>
+            <label><input type="checkbox" data-rs="enabled" data-vc-server="${peerState.remoteSessions.enabled ? '1' : '0'}" ${peerState.remoteSessions.enabled ? 'checked' : ''}> Let the master launch Agent SDK sessions here</label><span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="rs:enabled"></span><br>
+            <label><input type="checkbox" data-rs="allowApiKey" data-vc-server="${peerState.remoteSessions.allowApiKey ? '1' : '0'}" ${peerState.remoteSessions.allowApiKey ? 'checked' : ''} ${peerState.remoteSessions.enabled ? '' : 'disabled'}> &hellip;billed to this server's API key</label><span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="rs:allowApiKey"></span>
           </span></div>
           <div class="setup-hint">Off by default. Only over HTTPS; at most 3 at once and 10 per hour; every launch is logged here. Changeable only on this dashboard.</div>
           <div class="setup-btn-row">
@@ -1051,7 +1081,7 @@
               <button class="setup-btn" data-act="test" data-id="${escHtml(p.name)}">Test</button>
               <button class="setup-btn" data-act="access" data-id="${escHtml(p.name)}" title="Get a one-time login link to this slave's dashboard">Access</button>
               <button class="setup-btn" data-act="synckeys" data-id="${escHtml(p.name)}" title="Copy this master's provider API keys and model registry to this slave">Sync keys</button>
-              <button class="setup-btn" data-act="trustclicks" data-id="${escHtml(p.name)}" data-on="${p.trustOwnerClicks ? '1' : ''}" title="When on, data this slave publishes to the master on its owner's click starts without an approval here. When off (default) each such publish files an approval on this master.">Owner clicks: ${p.trustOwnerClicks ? 'trusted' : 'need approval'}</button>
+              <span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="peer-trust:${escHtml(p.name)}"></span><button class="setup-btn" data-act="trustclicks" data-id="${escHtml(p.name)}" data-on="${p.trustOwnerClicks ? '1' : ''}" title="When on, data this slave publishes to the master on its owner's click starts without an approval here. When off (default) each such publish files an approval on this master.">Owner clicks: ${p.trustOwnerClicks ? 'trusted' : 'need approval'}</button>
               <button class="setup-btn" data-act="restart" data-id="${escHtml(p.name)}" title="Restart vistaclair on this slave">Restart</button>
               <button class="setup-btn setup-btn-danger" data-act="kill" data-id="${escHtml(p.name)}" title="Emergency kill-switch: shuts vistaclair OFF on this slave">Kill</button>
               <button class="setup-btn setup-btn-danger" data-act="remove" data-id="${escHtml(p.name)}">Unlink</button>
@@ -1109,15 +1139,11 @@
     container.querySelectorAll('[data-act="trustclicks"]').forEach((btn) => btn.addEventListener('click', async () => {
       const turnOn = !btn.dataset.on;
       if (turnOn && !(await showConfirm(`Trust "${btn.dataset.id}" to say which data publishes come from its owner? A compromised slave could then push data into this master's apps without an approval.`, { confirmLabel: 'Trust', danger: true }))) return;
+      const S = window.appsModule?.setup;
+      const key = 'peer-trust:' + btn.dataset.id;
+      const reqId = S ? S.newReq(key, { savedMsg: turnOn ? 'Owner clicks trusted' : 'Owner clicks need approval', timeoutMs: 4000 }) : null;
+      trustReqs.set(btn.dataset.id, { reqId, turnOn });
       sendWs({ type: 'app:peer:trustOwnerClicks', id: btn.dataset.id, value: turnOn });
-      // A server that has not been restarted since this setting was added
-      // ignores the message: say so when the peer list does not change.
-      setTimeout(() => {
-        const cur = (peerState.peers || []).find((x) => x.name === btn.dataset.id || x.id === btn.dataset.id);
-        if (cur && (cur.trustOwnerClicks === true) === turnOn) return;
-        const el = container.querySelector(`[data-peer-test="${CSS.escape(btn.dataset.id)}"]`);
-        if (el) { el.textContent = 'not applied — this server needs a restart for this setting'; el.className = 'peer-test-result bad'; }
-      }, 4000);
     }));
     container.querySelectorAll('[data-act="synckeys"]').forEach((btn) => btn.addEventListener('click', () => showKeySync(btn.dataset.id)));
     container.querySelectorAll('[data-act="history"]').forEach((btn) => btn.addEventListener('click', () => showHistory(btn.dataset.peer, btn.dataset.app)));
@@ -1188,15 +1214,21 @@
       const masterUrl = container.querySelector('#peerSlaveMaster')?.value?.trim();
       const publicUrl = container.querySelector('#peerSlavePublic')?.value?.trim();
       const statusEl = container.querySelector('#peerSlaveStatus');
-      if (!name || !masterUrl || !publicUrl) { statusEl.innerHTML = '<span class="setup-check fail">All three fields are required</span>'; return; }
-      statusEl.innerHTML = '<span class="setup-check loading">Contacting master…</span>';
+      // An action (link to the master), not a setting: its own result line, same helper.
+      const fb = (state, text) => { if (window.appsModule?.setupFeedback) window.appsModule.setupFeedback(statusEl, state, text); else statusEl.textContent = text; };
+      if (!name || !masterUrl || !publicUrl) { fb('error', 'All three fields are required'); return; }
+      fb('saving', 'Contacting master…');
       onSlaveResult = (m) => {
-        if (!m.ok) statusEl.innerHTML = `<span class="setup-check fail">${escHtml(m.error || 'failed')}</span>`;
+        if (!m.ok) fb('error', m.error || 'failed');
       };
       sendWs({ type: 'app:peer:slaveStart', name, masterUrl, publicUrl });
     });
+    // Live toggles: ✓ Saved only once the server's slaveStatus broadcast carries our
+    // reqId as `ack`; a refusal reverts the box (app:peer:remoteSessionsError).
     container.querySelectorAll('[data-rs]').forEach((box) => box.addEventListener('change', () => {
-      sendWs({ type: 'app:peer:remoteSessions', [box.dataset.rs]: box.checked });
+      const S = window.appsModule?.setup;
+      const reqId = S ? S.newReq('rs:' + box.dataset.rs, { el: box, revert: () => S.revert(box) }) : undefined;
+      sendWs({ type: 'app:peer:remoteSessions', [box.dataset.rs]: box.checked, reqId });
     }));
     container.querySelector('[data-act="repair"]')?.addEventListener('click', () => {
       const s = peerState.slave || {};

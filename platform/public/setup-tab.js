@@ -76,6 +76,22 @@
   // licence it opens on that pane (apps.js decides); the tab's click runs
   // before core's delegated switch, the view callback after it.
   tab.addEventListener('click', () => window.appsModule?.openSetupFromTab?.());
+
+  // Leaving Setup with unsaved form-group changes asks once before the other
+  // header tab opens (capture phase: core's delegated switch has not run yet).
+  let leaving = false;
+  headerTabs.addEventListener('click', (e) => {
+    const t = e.target.closest ? e.target.closest('.header-tab[data-view]') : null;
+    if (leaving || !t || t === tab || view.style.display === 'none') return;
+    if (!window.appsModule?.setupHasDirty?.()) return;
+    e.stopPropagation();
+    e.preventDefault();
+    window.appsModule.setupConfirmLeave().then((ok) => {
+      if (!ok) return;
+      leaving = true;
+      try { t.click(); } finally { leaving = false; }
+    });
+  }, true);
   window.dashboard?.registerView?.('setup', () => window.appsModule?.ensureSetup?.());
 
   // apps.js already ran: paint the dot and badge, and open a ?setup=<pane> link.

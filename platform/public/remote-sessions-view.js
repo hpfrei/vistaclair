@@ -167,7 +167,7 @@
   function joinRunsHtml(runs, slave) {
     if (!runs) return '';
     const why = runs.allowed && !runs.available && runs.reason ? `<span class="rs-hint"> — runs cannot use ${txt(slave)} now: ${txt(runs.reason, CAP.text)}</span>` : '';
-    return `<div class="rs-line rs-joinruns"><label><input type="checkbox" data-act="rs-joinruns" ${runs.allowed ? 'checked' : ''}> Sessions on this slave may join runs</label>${why}</div>`;
+    return `<div class="rs-line rs-joinruns"><label><input type="checkbox" data-act="rs-joinruns" ${runs.allowed ? 'checked' : ''}> Sessions on this slave may join runs</label><span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="rs-joinruns:${txt(slave)}"></span>${why}</div>`;
   }
 
   // The whole section for one slave. opts: { alert, notice, error }.

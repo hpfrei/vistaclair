@@ -263,23 +263,293 @@
     });
   }
 
-  // Uniform "Applied" confirmation for the Setup tab: shows a green ✓ Applied
-  // pill in the status element and pulses the enclosing section card.
-  function flashSetupApplied(statusElOrId, message) {
-    const el = typeof statusElOrId === 'string' ? document.getElementById(statusElOrId) : statusElOrId;
-    if (!el) return;
-    el.className = 'setup-status success';
-    el.innerHTML = `<span class="setup-applied">${message || 'Applied'}</span>`;
-    const pill = el.querySelector('.setup-applied');
-    const section = el.closest('.setup-section');
-    if (section) {
-      section.classList.remove('flash-applied');
-      void section.offsetWidth;
-      section.classList.add('flash-applied');
-      setTimeout(() => section.classList.remove('flash-applied'), 1700);
+  // --- Setup feedback: the one way a Setup pane says what happened to a change ---
+  // Three kinds of control (docs/apps-view.md "Saving settings"):
+  //   1 live-apply (toggle / select / dial): sends on change, shows Saving… and
+  //     then ✓ Saved next to the control only once the server acknowledged it;
+  //     an error reverts the control to the server value (setupNewReq, setupSetSetting).
+  //   2 form group (several fields, secrets, hosts): one Save button, disabled
+  //     until a field changed, "Unsaved changes" while dirty, ✓ Saved after the
+  //     server's reply and clean again (setupFormGroup).
+  //   4 action (Test, Install, Sign in…): own progress/result line, same helper.
+  // setupFeedback(target, 'saving'|'saved'|'error'|'dirty'|'clear', msg): target
+  // is an element, an element id or a [data-fb-key] key (a re-rendered row keeps
+  // the last result: setupFbSpan + setupFbRestore).
+  const setupFbMemo = new Map();
+  function setupFbTarget(t) {
+    if (!t) return null;
+    if (typeof t !== 'string') return t;
+    return document.getElementById(t) || document.querySelector(`[data-fb-key="${t}"]`);
+  }
+  function setupFbPaint(el, state, msg) {
+    el.dataset.fbState = state;
+    const base = el.dataset.fbInline ? 'setup-status setup-fb-inline ' : 'setup-status ';
+    if (state === 'saving') {
+      el.className = base + 'saving';
+      el.textContent = msg || 'Saving…';
+    } else if (state === 'saved') {
+      el.className = base + 'success';
+      el.innerHTML = `<span class="setup-applied">✓ ${escHtml(msg || 'Saved')}</span>`;
+      const pill = el.querySelector('.setup-applied');
+      const section = el.closest('.setup-section');
+      if (section) {
+        section.classList.remove('flash-applied');
+        void section.offsetWidth;
+        section.classList.add('flash-applied');
+        setTimeout(() => section.classList.remove('flash-applied'), 1700);
+      }
+      setTimeout(() => { if (pill && el.dataset.fbState === 'saved') pill.classList.add('fade-out'); }, 1800);
+      setTimeout(() => { if (el.dataset.fbState === 'saved') { el.dataset.fbState = ''; el.innerHTML = ''; el.className = base + 'idle'; } }, 2300);
+    } else if (state === 'error') {
+      el.className = base + 'error';
+      el.innerHTML = escHtml(msg || 'Failed');
+    } else if (state === 'dirty') {
+      el.className = base + 'dirty';
+      el.textContent = msg || 'Unsaved changes';
+    } else {
+      el.dataset.fbState = '';
+      el.className = base + 'idle';
+      el.textContent = '';
     }
-    setTimeout(() => { if (pill) pill.classList.add('fade-out'); }, 1800);
-    setTimeout(() => { if (el.querySelector('.setup-applied')) el.innerHTML = ''; }, 2300);
+  }
+  function setupFeedback(target, state, msg) {
+    if (typeof target === 'string') setupFbMemo.set(target, { state, msg, at: Date.now() });
+    const el = setupFbTarget(target);
+    if (el) setupFbPaint(el, state, msg);
+  }
+  // An inline feedback slot for a control inside markup that is re-rendered.
+  function setupFbSpan(key) { return `<span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="${escHtml(key)}"></span>`; }
+  function setupFbRestore(root) {
+    for (const el of root.querySelectorAll('[data-fb-key]')) {
+      const m = setupFbMemo.get(el.dataset.fbKey);
+      if (m && Date.now() - m.at < (m.state === 'error' ? 8000 : 2500)) setupFbPaint(el, m.state, m.msg);
+    }
+  }
+  function setupHighlight(el) {
+    el.classList.add('setup-changed-remote');
+    setTimeout(() => el.classList.remove('setup-changed-remote'), 2200);
+  }
+
+  // Kind 1: a request in flight. The server's ack settles it (ok → ✓ Saved,
+  // fail or silence → error and the control goes back to the server value).
+  const setupReqs = new Map();
+  let setupReqSeq = 0;
+  function setupNewReq(fb, { el, revert, onOk, savedMsg, timeoutMs = 15000 } = {}) {
+    const id = 'sr' + (++setupReqSeq) + '-' + Date.now().toString(36);
+    const rec = { fb, el, revert, onOk, savedMsg };
+    rec.timer = setTimeout(() => setupReqFail(id, 'No confirmation from the server — not saved'), timeoutMs);
+    setupReqs.set(id, rec);
+    if (el) el.dataset.vcPending = '1';
+    setupFeedback(fb, 'saving');
+    return id;
+  }
+  function setupReqEnd(id) {
+    const r = setupReqs.get(id);
+    if (!r) return null;
+    clearTimeout(r.timer);
+    setupReqs.delete(id);
+    if (r.el) delete r.el.dataset.vcPending;
+    return r;
+  }
+  function setupReqOk(id, msg) {
+    const r = setupReqEnd(id);
+    if (!r) return false;
+    setupFeedback(r.fb, 'saved', msg || r.savedMsg);
+    if (r.onOk) r.onOk();
+    return true;
+  }
+  function setupReqFail(id, error) {
+    const r = setupReqEnd(id);
+    if (!r) return false;
+    if (r.revert) r.revert();
+    setupFeedback(r.fb, 'error', error || 'Not saved');
+    return true;
+  }
+  function setupRevertControl(el) {
+    if (!el) return;
+    const v = el.dataset.vcServer;
+    if (el.type === 'checkbox') el.checked = v === '1';
+    else if (v !== undefined) el.value = v;
+  }
+  // Show the server's value in a control; a change that did not come from this
+  // control's own write briefly highlights (another browser, Horst, a card).
+  function setupSyncControl(el, value) {
+    if (!el) return;
+    const isCb = el.type === 'checkbox';
+    const next = isCb ? (value ? '1' : '0') : String(value ?? '');
+    const prev = el.dataset.vcServer;
+    el.dataset.vcServer = next;
+    if (el.dataset.vcPending) return;
+    const cur = isCb ? (el.checked ? '1' : '0') : String(el.value ?? '');
+    if (cur === next) return;
+    if (isCb) el.checked = next === '1'; else el.value = next;
+    if (prev !== undefined) setupHighlight(el);
+  }
+  // Platform settings key (app:settings:set): the server echoes reqId as `ack`
+  // on its app:settings broadcast, or answers app:settings:error.
+  function setupSetSetting(key, value, { fb, el, revert } = {}) {
+    const reqId = setupNewReq(fb, { el, revert: revert || (() => setupRevertControl(el)) });
+    sendWs({ type: 'app:settings:set', key, value, reqId });
+    return reqId;
+  }
+
+  // A live control whose ack is a typed reply naming a key (Telegram restricted…):
+  // one request in flight per key.
+  const setupKeyed = new Map();
+  function setupKeyedStart(key, opts) {
+    const id = setupNewReq(key, opts);
+    setupKeyed.set(key, id);
+    return id;
+  }
+  function setupKeyedOk(key, msg) { const id = setupKeyed.get(key); setupKeyed.delete(key); return id ? setupReqOk(id, msg) : false; }
+  function setupKeyedFail(key, err) { const id = setupKeyed.get(key); setupKeyed.delete(key); return id ? setupReqFail(id, err) : false; }
+  // Remember what the server last showed for a row; true when it changed from before.
+  const setupSeen = new Map();
+  function setupNoteSeen(key, value) {
+    const had = setupSeen.has(key);
+    const changed = had && setupSeen.get(key) !== value;
+    setupSeen.set(key, value);
+    return changed;
+  }
+  // Several settings keys saved by one form group: the group is saved once the
+  // server acknowledged every key; one error fails the group.
+  const setupBatches = new Map();
+  function setupSettingsBatch(groupId, changes) {
+    if (!changes.length) { setupGroupOk(groupId); return; }
+    const batch = 'b' + (++setupReqSeq);
+    const left = new Set();
+    for (const [key] of changes) left.add(batch + ':' + key);
+    for (const [key, value] of changes) {
+      const reqId = batch + ':' + key;
+      setupBatches.set(reqId, { groupId, left });
+      sendWs({ type: 'app:settings:set', key, value, reqId });
+    }
+  }
+  function setupSettingsAck(reqId) {
+    if (!reqId) return;
+    if (setupReqOk(reqId)) return;
+    const b = setupBatches.get(reqId);
+    if (!b) return;
+    setupBatches.delete(reqId);
+    b.left.delete(reqId);
+    if (!b.left.size) setupGroupOk(b.groupId);
+  }
+  function setupSettingsFail(reqId, error) {
+    if (setupReqFail(reqId, error)) return;
+    const b = setupBatches.get(reqId);
+    if (!b) return;
+    for (const id of b.left) setupBatches.delete(id);
+    b.left.clear();
+    setupGroupFail(b.groupId, error);
+  }
+
+  // Kind 2: a form group. fields: ids, elements or a function returning them.
+  const setupGroups = new Map();
+  function setupFormGroup(id, cfg) {
+    const old = setupGroups.get(id);
+    if (old) clearTimeout(old.timer);
+    const g = { id, cfg, dirty: false, saving: false, base: [], timer: null };
+    const fieldEls = () => {
+      const out = [];
+      for (const f of typeof cfg.fields === 'function' ? [cfg.fields] : (cfg.fields || [])) {
+        const r = typeof f === 'function' ? f() : f;
+        for (const e of [].concat(r || [])) { const el = typeof e === 'string' ? document.getElementById(e) : e; if (el) out.push(el); }
+      }
+      return out;
+    };
+    const val = (el) => (el.type === 'checkbox' || el.type === 'radio') ? (el.checked ? '1' : '0') : String(el.value ?? '');
+    const btn = () => (typeof cfg.save === 'string' ? document.getElementById(cfg.save) : cfg.save);
+    const st = () => (typeof cfg.status === 'string' ? document.getElementById(cfg.status) : cfg.status);
+    // Save is open for a real edit, or (forceDirty) while nothing was ever saved: the default DB form.
+    g.canSave = () => g.dirty || !!(cfg.forceDirty && cfg.forceDirty());
+    g.snap = () => (cfg.read ? cfg.read() : fieldEls().map(val));
+    g.anchor = () => btn() || st();
+    g.alive = () => { const a = g.anchor(); return !!a && a.isConnected !== false && (document.body ? document.body.contains(a) : true); };
+    g.refresh = () => {
+      const cur = g.snap();
+      g.dirty = cur.length !== g.base.length || cur.some((v, i) => v !== g.base[i]);
+      const b = btn();
+      if (b) b.disabled = !g.canSave() || g.saving;
+      const s = st();
+      if (s && !g.saving) {
+        if (g.dirty) { if (s.dataset.fbState !== 'dirty') setupFbPaint(s, 'dirty'); }
+        else if (s.dataset.fbState === 'dirty' || s.dataset.fbState === 'error') setupFbPaint(s, 'clear');
+      }
+    };
+    g.bind = () => {
+      for (const el of fieldEls()) {
+        if (el.dataset.fgBound === id) continue;
+        el.dataset.fgBound = id;
+        el.addEventListener('input', g.refresh);
+        el.addEventListener('change', g.refresh);
+      }
+    };
+    g.reset = () => { g.saving = false; clearTimeout(g.timer); g.bind(); g.base = g.snap(); g.refresh(); };
+    g.setValues = (vals) => {
+      fieldEls().forEach((el, i) => { if (vals[i] === undefined) return; if (el.type === 'checkbox' || el.type === 'radio') el.checked = vals[i] === '1'; else el.value = vals[i]; });
+      g.refresh();
+    };
+    g.discard = () => {
+      const els = fieldEls();
+      els.forEach((el, i) => { if (g.base[i] === undefined) return; if (el.type === 'checkbox' || el.type === 'radio') el.checked = g.base[i] === '1'; else el.value = g.base[i]; });
+      g.saving = false; clearTimeout(g.timer);
+      const s = st(); if (s) setupFbPaint(s, 'clear');
+      g.refresh();
+    };
+    g.save = () => {
+      if (g.saving || !g.canSave()) return;
+      const err = cfg.validate ? cfg.validate() : null;
+      if (err) { setupFeedback(st(), 'error', err); return; }
+      g.saving = true;
+      const b = btn(); if (b) b.disabled = true;
+      setupFeedback(st(), 'saving');
+      clearTimeout(g.timer);
+      g.timer = setTimeout(() => g.fail('No confirmation from the server — not saved'), cfg.timeoutMs || 20000);
+      cfg.send();
+    };
+    // The server confirmed: the group is clean again (call after the handler
+    // cleared or refilled the fields from server state).
+    g.ok = (msg) => {
+      if (!g.saving) return false;
+      g.saving = false; clearTimeout(g.timer);
+      g.bind(); g.base = g.snap(); g.dirty = false;
+      const b = btn(); if (b) b.disabled = true;
+      setupFeedback(st(), 'saved', msg);
+      return true;
+    };
+    g.fail = (msg) => {
+      if (!g.saving) return false;
+      g.saving = false; clearTimeout(g.timer);
+      g.refresh();
+      setupFeedback(st(), 'error', msg || 'Not saved');
+      return true;
+    };
+    // Server state arrived: show it unless the user is editing this group.
+    g.sync = (apply) => {
+      if (g.dirty || g.saving) return false;
+      apply();
+      g.base = g.snap(); g.refresh();
+      return true;
+    };
+    const b = btn();
+    if (b) b.addEventListener('click', g.save);
+    setupGroups.set(id, g);
+    g.reset();
+    return g;
+  }
+  // A refused or failed action the server reports without naming the request (app:error).
+  function setupFailPending(error) {
+    for (const id of [...setupReqs.keys()]) setupReqFail(id, error);
+    for (const g of setupGroups.values()) if (g.saving) g.fail(error);
+  }
+  function setupGroupOk(id, msg) { return setupGroups.get(id)?.ok(msg) || false; }
+  function setupGroupFail(id, msg) { return setupGroups.get(id)?.fail(msg) || false; }
+  function setupDirtyGroups(paneEl) {
+    return [...setupGroups.values()].filter((g) => g.dirty && g.alive() && (!paneEl || paneEl.contains(g.anchor())));
+  }
+  function setupConfirmDiscard(groups, where) {
+    return showConfirm(`Unsaved changes${where ? ' in ' + where : ''}. Discard them?`, { confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true })
+      .then((ok) => { if (ok) groups.forEach((g) => g.discard()); return !!ok; });
   }
 
   // --- Tab strip ---
@@ -1335,8 +1605,9 @@
         <summary class="setup-hint" style="margin:0;cursor:pointer;">Unity Pro / Industry serial${l.serial ? ' (stored)' : ''}</summary>
         <div style="display:flex;gap:6px;margin-top:6px;align-items:center;">
           <input type="password" id="unitySerialInput" autocomplete="off" placeholder="${l.serial ? 'stored &mdash; type a new one to replace' : 'XX-XXXX-XXXX-XXXX-XXXX-XXXX'}" style="flex:1;min-width:0;">
-          <button class="setup-btn" data-unity-licence="serial">Save</button>
+          <button class="setup-btn setup-btn-primary" id="unitySerialSave" disabled>Save</button>
           ${l.serial ? '<button class="setup-btn" data-unity-licence="serialClear">Remove</button>' : ''}
+          <span id="unitySerialStatus" class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="unitySerialStatus"></span>
         </div>
         <div class="setup-hint" style="margin:4px 0 0;">Kept encrypted on this server; activation uses it instead of Personal. Sign in first.</div>
       </details>`;
@@ -1349,6 +1620,7 @@
     </div>`;
   }
 
+  let unitySerialWant = null;   // the serial save in flight: true = store, false = remove
   function renderSetupExtras() {
     const el = document.getElementById('setupExtrasList');
     if (!el) return;
@@ -1386,20 +1658,40 @@
       </div>`;
     }).join('');
     el.innerHTML = html;
+    setupFbRestore(el);
     if (serialKeep) {
       const inp = document.getElementById('unitySerialInput');
       if (inp) { inp.value = serialKeep.value; if (serialKeep.focused) inp.focus(); }
     }
+    // The serial is a secret: a one-field form group. The server's next
+    // app:extras:status (license.serial) is the ack; the input is cleared only then.
+    const unityRow = (apps.extras || []).find(x => x.id === 'unity');
+    if (document.getElementById('unitySerialInput')) {
+      const sg = setupFormGroup('unitySerial', {
+        fields: ['unitySerialInput'], save: 'unitySerialSave', status: 'unitySerialStatus',
+        validate: () => ((document.getElementById('unitySerialInput')?.value || '').trim() ? null : 'Enter the serial'),
+        send: () => { unitySerialWant = true; sendWs({ type: 'app:extras:unity:serial', serial: document.getElementById('unitySerialInput').value.trim() }); },
+      });
+      if (serialKeep && serialKeep.value) sg.setValues([serialKeep.value]);
+      if (unitySerialWant !== null && !!unityRow?.license?.serial === unitySerialWant) {
+        const inp = document.getElementById('unitySerialInput');
+        const was = unitySerialWant;
+        unitySerialWant = null;
+        if (inp) inp.value = '';
+        sg.base = ['']; sg.refresh();
+        setupFeedback('unitySerialStatus', 'saved', was ? 'Serial stored' : 'Serial removed');
+      }
+    }
     el.querySelectorAll('[data-unity-licence]').forEach(btn => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.unityLicence;
-        if (act === 'serial' || act === 'serialClear') {
-          const v = act === 'serial' ? (document.getElementById('unitySerialInput')?.value || '').trim() : '';
-          if (act === 'serial' && !v) return;
-          if (act === 'serialClear' && !confirm('Remove the stored Unity serial? Activation falls back to Unity Personal.')) return;
-          sendWs({ type: 'app:extras:unity:serial', serial: v });
-          const inp = document.getElementById('unitySerialInput');
-          if (inp) inp.value = '';
+        if (act === 'serialClear') {
+          showConfirm('Remove the stored Unity serial? Activation falls back to Unity Personal.', { confirmLabel: 'Remove', danger: true }).then((ok) => {
+            if (!ok) return;
+            unitySerialWant = false;
+            setupFeedback('unitySerialStatus', 'saving', 'Removing…');
+            sendWs({ type: 'app:extras:unity:serial', serial: '' });
+          });
           return;
         }
         btn.disabled = true;
@@ -1560,7 +1852,7 @@
     if (!emailModal) return;
     emailModal.editing = true;
     const t = emailModal.backdrop.querySelector('.email-modal-title'); if (t) t.textContent = 'Edit email account';
-    const b = emailModal.backdrop.querySelector('#emailSaveBtn'); if (b && !b.disabled) b.textContent = emailSaveLabel();
+    const b = emailModal.backdrop.querySelector('#emailSaveBtn'); if (b) b.textContent = emailSaveLabel();
   }
 
   function openEmailModal() {
@@ -1621,7 +1913,7 @@
         <button id="emailTestBtn" class="setup-btn" type="button">Test Connection</button>
         <div style="flex:1;"></div>
         <button class="setup-btn email-modal-cancel" type="button">Cancel</button>
-        <button id="emailSaveBtn" class="setup-btn setup-btn-primary" type="button">Save account</button>
+        <button id="emailSaveBtn" class="setup-btn setup-btn-primary" type="button" disabled>Save account</button>
       </div>`;
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
@@ -1629,6 +1921,7 @@
     const prevFocus = document.activeElement;
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
     function close() {
+      setupGroups.delete('emailmodal');
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
       emailModal = null;
@@ -1664,24 +1957,21 @@
       imap: { host: $('emailImapHost').value?.trim(), port: parseInt($('emailImapPort').value) || 993, tls: $('emailImapTls').checked !== false },
       smtp: { host: $('emailSmtpHost').value?.trim(), port: parseInt($('emailSmtpPort').value) || 587, tls: $('emailSmtpTls').checked !== false },
     });
-    const needs = (data) => {
-      if (data.email && data.password && data.imap.host) return false;
-      const el = $('emailTestStatus'); el.textContent = 'Email, password, and IMAP host required'; el.className = 'setup-status error';
-      return true;
-    };
+    const needs = (data) => !(data.email && data.password && data.imap.host);
     $('emailTestBtn').addEventListener('click', () => {
       const data = formData();
-      if (needs(data)) return;
+      if (needs(data)) { setupFeedback('emailTestStatus', 'error', 'Email, password, and IMAP host required'); return; }
       const btn = $('emailTestBtn'); btn.disabled = true; btn.textContent = 'Testing...';
-      const el = $('emailTestStatus'); el.textContent = 'Connecting...'; el.className = 'setup-status';
+      setupFeedback('emailTestStatus', 'saving', 'Connecting…');
       sendWs({ type: 'app:setup:emailTest', account: data });
     });
-    $('emailSaveBtn').addEventListener('click', () => {
-      const data = formData();
-      if (needs(data)) return;
-      const btn = $('emailSaveBtn'); btn.disabled = true; btn.textContent = 'Saving...';
-      const el = $('emailTestStatus'); el.textContent = 'Testing connection...'; el.className = 'setup-status';
-      sendWs({ type: 'app:setup:emailAdd', account: data });
+    // The modal is one form group: Save is disabled until a field changed, the
+    // server's emailAddResult is the ack (✓ Saved, then the modal closes).
+    setupFormGroup('emailmodal', {
+      fields: () => ['emailProvider', 'emailAddr', 'emailUser', 'emailPass', 'emailImapHost', 'emailImapPort', 'emailImapTls', 'emailSmtpHost', 'emailSmtpPort', 'emailSmtpTls'].map($),
+      save: $('emailSaveBtn'), status: $('emailTestStatus'), timeoutMs: 45000,
+      validate: () => (needs(formData()) ? 'Email, password, and IMAP host required' : null),
+      send: () => sendWs({ type: 'app:setup:emailAdd', account: formData() }),
     });
     $('emailAddr').focus();
     return backdrop;
@@ -1700,8 +1990,24 @@
     }
   }
 
+  // Engine settings (enable, depth, signature, AI-managed) are acknowledged by the
+  // full status reply: the change is saved once the account row shows it.
+  const emailOps = new Map();
+  function emailOpStart(fbKey, email, check, opts) {
+    const id = setupNewReq(fbKey, { ...opts, revert: () => { emailOps.delete(id); opts?.revert?.(); } });
+    emailOps.set(id, { email, check });
+    return id;
+  }
+  function emailOpsAck(msg) {
+    const find = (email) => (msg.accounts || []).find((a) => String(a.account).toLowerCase() === String(email).toLowerCase());
+    for (const [id, op] of [...emailOps]) {
+      const a = find(op.email);
+      if (a && op.check(a)) { emailOps.delete(id); if (op.group) setupGroupOk(op.group, op.msg); else setupReqOk(id, op.msg); }
+    }
+  }
   function renderEmailEngineStatus(msg) {
     emailAcct.engine = msg;
+    emailOpsAck(msg);
     renderEmailVector(msg);
     renderEmailAccounts();
   }
@@ -1739,6 +2045,10 @@
       if (s === 'disabled') return '<span style="color:var(--text-muted);font-size:11px;">Disabled</span>';
       return `<span style="color:var(--text-muted);font-size:11px;">${escHtml(s)}</span>`;
     };
+    // A re-render (any status broadcast) must not eat a signature or AI-managed
+    // edit in progress: dirty groups and open expanders are put back afterwards.
+    const keepVals = new Map([...setupGroups.values()].filter((g) => g.id.startsWith('email-') && g.dirty).map((g) => [g.id, g.snap()]));
+    const openRows = new Set([...el.querySelectorAll('[data-sig-row],[data-ai-row]')].filter((r) => r.style.display !== 'none').map((r) => (r.dataset.sigRow !== undefined ? 'sig:' + r.dataset.sigRow : 'ai:' + r.dataset.aiRow)));
     const dash = '<span style="color:var(--text-muted);">—</span>';
     const fmtTime = (t) => t ? new Date(t).toLocaleString() : '—';
     const ed = 'font-size:11px;';
@@ -1769,12 +2079,12 @@
           const err = a.lastError ? `<div style="font-size:11px;color:var(--red,#e74c3c);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(a.lastError)}">${escHtml(a.lastError.slice(0, 120))}</div>` : '';
           syncCells = `<td>${badge(a)}${err}</td>
           <td style="${ed}" title="Reconcile: ${escHtml(fmtTime(a.lastReconcileAt))}">${escHtml(fmtTime(a.lastSyncAt))}</td>
-          <td><select data-engine-depth="${esc}" style="font-size:11px;padding:2px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;">
+          <td><select data-engine-depth="${esc}" data-vc-server="${escHtml(depth)}" style="font-size:11px;padding:2px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;">
             ${['30d', '6m', '1y', 'all'].map(d => `<option value="${d}" ${d === depth ? 'selected' : ''}>${d}</option>`).join('')}
-          </select></td>
+          </select>${setupFbSpan('email-depth:' + email)}</td>
           <td><button class="setup-btn" style="${ed}" data-engine-sig="${esc}">${sigText || sigHtml ? 'Edit' : 'Add'}</button></td>
           <td><button class="setup-btn" style="${ed}" data-engine-ai="${esc}">${aiOn ? (ai.mode === 'open' ? 'On · open' : 'On · allowlist') : 'Off'}</button></td>`;
-          engineBtns = `<button class="setup-btn" style="${ed}" data-engine-toggle="${esc}" data-enabled="${enabled ? '1' : ''}">${enabled ? 'Disable' : 'Enable'}</button>
+          engineBtns = `<button class="setup-btn" style="${ed}" data-engine-toggle="${esc}" data-enabled="${enabled ? '1' : ''}">${enabled ? 'Disable' : 'Enable'}</button>${setupFbSpan('email-enable:' + email)}
             <button class="setup-btn" style="${ed}" data-engine-sync="${esc}" ${enabled ? '' : 'disabled'}>Sync Now</button>`;
         }
         const vaultBtns = v ? `<button class="setup-btn" style="${ed}" data-email-test="${esc}" title="Test connection">Test</button>
@@ -1796,7 +2106,8 @@
             </label>
           </div>
           <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn" style="font-size:11px;" data-sig-save="${esc}">Save signature</button>
+            <button class="setup-btn" style="font-size:11px;" data-sig-save="${esc}" disabled>Save signature</button>
+            <span class="setup-status setup-fb-inline" data-fb-inline="1" data-sig-status="${esc}"></span>
             <span data-sig-note="${esc}" style="font-size:11px;color:var(--text-muted);">Used on replies Horst composes for this account.</span>
           </div>
         </td></tr>
@@ -1827,7 +2138,8 @@
             </label>
           </div>
           <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn" style="font-size:11px;" data-ai-save="${esc}">Save</button>
+            <button class="setup-btn" style="font-size:11px;" data-ai-save="${esc}" disabled>Save</button>
+            <span class="setup-status setup-fb-inline" data-fb-inline="1" data-ai-status="${esc}"></span>
             <span data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</span>
           </div>
         </td></tr>` : ''}`;
@@ -1843,16 +2155,23 @@
       const email = btn.dataset.emailRemove;
       if (await showConfirm(`Remove ${email}?`, { confirmLabel: 'Remove', danger: true })) sendWs({ type: 'app:setup:emailRemove', email });
     }));
+    setupFbRestore(el);
     el.querySelectorAll('[data-engine-toggle]').forEach(btn => btn.addEventListener('click', () => {
+      const email = btn.dataset.engineToggle;
+      const want = !btn.dataset.enabled;
       btn.disabled = true;
-      sendWs({ type: 'app:setup:emailEngineEnable', email: btn.dataset.engineToggle, enabled: !btn.dataset.enabled });
+      emailOpStart('email-enable:' + email, email, (a) => !!a.enabled === want, { savedMsg: want ? 'Enabled' : 'Disabled', revert: () => { btn.disabled = false; } });
+      sendWs({ type: 'app:setup:emailEngineEnable', email, enabled: want });
     }));
     el.querySelectorAll('[data-engine-sync]').forEach(btn => btn.addEventListener('click', () => {
       btn.textContent = 'Syncing…';
       sendWs({ type: 'app:setup:emailEngineSyncNow', email: btn.dataset.engineSync });
     }));
     el.querySelectorAll('[data-engine-depth]').forEach(sel => sel.addEventListener('change', () => {
-      sendWs({ type: 'app:setup:emailEngineDepth', email: sel.dataset.engineDepth, depth: sel.value });
+      const email = sel.dataset.engineDepth;
+      const want = sel.value;
+      emailOpStart('email-depth:' + email, email, (a) => (a.settings?.backfillDepth || 'all') === want, { el: sel, revert: () => setupRevertControl(sel) });
+      sendWs({ type: 'app:setup:emailEngineDepth', email, depth: want });
     }));
 
     // Reply signature — an expander per account, because two textareas do not
@@ -1880,39 +2199,69 @@
       const row = el.querySelector(`[data-ai-row="${btn.dataset.engineAi}"]`);
       if (row) row.style.display = row.style.display === 'none' ? '' : 'none';
     }));
-    el.querySelectorAll('[data-ai-save]').forEach(btn => btn.addEventListener('click', () => {
+    // Signature and AI-managed mailbox: one form group each, saved once the
+    // status reply shows the stored value.
+    el.querySelectorAll('[data-ai-save]').forEach(btn => {
       const email = btn.dataset.aiSave;
       const field = (attr) => el.querySelector(`[${attr}="${email}"]`);
-      const aiManaged = {
+      const gid = 'email-ai:' + email;
+      const read = () => ({
         mode: field('data-ai-mode')?.value || 'off',
         label: field('data-ai-label')?.value || '',
         footer: field('data-ai-footer')?.value || '',
         allowlist: String(field('data-ai-allow')?.value || '').split(/[\s,;]+/).filter(Boolean),
         capMailbox: Number(field('data-ai-capm')?.value) || 50,
         capCorrespondent: Number(field('data-ai-capc')?.value) || 3,
-      };
-      const note = field('data-ai-note');
-      if (aiManaged.mode !== 'off' && !aiManaged.footer.trim()) { if (note) note.textContent = 'The footer may not be empty while the mailbox is AI-managed.'; return; }
-      if (aiManaged.mode === 'allowlist' && !aiManaged.allowlist.length && note) note.textContent = 'Saved — the allowlist is empty, so every reply stays a card.';
-      else if (note) note.textContent = 'Saved.';
-      sendWs({ type: 'app:setup:emailEngineAiManaged', email, aiManaged });
-    }));
-    el.querySelectorAll('[data-sig-save]').forEach(btn => btn.addEventListener('click', () => {
+      });
+      setupFormGroup(gid, {
+        fields: () => ['data-ai-mode', 'data-ai-label', 'data-ai-capm', 'data-ai-capc', 'data-ai-allow', 'data-ai-footer'].map(field),
+        save: btn, status: field('data-ai-status'),
+        validate: () => { const c = read(); return c.mode !== 'off' && !c.footer.trim() ? 'The footer may not be empty while the mailbox is AI-managed.' : null; },
+        send: () => {
+          const aiManaged = read();
+          const empty = aiManaged.mode === 'allowlist' && !aiManaged.allowlist.length;
+          emailOps.set(gid, { email, group: gid, msg: empty ? 'Saved — the allowlist is empty, so every reply stays a card' : 'Saved', check: (a) => (a.aiManaged?.mode || 'off') === aiManaged.mode });
+          sendWs({ type: 'app:setup:emailEngineAiManaged', email, aiManaged });
+        },
+      });
+    });
+    el.querySelectorAll('[data-sig-save]').forEach(btn => {
       const email = btn.dataset.sigSave;
       const field = (attr) => el.querySelector(`[${attr}="${email}"]`);
-      const signature = field('data-sig-text')?.value || '';
-      const signatureHtml = field('data-sig-html')?.value || '';
-      const note = field('data-sig-note');
-      const warn = sigHtmlWarning(signatureHtml);
-      if (note) note.textContent = warn ? `Saved. ${warn}` : 'Saved.';
-      sendWs({ type: 'app:setup:emailEngineSignature', email, signature, signatureHtml });
-    }));
+      const gid = 'email-sig:' + email;
+      setupFormGroup(gid, {
+        fields: () => [field('data-sig-text'), field('data-sig-html')],
+        save: btn, status: field('data-sig-status'),
+        send: () => {
+          const signature = field('data-sig-text')?.value || '';
+          const signatureHtml = field('data-sig-html')?.value || '';
+          const warn = sigHtmlWarning(signatureHtml);
+          emailOps.set(gid, { email, group: gid, msg: warn ? `Saved. ${warn}` : 'Saved', check: (a) => (a.settings?.signature || '') === signature && (a.settings?.signatureHtml || '') === signatureHtml });
+          sendWs({ type: 'app:setup:emailEngineSignature', email, signature, signatureHtml });
+        },
+      });
+    });
+    // Put back what was open / half-typed before this render.
+    for (const key of openRows) {
+      const [kind, who] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      const row = el.querySelector(`[data-${kind}-row="${who}"]`);
+      if (row) row.style.display = '';
+    }
+    for (const [gid, vals] of keepVals) setupGroups.get(gid)?.setValues(vals);
   }
 
   // --- Calendar sync panel (Setup > Google > Calendar Sync) ---
   function renderCalendarSyncStatus(msg) {
     const el = document.getElementById('calendarSyncList');
     if (!el) return;
+    // The reply to a "Save selection" carries the stored selection: it is the ack.
+    const cg = msg.email ? setupGroups.get('cal:' + msg.email) : null;
+    if (cg?.saving && msg.status) {
+      const have = msg.status.filter(r => r.account === msg.email && r.selected).map(r => r.calendarId).sort().join('|');
+      if (have === cg.want) { setupFeedback('cal:' + msg.email, 'saved', 'Selection saved'); cg.saving = false; clearTimeout(cg.timer); sendWs({ type: 'app:setup:calendarStatus' }); return; }
+      cg.fail('Not applied — the server kept a different selection');
+      return;
+    }
     if (msg.error && !msg.email) {
       el.innerHTML = `<span class="setup-check warn">Unavailable</span> <span style="color:var(--text-muted);font-size:12px;">${escHtml(msg.error)}</span>`
         + (msg.authUrl ? ` <button class="setup-btn" style="font-size:11px;" ${vcAct.attrs('click', 'appsModule.openGoogleReauthPopup', [msg.authUrl])}>Re-authorize</button>` : '');
@@ -1936,6 +2285,7 @@
             <span style="color:var(--text-muted);font-size:11px;">${selected.length} calendar${selected.length === 1 ? '' : 's'} synced</span>
             <button class="setup-btn" style="font-size:11px;margin-left:auto;" data-cal-manage="${esc}">Manage</button>
             <button class="setup-btn" style="font-size:11px;" data-cal-sync="${esc}" ${selected.length ? '' : 'disabled'}>Sync Now</button>
+            ${setupFbSpan('cal:' + a)}
           </div>
           ${selected.map(s => `<div style="display:flex;align-items:center;gap:6px;font-size:12px;padding:2px 0 2px 12px;">
             <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${escHtml(s.color || '#3b82f6')};"></span>
@@ -1947,6 +2297,7 @@
           <div data-cal-picker="${esc}"></div>
         </div>`;
       }).join('');
+      setupFbRestore(el);
       el.querySelectorAll('[data-cal-manage]').forEach(btn => btn.addEventListener('click', () => {
         btn.textContent = 'Loading…'; btn.disabled = true;
         sendWs({ type: 'app:setup:calendarStatus', email: btn.dataset.calManage });
@@ -1974,16 +2325,20 @@
         <span>${escHtml(c.name)}</span>${c.primary ? ' <span style="color:var(--text-muted);font-size:10px;">(primary)</span>' : ''}
       </label>`).join('')}
       <div class="setup-btn-row" style="margin-top:6px;">
-        <button class="setup-btn setup-btn-primary" style="font-size:11px;" data-cal-save="${escHtml(msg.email)}">Save Selection</button>
+        <button class="setup-btn setup-btn-primary" style="font-size:11px;" data-cal-save="${escHtml(msg.email)}" disabled>Save Selection</button>
+        <span class="setup-status setup-fb-inline" data-fb-inline="1" data-cal-status="${escHtml(msg.email)}"></span>
       </div>
     </div>`;
     const mbtn = el.querySelector(`[data-cal-manage="${CSS.escape(msg.email)}"]`);
     if (mbtn) { mbtn.textContent = 'Manage'; mbtn.disabled = false; }
-    picker.querySelector('[data-cal-save]').addEventListener('click', (e) => {
-      const ids = [...picker.querySelectorAll('[data-cal-id]:checked')].map(cb => cb.dataset.calId);
-      e.target.textContent = 'Saving…'; e.target.disabled = true;
-      sendWs({ type: 'app:setup:calendarSelect', email: msg.email, calendarIds: ids });
-      setTimeout(() => sendWs({ type: 'app:setup:calendarStatus' }), 800);
+    const calGroup = setupFormGroup('cal:' + msg.email, {
+      fields: () => picker.querySelectorAll('[data-cal-id]'),
+      save: picker.querySelector('[data-cal-save]'), status: picker.querySelector('[data-cal-status]'),
+      send: () => {
+        const ids = [...picker.querySelectorAll('[data-cal-id]')].filter(cb => cb.checked).map(cb => cb.dataset.calId);
+        calGroup.want = ids.slice().sort().join('|');
+        sendWs({ type: 'app:setup:calendarSelect', email: msg.email, calendarIds: ids });
+      },
     });
   }
 
@@ -3610,9 +3965,9 @@
           <div class="setup-btn-row" style="margin-top:10px;">
             <button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Testseite drucken</button>
             <div style="flex:1;"></div>
-            <button class="setup-btn setup-btn-primary" data-print="save">Speichern</button>
+            <button class="setup-btn setup-btn-primary" data-print="save" disabled>Speichern</button>
           </div>
-          <div class="setup-status ${S.error ? 'error' : 'ok'}">${S.error ? e(S.error, 300) : (S.notice ? e(S.notice, 200) : '')}</div>
+          <div class="setup-status" data-print-status="1"></div>
         </div>
         <div class="setup-section">
           <div class="setup-section-title">Letzte Druckaufträge</div>
@@ -3620,22 +3975,37 @@
         </div>`;
     }
 
+    const fieldsOf = () => (paneEl ? paneEl.querySelectorAll('input[name="printPrinter"], #printEnabled, #printDuplex, #printApps, #printCap') : []);
     function render() {
       if (!paneEl || !paneEl.isConnected) return;
+      // One form group: Speichern is enabled once something changed. A server
+      // update (job list, printer state) must not eat an edit in progress.
+      const old = setupGroups.get('print');
+      const keep = old && old.dirty && old.alive() ? old.snap() : null;
       paneEl.innerHTML = html();
       paneEl.querySelector('[data-print="refresh"]')?.addEventListener('click', () => { S.error = S.notice = null; sendWs({ type: 'app:print:get' }); });
-      paneEl.querySelector('[data-print="save"]')?.addEventListener('click', () => {
-        const printer = paneEl.querySelector('input[name="printPrinter"]:checked')?.value || null;
-        const apps = (paneEl.querySelector('#printApps')?.value || '').split(/[\s,;]+/).filter(Boolean);
-        S.error = S.notice = null;
-        sendWs({ type: 'app:print:save', settings: {
-          printer,
-          enabled: !!paneEl.querySelector('#printEnabled')?.checked,
-          duplex: !!paneEl.querySelector('#printDuplex')?.checked,
-          allowedApps: apps,
-          dailyPageCap: Number(paneEl.querySelector('#printCap')?.value),
-        } });
-      });
+      const saveBtn = paneEl.querySelector('[data-print="save"]');
+      if (saveBtn) {
+        const g = setupFormGroup('print', {
+          fields: fieldsOf, save: saveBtn, status: paneEl.querySelector('[data-print-status]'),
+          send: () => {
+            const printer = paneEl.querySelector('input[name="printPrinter"]:checked')?.value || null;
+            const apps = (paneEl.querySelector('#printApps')?.value || '').split(/[\s,;]+/).filter(Boolean);
+            S.error = S.notice = null;
+            sendWs({ type: 'app:print:save', settings: {
+              printer,
+              enabled: !!paneEl.querySelector('#printEnabled')?.checked,
+              duplex: !!paneEl.querySelector('#printDuplex')?.checked,
+              allowedApps: apps,
+              dailyPageCap: Number(paneEl.querySelector('#printCap')?.value),
+            } });
+          },
+        });
+        if (keep && keep.length === g.snap().length) g.setValues(keep);
+        // What the last reply said (an error from a Testseite or a refresh).
+        if (S.error) setupFeedback(paneEl.querySelector('[data-print-status]'), 'error', S.error);
+        else if (S.notice && !(old && old.saving)) setupFeedback(paneEl.querySelector('[data-print-status]'), 'saved', S.notice);
+      }
       paneEl.querySelector('[data-print="test"]')?.addEventListener('click', async () => {
         const name = S.state?.settings?.printer;
         if (!(await showConfirm(`Eine Testseite auf „${cap(name, 80)}“ drucken?`, { confirmLabel: 'Testseite drucken' }))) return;
@@ -3648,7 +4018,16 @@
       if (msg.state) S.state = msg.state;
       S.error = msg.error || null;
       S.notice = msg.notice || null;
+      // The reply to Speichern is the ack: render from it, then settle the group.
+      const g = setupGroups.get('print');
+      const wasSaving = !!(g && g.saving);
+      if (wasSaving) g.saving = false;
       render();
+      if (wasSaving) {
+        S.notice = null;
+        if (msg.error) { const ng = setupGroups.get('print'); if (ng) { ng.saving = true; ng.fail(msg.error); } }
+        else { const ng = setupGroups.get('print'); if (ng) { ng.saving = true; ng.ok('Gespeichert'); } }
+      }
     }
     // The Setup tab was opened: paint what we have, ask for the rest.
     function open(pane) { paneEl = pane; render(); sendWs({ type: 'app:print:get' }); }
@@ -3682,6 +4061,8 @@
     const view = setupView();
     if (!view) return;
     const built = !!view.querySelector('.setup-modal');
+    // A rebuild would drop unsaved form-group edits: wait for the next entry without any.
+    if (built && setupDirtyGroups().length) { if (pane) selectSetupPane(pane); return; }
     if (!built || setupSig !== setupSignature()) {
       buildSetup(pane || (built ? activeSetupPane() : null) || undefined);
       return;
@@ -3711,6 +4092,11 @@
   }
 
   function buildSetup(initialTab) {
+    setupGroups.clear();
+    if (!window._setupUnloadGuard) {
+      window._setupUnloadGuard = true;
+      window.addEventListener('beforeunload', (e) => { if (setupDirtyGroups().length) { e.preventDefault(); e.returnValue = ''; } });
+    }
     const cfg = apps.db.config || {};
     const view = setupView();
     const modal = document.createElement('div');
@@ -3804,12 +4190,13 @@
                 <pre id="setupManualSqlCode"></pre>
                 <div class="setup-btn-row" style="margin-top:6px;"><button id="setupManualCopyBtn" class="setup-btn" type="button">Copy SQL</button><span id="setupManualCopied" style="font-size:11px;color:var(--green);display:none;">Copied!</span></div>
               </div>
-              <div id="dbCfgStatus" class="setup-status">${apps.db.connected ? '<span class="setup-check ok">Connected</span>' : ''}</div>
+              <div id="dbCfgTestStatus" class="setup-status">${apps.db.connected ? '<span class="setup-check ok">Connected</span>' : ''}</div>
+              <div id="dbCfgStatus" class="setup-status"></div>
               <div class="setup-btn-row">
                 <button class="db-cfg-test setup-btn">Test</button>
                 ${apps.db.connected ? '<button class="db-cfg-disconnect setup-btn setup-btn-danger">Disconnect</button>' : ''}
                 <div style="flex:1;"></div>
-                <button class="db-cfg-save setup-btn setup-btn-primary">Connect & Save</button>
+                <button id="dbCfgSaveBtn" class="db-cfg-save setup-btn setup-btn-primary" disabled>Connect & Save</button>
               </div>
             </div>
           </div>
@@ -3911,7 +4298,7 @@
             <div id="oauthSavedIndicator" style="display:none;font-size:12px;margin:-4px 0 8px;"></div>
             <div id="oauthStatus" class="setup-status"></div>
             <div class="setup-btn-row">
-              <button id="oauthSaveBtn" class="setup-btn setup-btn-primary">Save Credentials</button>
+              <button id="oauthSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Credentials</button>
               <button id="oauthTestBtn" class="setup-btn">Test Setup</button>
             </div>
             <div id="oauthTestResult"></div>
@@ -3982,8 +4369,9 @@
             <div id="ctrlTgSetStatus" class="setup-status"></div>
             <div class="setup-btn-row">
               <div style="flex:1;"></div>
-              <button id="ctrlTgSaveBtn" class="setup-btn setup-btn-primary">Save Control Bot</button>
+              <button id="ctrlTgSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Control Bot</button>
             </div>
+            <div id="ctrlTgActStatus" class="setup-status"></div>
             <div id="ctrlTgBotInfo" style="margin-top:8px;"></div>
           </div>
           <div class="setup-section">
@@ -4004,11 +4392,12 @@
             <div id="tgSetStatus" class="setup-status"></div>
             <div class="setup-btn-row">
               <div style="flex:1;"></div>
-              <button id="proTgSaveBtn" class="setup-btn setup-btn-primary">Save Bot</button>
+              <button id="proTgSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Bot</button>
             </div>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Configured Bots</div>
+            <div id="tgActStatus" class="setup-status"></div>
             <div id="tgBotsList"></div>
           </div>
           <div class="setup-section">
@@ -4020,7 +4409,7 @@
             <div id="tgPublicUrlStatus" class="setup-status"></div>
             <div class="setup-btn-row">
               <div style="flex:1;"></div>
-              <button id="tgPublicUrlBtn" class="setup-btn">Save Public URL</button>
+              <button id="tgPublicUrlBtn" class="setup-btn setup-btn-primary" disabled>Save Public URL</button>
             </div>
           </div>
         </div>
@@ -4085,14 +4474,16 @@
                 </div>
               </label>
             </div>
+            <div id="waEditHint" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="waSetStatus" class="setup-status"></div>
             <div class="setup-btn-row">
               <div style="flex:1;"></div>
-              <button id="waSaveBtn" class="setup-btn setup-btn-primary">Save Account</button>
+              <button id="waSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Account</button>
             </div>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Configured Accounts</div>
+            <div id="waActStatus" class="setup-status"></div>
             <div id="waAccountsList"></div>
           </div>
         </div>
@@ -4183,7 +4574,7 @@
               </select>
             </label>
             <div id="directModelClaudeAuth" class="setup-hint" style="margin-top:6px;"></div>
-            <div id="directModelStatus" class="setup-status"></div>
+            <div id="directModelStatus" class="setup-status setup-fb-inline" data-fb-inline="1" style="margin-left:0;"></div>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Media model defaults (<code>ai.tts</code>, <code>ai.transcribe</code>, <code>ai.image</code>, <code>ai.sfx</code>)</div>
@@ -4201,8 +4592,10 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="translateKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Google Translate API key..." autocomplete="off">
               <button type="button" id="translateKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="translateKeySave" class="setup-btn setup-btn-primary">Save</button>
+              <button type="button" id="translateKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+              <button type="button" id="translateKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
+            <div id="translateKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="translateKeyStatus" class="setup-status"></div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="translateKeyTest" class="setup-btn">Test connection</button>
@@ -4230,8 +4623,10 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="mapsKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Google Maps Platform API key..." autocomplete="off">
               <button type="button" id="mapsKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="mapsKeySave" class="setup-btn setup-btn-primary">Save</button>
+              <button type="button" id="mapsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+              <button type="button" id="mapsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
+            <div id="mapsKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="mapsKeyStatus" class="setup-status"></div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="mapsKeyTest" class="setup-btn">Test connection</button>
@@ -4267,8 +4662,10 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="braveKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Brave Search API key..." autocomplete="off">
               <button type="button" id="braveKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="braveKeySave" class="setup-btn setup-btn-primary">Save</button>
+              <button type="button" id="braveKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+              <button type="button" id="braveKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
+            <div id="braveKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="braveKeyStatus" class="setup-status"></div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="braveKeyTest" class="setup-btn">Test connection</button>
@@ -4294,8 +4691,10 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="elevenlabsKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste ElevenLabs API key..." autocomplete="off">
               <button type="button" id="elevenlabsKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="elevenlabsKeySave" class="setup-btn setup-btn-primary">Save</button>
+              <button type="button" id="elevenlabsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+              <button type="button" id="elevenlabsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
+            <div id="elevenlabsKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="elevenlabsKeyStatus" class="setup-status"></div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="elevenlabsKeyTest" class="setup-btn">Test connection</button>
@@ -4402,6 +4801,7 @@
               <label class="setup-label" style="display:flex;align-items:center;gap:6px;margin:0;">
                 <input type="checkbox" id="memEnabled"> Maintenance enabled
               </label>
+              <span id="memEnabledStatus" class="setup-status setup-fb-inline" data-fb-inline="1"></span>
               <button id="memRunNow" class="setup-btn setup-btn-primary" style="margin-left:auto;">Run maintenance now</button>
             </div>
             <div id="memRunStatus" class="setup-status"></div>
@@ -4422,6 +4822,7 @@
               <input type="number" id="memLedgerRetentionDays" min="30" max="36500" style="display:block;margin-top:4px;padding:6px;width:120px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
             </label>
             <div id="memTuneStatus" class="setup-status"></div>
+            <div class="setup-btn-row"><div style="flex:1;"></div><button id="memTuneSave" class="setup-btn setup-btn-primary" disabled>Save tuning</button></div>
           </div>
         </div>
 
@@ -4435,6 +4836,19 @@
     // --- Tab switching ---
     modal.querySelectorAll('.setup-nav-item').forEach(tab => {
       tab.addEventListener('click', () => {
+        // Leaving a pane with unsaved form-group changes asks once before discarding them.
+        const cur = modal.querySelector('.setup-nav-item.active');
+        if (cur && cur !== tab) {
+          const curPane = document.getElementById('setupPane-' + cur.dataset.tab);
+          const dirty = setupDirtyGroups(curPane);
+          if (dirty.length) {
+            setupConfirmDiscard(dirty, cur.querySelector('.setup-nav-label')?.textContent || 'this pane').then((ok) => { if (ok) goPane(tab); });
+            return;
+          }
+        }
+        goPane(tab);
+      });
+      function goPane(tab) {
         modal.querySelectorAll('.setup-nav-item').forEach(t => t.classList.remove('active'));
         modal.querySelectorAll('.setup-pane').forEach(p => p.classList.remove('active'));
         tab.classList.add('active');
@@ -4457,7 +4871,7 @@
         if (tab.dataset.tab === 'tools-access') { renderToolsAccessSummary(); renderAppDeps(); sendWs({ type: 'app:deps:get' }); }
         if (tab.dataset.tab === 'ai-config') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:media:catalog:get' }); sendWs({ type: 'app:translateKey:get' }); sendWs({ type: 'app:mapsKey:get' }); sendWs({ type: 'app:braveKey:get' }); sendWs({ type: 'app:elevenlabsKey:get' }); }
         if (tab.dataset.tab === 'memory') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:memory:status' }); }
-      });
+      }
     });
 
     // --- Status badges + first-run checklist (fed by app:setup:overviewResult) ---
@@ -4548,9 +4962,11 @@
     const directModelSelect = document.getElementById('directModelSelect');
     if (directModelSelect) {
       directModelSelect.addEventListener('change', () => {
-        flashSetupApplied('directModelStatus', 'Saved');
         directModelSelect.dataset.selected = directModelSelect.value;
-        sendWs({ type: 'app:settings:set', key: 'directModel', value: directModelSelect.value });
+        setupSetSetting('directModel', directModelSelect.value, {
+          fb: 'directModelStatus', el: directModelSelect,
+          revert: () => { setupRevertControl(directModelSelect); directModelSelect.dataset.selected = directModelSelect.dataset.vcServer || ''; },
+        });
       });
     }
 
@@ -4564,8 +4980,11 @@
       });
     }
     if (translateKeySave && translateKeyInput) {
-      translateKeySave.addEventListener('click', () => {
-        sendWs({ type: 'app:translateKey:set', value: translateKeyInput.value });
+      setupFormGroup('translateKey', { fields: ['translateKeyInput'], save: 'translateKeySave', status: 'translateKeyStatus', send: () => sendWs({ type: 'app:translateKey:set', value: translateKeyInput.value }) });
+      document.getElementById('translateKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved translate key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupFeedback('translateKeyStatus', 'saving');
+        sendWs({ type: 'app:translateKey:set', value: '' });
       });
     }
     const translateKeyTest = document.getElementById('translateKeyTest');
@@ -4588,8 +5007,11 @@
       });
     }
     if (mapsKeySave && mapsKeyInput) {
-      mapsKeySave.addEventListener('click', () => {
-        sendWs({ type: 'app:mapsKey:set', value: mapsKeyInput.value });
+      setupFormGroup('mapsKey', { fields: ['mapsKeyInput'], save: 'mapsKeySave', status: 'mapsKeyStatus', send: () => sendWs({ type: 'app:mapsKey:set', value: mapsKeyInput.value }) });
+      document.getElementById('mapsKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved maps key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupFeedback('mapsKeyStatus', 'saving');
+        sendWs({ type: 'app:mapsKey:set', value: '' });
       });
     }
     const mapsKeyTest = document.getElementById('mapsKeyTest');
@@ -4612,8 +5034,11 @@
       });
     }
     if (braveKeySave && braveKeyInput) {
-      braveKeySave.addEventListener('click', () => {
-        sendWs({ type: 'app:braveKey:set', value: braveKeyInput.value });
+      setupFormGroup('braveKey', { fields: ['braveKeyInput'], save: 'braveKeySave', status: 'braveKeyStatus', send: () => sendWs({ type: 'app:braveKey:set', value: braveKeyInput.value }) });
+      document.getElementById('braveKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved brave key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupFeedback('braveKeyStatus', 'saving');
+        sendWs({ type: 'app:braveKey:set', value: '' });
       });
     }
     const braveKeyTest = document.getElementById('braveKeyTest');
@@ -4636,8 +5061,11 @@
       });
     }
     if (elevenlabsKeySave && elevenlabsKeyInput) {
-      elevenlabsKeySave.addEventListener('click', () => {
-        sendWs({ type: 'app:elevenlabsKey:set', value: elevenlabsKeyInput.value });
+      setupFormGroup('elevenlabsKey', { fields: ['elevenlabsKeyInput'], save: 'elevenlabsKeySave', status: 'elevenlabsKeyStatus', send: () => sendWs({ type: 'app:elevenlabsKey:set', value: elevenlabsKeyInput.value }) });
+      document.getElementById('elevenlabsKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved elevenlabs key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupFeedback('elevenlabsKeyStatus', 'saving');
+        sendWs({ type: 'app:elevenlabsKey:set', value: '' });
       });
     }
     const elevenlabsKeyTest = document.getElementById('elevenlabsKeyTest');
@@ -4653,8 +5081,7 @@
     // --- Memory pane handlers ---
     const memEnabled = document.getElementById('memEnabled');
     if (memEnabled) memEnabled.addEventListener('change', () => {
-      flashSetupApplied('memRunStatus', memEnabled.checked ? 'Maintenance enabled' : 'Maintenance disabled');
-      sendWs({ type: 'app:settings:set', key: 'memoryMaintenanceEnabled', value: memEnabled.checked });
+      setupSetSetting('memoryMaintenanceEnabled', memEnabled.checked, { fb: 'memEnabledStatus', el: memEnabled });
     });
     const memTune = [
       ['memConsolidateBatch', 'memoryConsolidateBatch'],
@@ -4662,18 +5089,25 @@
       ['memPromoteHitCount', 'memoryPromoteHitCount'],
       ['memLedgerRetentionDays', 'memoryLedgerRetentionDays'],
     ];
-    memTune.forEach(([elId, key]) => {
-      const el = document.getElementById(elId);
-      if (el) el.addEventListener('change', () => {
-        flashSetupApplied('memTuneStatus', 'Saved');
-        sendWs({ type: 'app:settings:set', key, value: parseInt(el.value, 10) });
-      });
+    // The four tuning numbers are one form group: one Save writes the changed ones.
+    setupFormGroup('memTune', {
+      fields: memTune.map(([elId]) => elId), save: 'memTuneSave', status: 'memTuneStatus',
+      validate: () => {
+        for (const [elId] of memTune) {
+          const el = document.getElementById(elId);
+          const v = parseInt(el.value, 10);
+          if (!Number.isFinite(v) || v < Number(el.min) || v > Number(el.max)) return `${el.closest('label')?.firstChild?.textContent?.trim() || elId}: a number between ${el.min} and ${el.max}`;
+        }
+        return null;
+      },
+      send: () => setupSettingsBatch('memTune', memTune
+        .map(([elId, key]) => [key, parseInt(document.getElementById(elId).value, 10), document.getElementById(elId)])
+        .filter(([, v, el]) => String(v) !== el.dataset.vcServer)),
     });
     const memRunNow = document.getElementById('memRunNow');
     if (memRunNow) memRunNow.addEventListener('click', () => {
       memRunNow.disabled = true;
-      const s = document.getElementById('memRunStatus');
-      if (s) { s.textContent = 'Running maintenance…'; s.className = 'setup-status'; }
+      setupFeedback('memRunStatus', 'saving', 'Running maintenance…');
       sendWs({ type: 'app:memory:runNow' });
     });
 
@@ -4697,18 +5131,19 @@
     sendWs({ type: 'app:setup:telegramStatus' });
 
     modal.querySelector('.db-cfg-test').addEventListener('click', () => {
-      const el = document.getElementById('dbCfgStatus');
-      el.textContent = 'Testing...'; el.className = 'setup-status';
+      setupFeedback('dbCfgTestStatus', 'saving', 'Testing…');
       sendWs({ type: 'app:db:test', config: getFormCfg() });
     });
     const disconnectBtn = modal.querySelector('.db-cfg-disconnect');
     if (disconnectBtn) disconnectBtn.addEventListener('click', () => { setupRebuildOnDb = true; sendWs({ type: 'app:db:disconnect' }); });
-    modal.querySelector('.db-cfg-save').addEventListener('click', () => {
-      const cfg = getFormCfg();
-      if (!cfg.user) { const el = document.getElementById('dbCfgStatus'); el.textContent = 'User is required'; el.className = 'setup-status error'; return; }
-      const el = document.getElementById('dbCfgStatus'); el.textContent = 'Connecting...'; el.className = 'setup-status';
-      apps._dbConnectPending = true;
-      sendWs({ type: 'app:db:connect', config: cfg });
+    // One form group: Connect & Save is enabled once a field changed (or while no
+    // database is connected yet); ✓ Saved when app:db:status reports the connection.
+    setupFormGroup('dbCfg', {
+      fields: ['dbCfgHost', 'dbCfgPort', 'dbCfgUser', 'dbCfgPass'], save: 'dbCfgSaveBtn', status: 'dbCfgStatus',
+      forceDirty: () => !apps.db.connected,
+      timeoutMs: 45000,
+      validate: () => (getFormCfg().user ? null : 'User is required'),
+      send: () => { apps._dbConnectPending = true; sendWs({ type: 'app:db:connect', config: getFormCfg() }); },
     });
     const installBtn = document.getElementById('setupInstallBtn');
     if (installBtn) installBtn.addEventListener('click', () => { installBtn.disabled = true; installBtn.textContent = 'Installing...'; sendWs({ type: 'app:setup:installDb' }); });
@@ -4717,11 +5152,12 @@
       const btn = document.getElementById('setupAutoBtn');
       const user = document.getElementById('setupAutoUser')?.value?.trim() || 'vistaclair';
       const pw = document.getElementById('setupAutoPass')?.value || '';
-      if (!pw) { const el = document.getElementById('setupAutoStatus'); el.textContent = 'Password cannot be empty'; el.className = 'setup-status error'; return; }
+      if (!pw) { setupFeedback('setupAutoStatus', 'error', 'Password cannot be empty'); return; }
       btn.disabled = true; btn.textContent = 'Setting up...';
+      setupFeedback('setupAutoStatus', 'saving', 'Setting up…');
       sendWs({ type: 'app:setup:setupUser', user, password: pw });
     });
-    document.getElementById('setupManualRegen')?.addEventListener('click', () => { const el = document.getElementById('dbCfgPass'); if (el) { el.value = genPassword(); updateManualSql(); } });
+    document.getElementById('setupManualRegen')?.addEventListener('click', () => { const el = document.getElementById('dbCfgPass'); if (el) { el.value = genPassword(); updateManualSql(); setupGroups.get('dbCfg')?.refresh(); } });
 
     function updateManualSql() {
       const user = document.getElementById('dbCfgUser')?.value?.trim();
@@ -4784,16 +5220,17 @@
     document.getElementById('oauthClientId')?.addEventListener('input', function() { this.dataset.masked = 'false'; });
     document.getElementById('oauthClientSecret')?.addEventListener('input', function() { this.dataset.masked = 'false'; });
 
-    document.getElementById('oauthSaveBtn')?.addEventListener('click', () => {
+    // A masked field stands for the saved value, so revealing it is not a change.
+    const oauthEffective = () => {
       const idEl = document.getElementById('oauthClientId');
       const secretEl = document.getElementById('oauthClientSecret');
-      let clientId = idEl?.value?.trim();
-      let clientSecret = secretEl?.value?.trim();
-      if (idEl?.dataset.masked === 'true') clientId = idEl.dataset.savedId || '';
-      if (secretEl?.dataset.masked === 'true') clientSecret = secretEl.dataset.savedSecret || '';
-      if (!clientId || !clientSecret) { const el = document.getElementById('oauthStatus'); if (el) { el.textContent = 'Both fields required'; el.className = 'setup-status error'; } return; }
-      apps._oauthSavePending = true;
-      sendWs({ type: 'app:setup:oauthSave', clientId, clientSecret });
+      const eff = (el, saved) => (!el ? '' : el.dataset.masked === 'true' ? (el.dataset[saved] || '\u0000masked') : el.value.trim());
+      return [eff(idEl, 'savedId'), eff(secretEl, 'savedSecret')];
+    };
+    setupFormGroup('oauth', {
+      fields: ['oauthClientId', 'oauthClientSecret'], save: 'oauthSaveBtn', status: 'oauthStatus', read: oauthEffective,
+      validate: () => { const [a, b] = oauthEffective(); return (!a || !b || a === '\u0000masked' || b === '\u0000masked') ? 'Both fields required' : null; },
+      send: () => { const [clientId, clientSecret] = oauthEffective(); sendWs({ type: 'app:setup:oauthSave', clientId, clientSecret }); },
     });
     document.getElementById('oauthTestBtn')?.addEventListener('click', () => {
       const el = document.getElementById('oauthTestResult'); if (el) el.innerHTML = '<span class="setup-check loading">Testing...</span>';
@@ -4851,7 +5288,7 @@
       const name = document.getElementById('cronName')?.value?.trim();
       const schedule = document.getElementById('cronSchedule')?.value?.trim();
       const type = document.getElementById('cronTargetType')?.value;
-      if (!name || !schedule) { const el = document.getElementById('cronAddStatus'); el.textContent = 'Name and schedule required'; el.className = 'setup-status error'; return; }
+      if (!name || !schedule) { setupFeedback('cronAddStatus', 'error', 'Name and schedule required'); return; }
       let target;
       if (type === 'app-api') target = { type: 'app-api', app: document.getElementById('cronTargetApp')?.value, method: document.getElementById('cronTargetMethod')?.value || 'POST', path: document.getElementById('cronTargetPath')?.value?.trim() };
       else if (type === 'shell') target = { type: 'shell', command: document.getElementById('cronTargetCommand')?.value?.trim() };
@@ -4861,13 +5298,14 @@
         let args = {};
         if (argsRaw) {
           try { args = JSON.parse(argsRaw); }
-          catch { const el = document.getElementById('cronAddStatus'); el.textContent = 'Arguments must be valid JSON'; el.className = 'setup-status error'; return; }
+          catch { setupFeedback('cronAddStatus', 'error', 'Arguments must be valid JSON'); return; }
         }
         target = { type: 'tool', app: document.getElementById('cronToolApp')?.value, tool: document.getElementById('cronToolName')?.value, args };
-        if (!target.app || !target.tool) { const el = document.getElementById('cronAddStatus'); el.textContent = 'App and tool required'; el.className = 'setup-status error'; return; }
+        if (!target.app || !target.tool) { setupFeedback('cronAddStatus', 'error', 'App and tool required'); return; }
       }
       if (!target) return;
       const btn = document.getElementById('cronAddBtn'); btn.disabled = true; btn.textContent = 'Adding...';
+      setupFeedback('cronAddStatus', 'saving', 'Adding…');
       sendWs({ type: 'app:setup:cronAdd', job: { name, schedule, target } });
     });
 
@@ -4882,6 +5320,8 @@
         ? names.map(n => `<option value="${escHtml(n)}">${escHtml(n)}${awaiting.has(n) ? ' — needs bot' : ''}</option>`).join('')
         : '<option value="">No apps without a bot</option>';
       if (prev && names.includes(prev)) sel.value = prev;
+      const g = setupGroups.get('proTg');
+      if (g) { if (g.dirty) g.refresh(); else g.reset(); }
     }
 
     // Callout + nav badge for apps built to use Telegram that have no bot yet.
@@ -4926,32 +5366,20 @@
       if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
     });
 
-    document.getElementById('proTgSaveBtn')?.addEventListener('click', () => {
-      const appName = document.getElementById('tgApp')?.value;
-      const token = document.getElementById('tgToken')?.value?.trim();
-      const status = document.getElementById('tgSetStatus');
-      if (!appName) { if (status) { status.textContent = 'Pick an app first'; status.className = 'setup-status error'; } return; }
-      if (!token) { if (status) { status.textContent = 'Bot token required'; status.className = 'setup-status error'; } return; }
-      if (!state.ws || state.ws.readyState !== 1) {
-        if (status) { status.textContent = 'Not connected — try refreshing the page'; status.className = 'setup-status error'; }
-        return;
-      }
-      const btn = document.getElementById('proTgSaveBtn'); btn.disabled = true; btn.textContent = 'Validating...';
-      if (status) status.innerHTML = '<span class="setup-check loading">Checking token with Telegram...</span>';
-      sendWs({ type: 'app:setup:telegramSet', appName, token });
-      clearTimeout(btn._tgTimeout);
-      btn._tgTimeout = setTimeout(() => {
-        if (btn.disabled) { btn.disabled = false; btn.textContent = 'Save Bot'; }
-        if (status && status.querySelector('.setup-check.loading')) {
-          status.innerHTML = '<span class="setup-test-fail">Timed out — check the token and try again</span>';
-        }
-      }, 20000);
+    // Per-app bot: app + token are one form group (the token is checked with Telegram).
+    setupFormGroup('proTg', {
+      fields: ['tgApp', 'tgToken'], save: 'proTgSaveBtn', status: 'tgSetStatus', timeoutMs: 25000,
+      validate: () => {
+        if (!document.getElementById('tgApp')?.value) return 'Pick an app first';
+        if (!document.getElementById('tgToken')?.value?.trim()) return 'Bot token required';
+        if (!state.ws || state.ws.readyState !== 1) return 'Not connected — try refreshing the page';
+        return null;
+      },
+      send: () => sendWs({ type: 'app:setup:telegramSet', appName: document.getElementById('tgApp').value, token: document.getElementById('tgToken').value.trim() }),
     });
-
-    document.getElementById('tgPublicUrlBtn')?.addEventListener('click', () => {
-      const url = document.getElementById('tgPublicUrl')?.value?.trim();
-      const btn = document.getElementById('tgPublicUrlBtn'); btn.disabled = true; btn.textContent = 'Saving...';
-      sendWs({ type: 'app:setup:telegramSetPublicUrl', url });
+    setupFormGroup('tgUrl', {
+      fields: ['tgPublicUrl'], save: 'tgPublicUrlBtn', status: 'tgPublicUrlStatus',
+      send: () => sendWs({ type: 'app:setup:telegramSetPublicUrl', url: document.getElementById('tgPublicUrl')?.value?.trim() }),
     });
 
     // --- WhatsApp (per-app) ---
@@ -4964,6 +5392,8 @@
         ? names.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('')
         : '<option value="">No apps yet — create one first</option>';
       if (prev && names.includes(prev)) sel.value = prev;
+      const g = setupGroups.get('wa');
+      if (g) { if (g.dirty) g.refresh(); else g.reset(); }
     }
 
     [['waAccessTokenToggle', 'waAccessToken'], ['waAppSecretToggle', 'waAppSecret']].forEach(([btnId, inpId]) => {
@@ -5012,9 +5442,11 @@
       // Update save button text
       const saveBtn = document.getElementById('waSaveBtn');
       if (saveBtn) saveBtn.textContent = 'Update Account';
-      // Clear any previous status
-      const status = document.getElementById('waSetStatus');
-      if (status) status.innerHTML = `<span style="font-size:11px;color:var(--muted,#888);">Editing <strong>${escHtml(account.appName)}</strong>${account.displayPhone ? ' (' + escHtml(account.displayPhone) + ')' : ''}</span>`;
+      // Editing loads the server's values: the group is clean until the user changes something.
+      const hint = document.getElementById('waEditHint');
+      if (hint) hint.innerHTML = `Editing <strong>${escHtml(account.appName)}</strong>${account.displayPhone ? ' (' + escHtml(account.displayPhone) + ')' : ''}`;
+      setupFeedback('waSetStatus', 'clear');
+      setupGroups.get('wa')?.reset();
       // Scroll the form into view
       const form = document.getElementById('waApp');
       if (form) form.closest('.setup-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5022,24 +5454,21 @@
     // Expose for onclick in account cards
     window._waPopulateForm = populateWaForm;
 
-    document.getElementById('waSaveBtn')?.addEventListener('click', () => {
-      const appName = document.getElementById('waApp')?.value;
-      const phoneNumberId = document.getElementById('waPhoneNumberId')?.value?.trim();
-      const accessToken = document.getElementById('waAccessToken')?.value?.trim();
-      const appSecret = document.getElementById('waAppSecret')?.value?.trim();
-      const wabaId = document.getElementById('waWabaId')?.value?.trim();
-      const status = document.getElementById('waSetStatus');
-      const fail = (m) => { if (status) { status.textContent = m; status.className = 'setup-status error'; } };
-      if (!appName) return fail('Pick an app first');
-      if (!phoneNumberId) return fail('Phone Number ID required');
-      // When editing an existing account, secrets can be blank (keeps current).
-      // For new accounts, require both.
-      const isEdit = document.getElementById('waAccessTokenHint')?.style.display !== 'none';
-      if (!isEdit && !accessToken) return fail('Access token required');
-      if (!isEdit && !appSecret) return fail('App secret required');
-      const btn = document.getElementById('waSaveBtn'); btn.disabled = true; btn.textContent = 'Validating...';
-      if (status) status.innerHTML = '<span class="setup-check loading">Checking credentials with WhatsApp Cloud API...</span>';
-      sendWs({ type: 'app:setup:whatsappSet', appName, phoneNumberId, accessToken, appSecret, wabaId });
+    setupFormGroup('wa', {
+      fields: ['waApp', 'waPhoneNumberId', 'waAccessToken', 'waAppSecret', 'waWabaId'], save: 'waSaveBtn', status: 'waSetStatus', timeoutMs: 25000,
+      validate: () => {
+        if (!document.getElementById('waApp')?.value) return 'Pick an app first';
+        if (!document.getElementById('waPhoneNumberId')?.value?.trim()) return 'Phone Number ID required';
+        // When editing an existing account, secrets can be blank (keeps current).
+        const isEdit = document.getElementById('waAccessTokenHint')?.style.display !== 'none';
+        if (!isEdit && !document.getElementById('waAccessToken')?.value?.trim()) return 'Access token required';
+        if (!isEdit && !document.getElementById('waAppSecret')?.value?.trim()) return 'App secret required';
+        return null;
+      },
+      send: () => {
+        const v = (id) => document.getElementById(id)?.value?.trim();
+        sendWs({ type: 'app:setup:whatsappSet', appName: document.getElementById('waApp').value, phoneNumberId: v('waPhoneNumberId'), accessToken: v('waAccessToken'), appSecret: v('waAppSecret'), wabaId: v('waWabaId') });
+      },
     });
 
     // --- Telegram control bot (dashboard itself) ---
@@ -5048,13 +5477,10 @@
       if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
     });
 
-    document.getElementById('ctrlTgSaveBtn')?.addEventListener('click', () => {
-      const token = document.getElementById('ctrlTgToken')?.value?.trim();
-      const status = document.getElementById('ctrlTgSetStatus');
-      if (!token) { if (status) { status.textContent = 'Bot token required'; status.className = 'setup-status error'; } return; }
-      const btn = document.getElementById('ctrlTgSaveBtn'); btn.disabled = true; btn.textContent = 'Validating...';
-      if (status) status.innerHTML = '<span class="setup-check loading">Checking token with Telegram...</span>';
-      sendWs({ type: 'app:setup:platformTelegramSet', token });
+    setupFormGroup('ctrlTg', {
+      fields: ['ctrlTgToken'], save: 'ctrlTgSaveBtn', status: 'ctrlTgSetStatus', timeoutMs: 25000,
+      validate: () => (document.getElementById('ctrlTgToken')?.value?.trim() ? null : 'Bot token required'),
+      send: () => sendWs({ type: 'app:setup:platformTelegramSet', token: document.getElementById('ctrlTgToken').value.trim() }),
     });
 
     // --- AI Config handlers ---
@@ -5070,7 +5496,7 @@
       log.innerHTML += `<div class="setup-ai-entry user">${escHtml(instruction)}</div>`;
       input.value = '';
       const btn = document.getElementById('aiConfigBtn'); btn.disabled = true; btn.textContent = 'Thinking...';
-      const status = document.getElementById('aiConfigStatus'); status.innerHTML = '<span class="setup-check loading">AI is processing...</span>';
+      setupFeedback('aiConfigStatus', 'saving', 'AI is processing…');
       sendWs({ type: 'app:setup:aiConfig', instruction });
       log.scrollTop = log.scrollHeight;
     }
@@ -5560,12 +5986,18 @@
     return out;
   }
   function saveMediaDefault(method, patch) {
+    const prev = mediaCat.configured;
     const all = pruneMediaDefaults({ ...(mediaCat?.configured || {}), [method]: { ...(mediaCat?.configured?.[method] || {}), ...patch } });
     mediaCat.configured = all;
-    sendWs({ type: 'app:settings:set', key: 'mediaDefaults', value: Object.keys(all).length ? all : '' });
-    flashSetupApplied('mediaDefaultsStatus', 'Saved');
-    // The server recomputes effective defaults and descriptors.
-    sendWs({ type: 'app:media:catalog:get' });
+    const label = MEDIA_METHODS.find((x) => x.method === method)?.label || method;
+    // ✓ Saved only after the server acknowledged; then it recomputes the effective
+    // defaults and descriptors. On error the rows go back to the server's values.
+    const reqId = setupNewReq('mediaDefaultsStatus', {
+      savedMsg: `Saved — ${label}`,
+      revert: () => { mediaCat.configured = prev; renderMediaDefaults(); },
+      onOk: () => sendWs({ type: 'app:media:catalog:get' }),
+    });
+    sendWs({ type: 'app:settings:set', key: 'mediaDefaults', value: Object.keys(all).length ? all : '', reqId });
   }
 
   function wireMediaDefaults() {
@@ -5633,6 +6065,45 @@
         sendWs({ type: 'app:media:sample', model: e.modelId, voice, reqId });
       }
     });
+  }
+
+  // Telegram / WhatsApp "Restricted" checkboxes: live controls; the typed
+  // *SetRestrictedResult is the ack, the following status re-renders the row.
+  const ACCESS_MSG = { ctrl: 'app:setup:platformTelegramSetRestricted', tg: 'app:setup:telegramSetRestricted', wa: 'app:setup:whatsappSetRestricted' };
+  function wireAccessToggles(root) {
+    setupFbRestore(root);
+    root.querySelectorAll('[data-access-toggle]').forEach((cb) => {
+      const id = cb.dataset.accessToggle;
+      const key = 'access:' + id;
+      const server = cb.dataset.vcServer === '1';
+      if (setupNoteSeen(key, server) && !setupKeyed.has(key)) setupHighlight(cb.closest('tr') || cb.parentNode);
+      cb.addEventListener('change', () => {
+        const [scope, ...rest] = id.split(':');
+        const appName = rest.join(':');
+        setupKeyedStart(key, { el: cb, revert: () => setupRevertControl(cb) });
+        sendWs({ type: ACCESS_MSG[scope], ...(scope === 'ctrl' ? {} : { appName }), restricted: cb.checked });
+      });
+    });
+  }
+  function onAccessResult(key, msg, fallbackError) {
+    if (msg.ok) setupKeyedOk(key, msg.restricted ? 'Restricted' : 'Opened');
+    else if (!setupKeyedFail(key, msg.error || fallbackError)) setupFeedback(key, 'error', msg.error || fallbackError);
+  }
+
+  const cronOps = new Map();
+  // A provider key reply (app:<name>Key): the saved key never comes back, only
+  // whether one is configured. `saved` is the server's ack of a Save / Remove.
+  function onProviderKey(msg, { name, label, placeholder, info }) {
+    const input = document.getElementById(name + 'Input');
+    const infoEl = document.getElementById(name + 'Info');
+    const clear = document.getElementById(name + 'Clear');
+    if (input) input.placeholder = msg.configured ? 'Key set — paste a new one to replace it' : placeholder;
+    if (infoEl) infoEl.innerHTML = info(msg);
+    if (clear) clear.style.display = msg.configured ? '' : 'none';
+    if (!msg.saved) return;
+    if (input) input.value = '';
+    const text = msg.configured ? label + ' key saved' : label + ' key cleared';
+    if (!setupGroupOk(name, text)) setupFeedback(name + 'Status', 'saved', text);
   }
 
   function handleMessage(msg) {
@@ -5784,7 +6255,13 @@
         // Answers carrying a reqId are a picker's own (possibly kind-filtered)
         // fetch; the unfiltered ones (Setup, refresh broadcasts) drive the card.
         window.dispatchEvent(new CustomEvent('vc:mediaModels', { detail: msg }));
-        if (!msg.reqId) renderMediaDefaults(msg);
+        if (!msg.reqId) {
+          // A default changed from elsewhere (another browser, Horst): show it, highlighted.
+          const was = mediaCat?.configured;
+          const changed = was ? MEDIA_METHODS.map((m) => m.method).filter((m) => JSON.stringify(pruneMediaDefaults({ [m]: was[m] })) !== JSON.stringify(pruneMediaDefaults({ [m]: msg.configured?.[m] }))) : [];
+          renderMediaDefaults(msg);
+          for (const m of changed) { const row = document.querySelector(`.setup-media-row[data-method="${m}"]`); if (row) setupHighlight(row); }
+        }
         break;
       }
       case 'app:media:sample': {
@@ -5800,37 +6277,33 @@
       }
       case 'app:settings': {
         const s = msg.settings || {};
+        // The server's acknowledgement of this client's own write (reqId) first, then
+        // every control shows the server's state (a change from elsewhere highlights).
+        if (msg.ack?.reqId) setupSettingsAck(msg.ack.reqId);
         if (mediaCat && JSON.stringify(pruneMediaDefaults(s.mediaDefaults)) !== JSON.stringify(pruneMediaDefaults(mediaCat.configured))) sendWs({ type: 'app:media:catalog:get' });
         const sel = document.getElementById('directModelSelect');
         if (sel && s.directModel) {
-          sel.dataset.selected = s.directModel;
-          // Apply now if options are already populated; renderDirectModelOptions
-          // re-applies from dataset.selected when the catalog arrives.
-          if (sel.querySelector(`option[value="${CSS.escape(s.directModel)}"]`)) sel.value = s.directModel;
+          // renderDirectModelOptions re-applies dataset.selected when the catalog arrives.
+          if (!sel.dataset.vcPending) sel.dataset.selected = s.directModel;
+          if (sel.querySelector(`option[value="${CSS.escape(s.directModel)}"]`)) setupSyncControl(sel, s.directModel);
+          else sel.dataset.vcServer = s.directModel;
         }
-        const setVal = (id, v) => { const el = document.getElementById(id); if (el != null && v != null) el.value = v; };
         const en = document.getElementById('memEnabled');
-        if (en) en.checked = s.memoryMaintenanceEnabled !== false;
-        setVal('memConsolidateBatch', s.memoryConsolidateBatch);
-        setVal('memShortTtlDays', s.memoryShortTtlDays);
-        setVal('memPromoteHitCount', s.memoryPromoteHitCount);
-        setVal('memLedgerRetentionDays', s.memoryLedgerRetentionDays);
+        if (en) setupSyncControl(en, s.memoryMaintenanceEnabled !== false);
+        const tune = () => {
+          for (const [id, key] of [['memConsolidateBatch', 'memoryConsolidateBatch'], ['memShortTtlDays', 'memoryShortTtlDays'], ['memPromoteHitCount', 'memoryPromoteHitCount'], ['memLedgerRetentionDays', 'memoryLedgerRetentionDays']]) {
+            if (s[key] != null) setupSyncControl(document.getElementById(id), s[key]);
+          }
+        };
+        const mg = setupGroups.get('memTune');
+        if (mg) mg.sync(tune); else tune();
         break;
       }
+      case 'app:settings:error':
+        setupSettingsFail(msg.reqId, msg.error || 'The server refused the change');
+        break;
       case 'app:translateKey': {
-        const input = document.getElementById('translateKeyInput');
-        const status = document.getElementById('translateKeyStatus');
-        if (input) input.placeholder = msg.configured ? 'Key set — paste a new one to replace, or clear and Save to remove' : 'Paste Google Translate API key...';
-        if (msg.saved) {
-          flashSetupApplied('translateKeyStatus', msg.configured ? 'Translate key saved' : 'Translate key cleared');
-          if (input) input.value = '';
-        } else if (status) {
-          status.innerHTML = msg.configured
-            ? '<span class="setup-check ok">Dedicated Translate key configured.</span>'
-            : (msg.fallback
-              ? '<span class="setup-check ok">No dedicated key — using the shared google provider key.</span>'
-              : '<span class="setup-check warn">No Translate key and no google provider key. ai.translate will fail until one is set.</span>');
-        }
+        onProviderKey(msg, { name: 'translateKey', label: 'Translate', placeholder: 'Paste Google Translate API key...', info: (m) => m.configured ? '<span class="setup-check ok">Dedicated Translate key configured.</span>' : (m.fallback ? '<span class="setup-check ok">No dedicated key — using the shared google provider key.</span>' : '<span class="setup-check warn">No Translate key and no google provider key. ai.translate will fail until one is set.</span>') });
         break;
       }
       case 'app:translateKey:diag': {
@@ -5889,19 +6362,7 @@
         break;
       }
       case 'app:mapsKey': {
-        const input = document.getElementById('mapsKeyInput');
-        const status = document.getElementById('mapsKeyStatus');
-        if (input) input.placeholder = msg.configured ? 'Key set — paste a new one to replace, or clear and Save to remove' : 'Paste Google Maps Platform API key...';
-        if (msg.saved) {
-          flashSetupApplied('mapsKeyStatus', msg.configured ? 'Maps key saved' : 'Maps key cleared');
-          if (input) input.value = '';
-        } else if (status) {
-          status.innerHTML = msg.configured
-            ? '<span class="setup-check ok">Dedicated Maps key configured.</span>'
-            : (msg.fallback
-              ? '<span class="setup-check ok">No dedicated key — using the Google Translate key.</span>'
-              : '<span class="setup-check warn">No Maps key and no Google Translate key. ai.route / ai.geocode / ai.places will fail until one is set.</span>');
-        }
+        onProviderKey(msg, { name: 'mapsKey', label: 'Maps', placeholder: 'Paste Google Maps Platform API key...', info: (m) => m.configured ? '<span class="setup-check ok">Dedicated Maps key configured.</span>' : (m.fallback ? '<span class="setup-check ok">No dedicated key — using the Google Translate key.</span>' : '<span class="setup-check warn">No Maps key and no Google Translate key. ai.route / ai.geocode / ai.places will fail until one is set.</span>') });
         break;
       }
       case 'app:mapsKey:diag': {
@@ -5961,17 +6422,7 @@
         break;
       }
       case 'app:braveKey': {
-        const input = document.getElementById('braveKeyInput');
-        const status = document.getElementById('braveKeyStatus');
-        if (input) input.placeholder = msg.configured ? 'Key set — paste a new one to replace, or clear and Save to remove' : 'Paste Brave Search API key...';
-        if (msg.saved) {
-          flashSetupApplied('braveKeyStatus', msg.configured ? 'Brave Search key saved' : 'Brave Search key cleared');
-          if (input) input.value = '';
-        } else if (status) {
-          status.innerHTML = msg.configured
-            ? '<span class="setup-check ok">Brave Search key configured.</span>'
-            : '<span class="setup-check warn">No Brave Search key. ai.webSearch will fail until one is set.</span>';
-        }
+        onProviderKey(msg, { name: 'braveKey', label: 'Brave Search', placeholder: 'Paste Brave Search API key...', info: (m) => m.configured ? '<span class="setup-check ok">Brave Search key configured.</span>' : '<span class="setup-check warn">No Brave Search key. ai.webSearch will fail until one is set.</span>' });
         break;
       }
       case 'app:braveKey:diag': {
@@ -6005,17 +6456,7 @@
         break;
       }
       case 'app:elevenlabsKey': {
-        const input = document.getElementById('elevenlabsKeyInput');
-        const status = document.getElementById('elevenlabsKeyStatus');
-        if (input) input.placeholder = msg.configured ? 'Key set — paste a new one to replace, or clear and Save to remove' : 'Paste ElevenLabs API key...';
-        if (msg.saved) {
-          flashSetupApplied('elevenlabsKeyStatus', msg.configured ? 'ElevenLabs key saved' : 'ElevenLabs key cleared');
-          if (input) input.value = '';
-        } else if (status) {
-          status.innerHTML = msg.configured
-            ? '<span class="setup-check ok">ElevenLabs key configured.</span>'
-            : '<span class="setup-check warn">No ElevenLabs key. ai.sfx will fail until one is set.</span>';
-        }
+        onProviderKey(msg, { name: 'elevenlabsKey', label: 'ElevenLabs', placeholder: 'Paste ElevenLabs API key...', info: (m) => m.configured ? '<span class="setup-check ok">ElevenLabs key configured.</span>' : '<span class="setup-check warn">No ElevenLabs key. ai.sfx will fail until one is set.</span>' });
         break;
       }
       case 'app:elevenlabsKey:diag': {
@@ -6076,11 +6517,7 @@
       case 'app:memory:runDone': {
         const btn = document.getElementById('memRunNow');
         if (btn) btn.disabled = false;
-        const s = document.getElementById('memRunStatus');
-        if (s) {
-          if (msg.error) { s.textContent = 'Failed: ' + msg.error; s.className = 'setup-status error'; }
-          else flashSetupApplied(s, 'Maintenance complete');
-        }
+        setupFeedback('memRunStatus', msg.error ? 'error' : 'saved', msg.error ? 'Failed: ' + msg.error : 'Maintenance complete');
         if (msg.status) handleMessage({ type: 'app:memory:status', status: msg.status });
         break;
       }
@@ -6090,7 +6527,7 @@
         if (apps._onRenameError) { apps._onRenameError(msg); break; }
         // Every sender of this is a refused or failed action the user just
         // triggered, so it needs to be visible — it used to be swallowed here.
-        if (msg.error) showToast({ appName: msg.appName || 'Apps', title: 'Error', message: msg.error, level: 'error' });
+        if (msg.error) { showToast({ appName: msg.appName || 'Apps', title: 'Error', message: msg.error, level: 'error' }); setupFailPending(msg.error); }
         if (apps.deps) renderAppDeps();   // re-enable an Approve/Revoke the server refused
         refreshGrid();
         break;
@@ -6115,7 +6552,7 @@
         apps.db = { connected: msg.connected, config: msg.config };
         if (msg.connected && apps._dbConnectPending) {
           apps._dbConnectPending = false;
-          flashSetupApplied('dbCfgStatus', 'Connected & saved');
+          setupGroupOk('dbCfg', 'Connected & saved');
         }
         if (setupRebuildOnDb) {   // after Disconnect: the pane shows the new state
           setupRebuildOnDb = false;
@@ -6126,20 +6563,13 @@
           if (tab !== '_help' && tab !== '_tools') sendWs({ type: 'app:status', name: tab });
         }
         break;
-      case 'app:db:testResult': {
-        const el = document.getElementById('dbCfgStatus');
-        if (el) {
-          el.textContent = msg.ok ? 'Connection successful!' : 'Failed: ' + (msg.error || 'unknown error');
-          el.className = 'setup-status ' + (msg.ok ? 'ok' : 'error');
-        }
+      case 'app:db:testResult':
+        setupFeedback('dbCfgTestStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Connection successful' : 'Failed: ' + (msg.error || 'unknown error'));
         break;
-      }
       case 'app:db:error': {
-        const el = document.getElementById('dbCfgStatus');
-        if (el) {
-          el.textContent = 'Error: ' + (msg.error || 'unknown');
-          el.className = 'setup-status error';
-        }
+        apps._dbConnectPending = false;
+        const text = 'Error: ' + (msg.error || 'unknown');
+        if (!setupGroupFail('dbCfg', text)) setupFeedback('dbCfgStatus', 'error', text);
         break;
       }
       case 'app:setup:status':
@@ -6193,8 +6623,14 @@
         openSetupDeepLink();
         render();   // toolchain chips on the app cards read apps.extras
         if (msg.error) {
-          const el = document.getElementById('setupExtrasList');
-          if (el) el.insertAdjacentHTML('afterbegin', `<div class="setup-status error" style="margin-bottom:8px;">${escHtml(msg.error)}</div>`);
+          if (msg.errorId === 'unity' && unitySerialWant !== null) {
+            unitySerialWant = null;
+            setupFeedback('unitySerialStatus', 'error', msg.error);
+            setupGroups.get('unitySerial')?.refresh();
+          } else {
+            const el = document.getElementById('setupExtrasList');
+            if (el) el.insertAdjacentHTML('afterbegin', `<div class="setup-status error" style="margin-bottom:8px;">${escHtml(msg.error)}</div>`);
+          }
         }
         break;
       case 'app:setup:connectivityResult':
@@ -6214,7 +6650,6 @@
         break;
       }
       case 'app:setup:oauthStatus': {
-        const statusEl = document.getElementById('oauthStatus');
         const pubEl = document.getElementById('setupGooglePublic');
         if (pubEl) {
           // The platform public URL (Setup → Telegram) is what sign-in links
@@ -6234,17 +6669,7 @@
         const indicator = document.getElementById('oauthSavedIndicator');
         const idToggle = document.getElementById('oauthIdToggle');
         const secretToggle = document.getElementById('oauthSecretToggle');
-        if (statusEl) {
-          if (msg.configured && apps._oauthSavePending) {
-            apps._oauthSavePending = false;
-            flashSetupApplied(statusEl, 'Credentials saved');
-          } else if (msg.configured) {
-            statusEl.innerHTML = '<span class="setup-check ok">Configured</span>';
-            statusEl.className = 'setup-status ok';
-          } else {
-            statusEl.textContent = '';
-          }
-        }
+        if (msg.configured) setupGroupOk('oauth', 'Credentials saved');
         if (msg.configured) {
           if (idToggle) idToggle.style.display = '';
           if (secretToggle) secretToggle.style.display = '';
@@ -6256,6 +6681,7 @@
           if (secretToggle) secretToggle.style.display = 'none';
           if (indicator) { indicator.style.display = ''; indicator.innerHTML = '<span style="color:var(--text-muted);">No credentials saved — paste yours above</span>'; }
         }
+        setupGroups.get('oauth')?.sync(() => {});
         if (accountsEl) {
           const connectBtn = msg.configured
             ? `<div style="margin-top:8px;"><button class="setup-btn setup-btn-primary" ${vcAct.attrs('click', 'appsModule.startGoogleConnect', [])}>Connect Google account</button></div>`
@@ -6302,7 +6728,7 @@
             const autoBtn = document.getElementById('setupAutoBtn');
             if (autoUser) autoUser.value = msg.config.user;
             if (autoPass) autoPass.value = msg.config.password;
-            if (autoStatus) { autoStatus.innerHTML = '<span class="setup-check ok">Connected (auto-configured)</span>'; autoStatus.className = 'setup-status ok'; }
+            if (autoStatus) setupFeedback(autoStatus, 'saved', 'Connected (auto-configured)');
             if (autoHint) autoHint.innerHTML = '<span class="setup-check ok">Connected</span> &mdash; change password below if needed.';
             if (autoBtn) { autoBtn.textContent = 'Update Password & Reconnect'; autoBtn.disabled = false; }
             // Also update manual fields for consistency
@@ -6310,12 +6736,12 @@
             const portEl = document.getElementById('dbCfgPort');
             const userEl = document.getElementById('dbCfgUser');
             const passEl = document.getElementById('dbCfgPass');
-            const statusEl = document.getElementById('dbCfgStatus');
+            const statusEl = document.getElementById('dbCfgTestStatus');
             if (hostEl) hostEl.value = msg.config.host;
             if (portEl) portEl.value = msg.config.port;
             if (userEl) userEl.value = msg.config.user;
             if (passEl) passEl.value = msg.config.password;
-            if (statusEl) { statusEl.textContent = 'Connected (auto-configured)'; statusEl.className = 'setup-status ok'; }
+            if (statusEl) setupFeedback(statusEl, 'saved', 'Connected (auto-configured)');
             // Show auto wrap since we now have sudo + MariaDB
             const autoWrap = document.getElementById('setupAutoWrap');
             if (autoWrap) autoWrap.style.display = '';
@@ -6333,7 +6759,7 @@
         const statusEl = document.getElementById('setupAutoStatus');
         if (msg.ok && msg.config) {
           if (btn) { btn.textContent = 'Connected!'; btn.disabled = true; }
-          flashSetupApplied(statusEl, 'Connected');
+          setupFeedback(statusEl, 'saved', 'Connected');
           apps.db = { connected: true, config: msg.config };
           const hintEl = document.getElementById('setupAutoHint');
           if (hintEl) hintEl.innerHTML = '<span class="setup-check ok">Connected</span> &mdash; change password below if needed.';
@@ -6344,7 +6770,7 @@
           refreshGrid();
         } else {
           if (btn) { btn.textContent = 'Retry'; btn.disabled = false; }
-          if (statusEl) { statusEl.textContent = (msg.error || 'Unknown error').split('\n')[0].slice(0, 120); statusEl.className = 'setup-status error'; }
+          if (statusEl) setupFeedback(statusEl, 'error', (msg.error || 'Unknown error').split('\n')[0].slice(0, 120));
         }
         break;
       }
@@ -6383,9 +6809,9 @@
         if (msg.clientId || msg.clientSecret) {
           if (indicator) { indicator.innerHTML = '<span class="setup-check ok">Credentials revealed</span> — click <span style="font-size:14px;">&#x1f441;</span> again to mask'; }
         } else {
-          const status = document.getElementById('oauthStatus');
-          if (status) { status.textContent = 'No saved credentials found'; status.className = 'setup-status error'; }
+          setupFeedback('oauthStatus', 'error', 'No saved credentials found');
         }
+        setupGroups.get('oauth')?.sync(() => {});
         break;
       }
 
@@ -6400,17 +6826,12 @@
         break;
       }
       case 'app:setup:emailAddResult': {
-        // Success closes the modal (the table is refreshed by the emailList the
-        // server sends next); an error stays in the modal.
-        const btn = document.getElementById('emailSaveBtn');
-        const status = document.getElementById('emailTestStatus');
+        // ✓ Saved in the modal, then it closes (the table is refreshed by the
+        // emailList the server sends next); an error stays in the modal.
         if (msg.ok) {
-          closeEmailModal();
-          showToast({ title: 'Email', message: 'Account saved', level: 'info' });
-        } else {
-          if (btn) { btn.textContent = emailSaveLabel(); btn.disabled = false; }
-          if (status) { status.className = 'setup-status'; status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save')}</span>`; }
-        }
+          setupGroupOk('emailmodal', 'Saved') || setupFeedback('emailTestStatus', 'saved', 'Saved');
+          { const m = emailModal; setTimeout(() => { if (emailModal === m) closeEmailModal(); }, 700); }
+        } else if (!setupGroupFail('emailmodal', msg.error || 'Failed to save')) setupFeedback('emailTestStatus', 'error', msg.error || 'Failed to save');
         break;
       }
       case 'app:setup:emailRemoveResult': {
@@ -6432,11 +6853,8 @@
         }
         if (btn?.disabled && status) {
           btn.textContent = 'Test Connection'; btn.disabled = false;
-          if (msg.ok) {
-            status.innerHTML = `<span class="setup-test-ok">Connection to ${escHtml(msg.email || '')} succeeded.</span>`;
-          } else {
-            status.innerHTML = `<span class="setup-test-fail">Connection failed: ${escHtml(msg.error || 'Unknown error')}</span>`;
-          }
+          if (msg.ok) setupFeedback(status, 'saved', `Connection to ${msg.email || ''} succeeded`);
+          else setupFeedback(status, 'error', `Connection failed: ${msg.error || 'Unknown error'}`);
         }
         break;
       }
@@ -6457,6 +6875,7 @@
         const smtpTls = document.getElementById('emailSmtpTls'); if (smtpTls && creds.smtp) smtpTls.checked = creds.smtp.tls !== false;
         if (creds.provider) { const provEl = document.getElementById('emailProvider'); if (provEl) provEl.value = creds.provider; }
         const passEl = document.getElementById('emailPass'); if (passEl) passEl.type = 'text';
+        setupGroups.get('emailmodal')?.reset();   // the loaded account is the baseline
         break;
       }
 
@@ -6488,9 +6907,9 @@
             const restricted = !!msg.restricted;
             const accessCell = `
               <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;">
-                <input type="checkbox" ${restricted ? 'checked' : ''} ${vcAct.attrs('change', 'dashboard.sendWs', [{ type: 'app:setup:platformTelegramSetRestricted', restricted: { $: 'checked' } }])}>
+                <input type="checkbox" ${restricted ? 'checked' : ''} data-access-toggle="ctrl" data-vc-server="${restricted ? '1' : '0'}">
                 Restricted
-              </label>
+              </label>${setupFbSpan('access:ctrl')}
               ${restricted ? `<div style="font-size:10px;color:var(--muted,#888);margin-top:3px;">${
                 ids.length
                   ? ids.map(id => `<span style="display:inline-block;margin:1px 3px 1px 0;">${escHtml(String(id))} <a href="#" style="color:var(--red,#e74c3c);text-decoration:none;" title="Remove chat" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:platformTelegramRemoveChat', chatId: String(id) }], { prevent: true })}>&times;</a></span>`).join('')
@@ -6511,6 +6930,7 @@
                   </td></tr>`
               + '</tbody></table>';
             wireTgInboundChips(el);
+            wireAccessToggles(el);
             el.querySelector('[data-ctrl-tg-remove]')?.addEventListener('click', async () => {
               if (await showConfirm('Remove the Vistaclair control bot?', { confirmLabel: 'Remove', danger: true })) sendWs({ type: 'app:setup:platformTelegramRemove' });
             });
@@ -6519,42 +6939,25 @@
         break;
       }
       case 'app:setup:platformTelegramSetResult': {
-        const btn = document.getElementById('ctrlTgSaveBtn');
-        const status = document.getElementById('ctrlTgSetStatus');
-        if (btn) { btn.disabled = false; btn.textContent = 'Save Control Bot'; }
+        const tok = document.getElementById('ctrlTgToken');
         if (msg.ok) {
-          flashSetupApplied(status, `Connected @${escHtml(msg.botUsername || '')}`);
-          const tok = document.getElementById('ctrlTgToken'); if (tok) { tok.value = ''; tok.type = 'password'; }
-        } else {
-          if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save bot')}</span>`;
-        }
-        break;
+          if (tok) { tok.value = ''; tok.type = 'password'; }
+          setupGroupOk('ctrlTg', `Connected @${msg.botUsername || ''}`);
+        } else setupGroupFail('ctrlTg', msg.error || 'Failed to save bot');
       }
       case 'app:setup:platformTelegramRemoveResult': {
-        const status = document.getElementById('ctrlTgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Control bot removed.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove')}</span>`;
-        break;
+        setupFeedback('ctrlTgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Control bot removed' : (msg.error || 'Failed to remove'));
       }
       case 'app:setup:platformTelegramTestResult': {
-        const status = document.getElementById('ctrlTgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? `<span class="setup-test-ok">@${escHtml(msg.result?.username || '')} is reachable.</span>`
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Test failed')}</span>`;
-        break;
+        setupFeedback('ctrlTgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? `@${msg.result?.username || ''} is reachable` : (msg.error || 'Test failed'));
       }
       case 'app:setup:platformTelegramSetRestrictedResult': {
-        const status = document.getElementById('ctrlTgSetStatus');
-        if (status && !msg.ok) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to update access')}</span>`;
-        else if (status) status.innerHTML = `<span class="setup-test-ok">Access ${msg.restricted ? 'restricted' : 'opened'}.</span>`;
-        break;
+        onAccessResult('access:ctrl', msg, 'Failed to update access');
       }
       case 'app:setup:platformTelegramClaimCodeResult': {
-        const status = document.getElementById('ctrlTgSetStatus');
         const box = document.getElementById('ctrlTgClaim');
         if (!msg.ok) {
-          if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Could not create a claim code')}</span>`;
+          setupFeedback('ctrlTgActStatus', 'error', msg.error || 'Could not create a claim code');
           break;
         }
         const mins = Math.max(1, Math.round((msg.expiresAt - Date.now()) / 60000));
@@ -6563,11 +6966,7 @@
         break;
       }
       case 'app:setup:platformTelegramRemoveChatResult': {
-        const status = document.getElementById('ctrlTgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Chat removed from allowlist.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove chat')}</span>`;
-        break;
+        setupFeedback('ctrlTgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Chat removed from allowlist' : (msg.error || 'Failed to remove chat'));
       }
 
       // --- Telegram bots ---
@@ -6575,7 +6974,8 @@
         tgBoundNames = new Set((msg.bots || []).map(b => b.appName));
         if (typeof window.appsRenderTgAwaiting === 'function') window.appsRenderTgAwaiting();
         const urlEl = document.getElementById('tgPublicUrl');
-        if (urlEl && document.activeElement !== urlEl) urlEl.value = msg.publicUrl || '';
+        const urlSet = () => setupSyncControl(urlEl, msg.publicUrl || '');
+        if (urlEl) { const ug = setupGroups.get('tgUrl'); if (ug) ug.sync(urlSet); else urlSet(); }
         const el = document.getElementById('tgBotsList');
         if (el) {
           const bots = msg.bots || [];
@@ -6589,9 +6989,9 @@
                 const ids = b.allowedChatIds || [];
                 const accessCell = `
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;">
-                    <input type="checkbox" ${restricted ? 'checked' : ''} ${vcAct.attrs('change', 'dashboard.sendWs', [{ type: 'app:setup:telegramSetRestricted', appName: app, restricted: { $: 'checked' } }])}>
+                    <input type="checkbox" ${restricted ? 'checked' : ''} data-access-toggle="tg:${app}" data-vc-server="${restricted ? '1' : '0'}">
                     Restricted
-                  </label>
+                  </label>${setupFbSpan('access:tg:' + b.appName)}
                   ${restricted ? `<div style="font-size:10px;color:var(--muted,#888);margin-top:3px;">${
                     ids.length
                       ? ids.map(id => `<span style="display:inline-block;margin:1px 3px 1px 0;">${escHtml(String(id))} <a href="#" style="color:var(--red,#e74c3c);text-decoration:none;" title="Remove chat" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:telegramRemoveChat', appName: app, chatId: String(id) }], { prevent: true })}>&times;</a></span>`).join('')
@@ -6609,6 +7009,7 @@
               }).join('')
               + '</tbody></table>';
             wireTgInboundChips(el);
+            wireAccessToggles(el);
             el.querySelectorAll('[data-tg-remove]').forEach(btn => {
               btn.addEventListener('click', async () => {
                 const appName = btn.dataset.tgRemove;
@@ -6623,8 +7024,7 @@
         // The fresh status re-renders the chip; only a refusal needs words.
         settleTgCheck(msg.appName);
         if (!msg.ok) {
-          const status = document.getElementById(msg.appName === '__platform__' ? 'ctrlTgSetStatus' : 'tgSetStatus');
-          if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Check failed')}</span>`;
+          setupFeedback(msg.appName === '__platform__' ? 'ctrlTgActStatus' : 'tgActStatus', 'error', msg.error || 'Check failed');
         }
         break;
       }
@@ -6637,51 +7037,27 @@
         break;
       }
       case 'app:setup:telegramSetResult': {
-        const btn = document.getElementById('proTgSaveBtn');
-        const status = document.getElementById('tgSetStatus');
-        if (btn) { clearTimeout(btn._tgTimeout); btn.disabled = false; btn.textContent = 'Save Bot'; }
+        const tok = document.getElementById('tgToken');
         if (msg.ok) {
-          flashSetupApplied(status, `Connected @${escHtml(msg.botUsername || '')} to ${escHtml(msg.appName || '')}`);
-          const tok = document.getElementById('tgToken'); if (tok) { tok.value = ''; tok.type = 'password'; }
-        } else {
-          if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save bot')}</span>`;
-        }
-        break;
+          if (tok) { tok.value = ''; tok.type = 'password'; }
+          setupGroupOk('proTg', `Connected @${msg.botUsername || ''} to ${msg.appName || ''}`);
+        } else setupGroupFail('proTg', msg.error || 'Failed to save bot');
       }
       case 'app:setup:telegramRemoveResult': {
-        const status = document.getElementById('tgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Bot removed.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove')}</span>`;
-        break;
+        setupFeedback('tgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Bot removed' : (msg.error || 'Failed to remove'));
       }
       case 'app:setup:telegramTestResult': {
-        const status = document.getElementById('tgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? `<span class="setup-test-ok">@${escHtml(msg.result?.username || '')} is reachable.</span>`
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Test failed')}</span>`;
-        break;
+        setupFeedback('tgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? `@${msg.result?.username || ''} is reachable` : (msg.error || 'Test failed'));
       }
       case 'app:setup:telegramSetRestrictedResult': {
-        const status = document.getElementById('tgSetStatus');
-        if (status && !msg.ok) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to update access')}</span>`;
-        else if (status) status.innerHTML = `<span class="setup-test-ok">Access ${msg.restricted ? 'restricted' : 'opened'} for ${escHtml(msg.appName || '')}.</span>`;
-        break;
+        onAccessResult('access:tg:' + msg.appName, msg, 'Failed to update access');
       }
       case 'app:setup:telegramRemoveChatResult': {
-        const status = document.getElementById('tgSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Chat removed from allowlist.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove chat')}</span>`;
-        break;
+        setupFeedback('tgActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Chat removed from allowlist' : (msg.error || 'Failed to remove chat'));
       }
       case 'app:setup:telegramSetPublicUrlResult': {
-        const btn = document.getElementById('tgPublicUrlBtn');
-        const status = document.getElementById('tgPublicUrlStatus');
-        if (btn) { btn.disabled = false; btn.textContent = 'Save Public URL'; }
-        if (msg.ok) flashSetupApplied(status, msg.publicUrl ? 'Public URL saved' : 'Public URL cleared');
-        else if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed')}</span>`;
-        break;
+        if (msg.ok) setupGroupOk('tgUrl', msg.publicUrl ? 'Public URL saved' : 'Public URL cleared');
+        else setupGroupFail('tgUrl', msg.error || 'Failed');
       }
 
       // --- WhatsApp (per-app) ---
@@ -6734,9 +7110,9 @@
                 </div>
                 <div style="margin-top:8px;" data-wa-stop>
                   <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;">
-                    <input type="checkbox" ${restricted ? 'checked' : ''} ${vcAct.attrs('change', 'dashboard.sendWs', [{ type: 'app:setup:whatsappSetRestricted', appName: app, restricted: { $: 'checked' } }])}>
+                    <input type="checkbox" ${restricted ? 'checked' : ''} data-access-toggle="wa:${app}" data-vc-server="${restricted ? '1' : '0'}">
                     Restricted
-                  </label>
+                  </label>${setupFbSpan('access:wa:' + a.appName)}
                   ${accessChips}
                 </div>
                 <div style="margin-top:8px;white-space:nowrap;" data-wa-stop>
@@ -6747,6 +7123,7 @@
             }).join('');
             // Wire up click-to-edit on account cards
             // Controls inside a card must not open the card's edit form.
+            wireAccessToggles(el);
             el.querySelectorAll('[data-wa-stop]').forEach(d => d.addEventListener('click', (e) => e.stopPropagation()));
             el.querySelectorAll('.wa-account-card').forEach(card => {
               card.addEventListener('click', () => {
@@ -6768,10 +7145,8 @@
       }
       case 'app:setup:whatsappSetResult': {
         const btn = document.getElementById('waSaveBtn');
-        const status = document.getElementById('waSetStatus');
-        if (btn) { btn.disabled = false; btn.textContent = 'Save Account'; }
+        if (btn) btn.textContent = 'Save Account';
         if (msg.ok) {
-          flashSetupApplied(status, `Connected ${escHtml(msg.displayPhone || msg.phoneNumberId || '')} to ${escHtml(msg.appName || '')} — now paste the callback URL + verify token below into Meta`);
           ['waAccessToken', 'waAppSecret'].forEach(idd => { const i = document.getElementById(idd); if (i) { i.value = ''; i.type = 'password'; } });
           const pn = document.getElementById('waPhoneNumberId'); if (pn) pn.value = '';
           const wb = document.getElementById('waWabaId'); if (wb) wb.value = '';
@@ -6780,42 +7155,31 @@
           const asInp = document.getElementById('waAppSecret'); if (asInp) asInp.placeholder = '32-char app secret';
           const atH = document.getElementById('waAccessTokenHint'); if (atH) atH.style.display = 'none';
           const asH = document.getElementById('waAppSecretHint'); if (asH) asH.style.display = 'none';
+          const eh = document.getElementById('waEditHint'); if (eh) eh.textContent = '';
           document.querySelectorAll('.wa-field-copy-btn').forEach(b => { b.style.display = 'none'; });
-        } else {
-          if (status) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to save account')}</span>`;
-        }
-        break;
+          setupGroupOk('wa', `Connected ${msg.displayPhone || msg.phoneNumberId || ''} to ${msg.appName || ''} — now paste the callback URL + verify token below into Meta`);
+        } else setupGroupFail('wa', msg.error || 'Failed to save account');
       }
       case 'app:setup:whatsappRemoveResult': {
-        const status = document.getElementById('waSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Account removed.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove')}</span>`;
-        break;
+        setupFeedback('waActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Account removed' : (msg.error || 'Failed to remove'));
       }
       case 'app:setup:whatsappTestResult': {
-        const status = document.getElementById('waSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? `<span class="setup-test-ok">${escHtml(msg.result?.display_phone_number || 'Number')} is reachable.</span>`
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Test failed')}</span>`;
-        break;
+        setupFeedback('waActStatus', msg.ok ? 'saved' : 'error', msg.ok ? `${msg.result?.display_phone_number || 'Number'} is reachable` : (msg.error || 'Test failed'));
       }
       case 'app:setup:whatsappSetRestrictedResult': {
-        const status = document.getElementById('waSetStatus');
-        if (status && !msg.ok) status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to update access')}</span>`;
-        else if (status) status.innerHTML = `<span class="setup-test-ok">Access ${msg.restricted ? 'restricted' : 'opened'} for ${escHtml(msg.appName || '')}.</span>`;
-        break;
+        onAccessResult('access:wa:' + msg.appName, msg, 'Failed to update access');
       }
       case 'app:setup:whatsappRemoveChatResult': {
-        const status = document.getElementById('waSetStatus');
-        if (status) status.innerHTML = msg.ok
-          ? '<span class="setup-test-ok">Chat removed from allowlist.</span>'
-          : `<span class="setup-test-fail">${escHtml(msg.error || 'Failed to remove chat')}</span>`;
-        break;
+        setupFeedback('waActStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Chat removed from allowlist' : (msg.error || 'Failed to remove chat'));
       }
 
       // --- Cron jobs ---
       case 'app:setup:cronList': {
+        // The list that follows a successful update is the ack of an Enable / Disable.
+        for (const [id, op] of [...cronOps]) {
+          const j = (msg.jobs || []).find((x) => x.id === op.jobId);
+          if (j && !!j.enabled === op.want) { cronOps.delete(id); setupReqOk(id); }
+        }
         const el = document.getElementById('cronJobsList');
         if (!el) break;
         const jobs = msg.jobs || [];
@@ -6829,19 +7193,28 @@
             const lastRun = j.lastRunAt ? new Date(j.lastRunAt).toLocaleString() : 'never';
             const status = j.lastResult === 'ok' ? ' <span class="setup-check ok">ok</span>' : j.lastResult === 'error' ? ' <span class="setup-check warn">err</span>' : '';
             const enabledClass = j.enabled ? '' : ' style="opacity:0.5;"';
-            return `<tr${enabledClass}>
+            return `<tr${enabledClass} data-cron-row="${escHtml(j.id)}">
               <td>${escHtml(j.name)}</td>
               <td style="font-size:11px;font-family:monospace;">${escHtml(j.schedule)}</td>
               <td style="font-size:11px;">${target}</td>
               <td style="font-size:11px;">${lastRun}${status}</td>
               <td style="white-space:nowrap;">
                 <button class="setup-btn" style="font-size:11px;" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:cronRun', jobId: j.id }])} title="Run now">Run</button>
-                <button class="setup-btn" style="font-size:11px;" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: `app:setup:cron${j.enabled ? 'Update' : 'Update'}`, jobId: j.id, updates: { enabled: !j.enabled } }])} title="${j.enabled ? 'Disable' : 'Enable'}">${j.enabled ? 'Disable' : 'Enable'}</button>
+                <button class="setup-btn" style="font-size:11px;" data-cron-toggle="${escHtml(j.id)}" data-enabled="${j.enabled ? '1' : ''}" title="${j.enabled ? 'Disable' : 'Enable'}">${j.enabled ? 'Disable' : 'Enable'}</button>${setupFbSpan('cron-enable:' + j.id)}
                 <button class="setup-btn" style="font-size:11px;" ${vcAct.attrs('click', 'dashboard.sendWs', [{ type: 'app:setup:cronHistory', jobId: j.id }])} title="History">Log</button>
                 <button class="setup-btn" style="font-size:11px;color:var(--red,#e74c3c);" data-cron-remove="${escHtml(j.id)}" title="Delete">Del</button>
               </td></tr>`;
           }).join('')
           + '</tbody></table>';
+        setupFbRestore(el);
+        el.querySelectorAll('[data-cron-toggle]').forEach(btn => btn.addEventListener('click', () => {
+          const jobId = btn.dataset.cronToggle;
+          const want = !btn.dataset.enabled;
+          btn.disabled = true;
+          const id = setupNewReq('cron-enable:' + jobId, { savedMsg: want ? 'Enabled' : 'Disabled', revert: () => { btn.disabled = false; cronOps.delete(id); } });
+          cronOps.set(id, { jobId, want });
+          sendWs({ type: 'app:setup:cronUpdate', jobId, updates: { enabled: want } });
+        }));
         el.querySelectorAll('[data-cron-remove]').forEach(btn => {
           btn.addEventListener('click', async () => {
             if (await showConfirm('Delete job?', { confirmLabel: 'Delete', danger: true })) sendWs({ type: 'app:setup:cronRemove', jobId: btn.dataset.cronRemove });
@@ -6851,50 +7224,28 @@
       }
       case 'app:setup:cronAddResult': {
         const btn = document.getElementById('cronAddBtn');
-        const status = document.getElementById('cronAddStatus');
+        if (btn) { btn.textContent = 'Add Job'; btn.disabled = false; }
         if (msg.ok) {
-          if (btn) { btn.textContent = 'Added!'; setTimeout(() => { btn.textContent = 'Add Job'; btn.disabled = false; }, 2000); }
-          flashSetupApplied(status, 'Job added');
+          setupFeedback('cronAddStatus', 'saved', 'Job added');
           ['cronName', 'cronSchedule'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-        } else {
-          if (btn) { btn.textContent = 'Add Job'; btn.disabled = false; }
-          if (status) { status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed')}</span>`; }
-        }
-        break;
+        } else setupFeedback('cronAddStatus', 'error', msg.error || 'Failed');
       }
       case 'app:setup:cronUpdateResult': {
-        const status = document.getElementById('cronAddStatus');
-        if (!msg.ok && status) { status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Update failed')}</span>`; }
-        break;
+        if (!msg.ok) for (const id of [...cronOps.keys()]) setupReqFail(id, msg.error || 'Update failed');
       }
       case 'app:setup:cronRemoveResult': {
-        const status = document.getElementById('cronAddStatus');
-        if (msg.ok) {
-          if (status) { status.innerHTML = '<span class="setup-test-ok">Job removed.</span>'; }
-        } else {
-          if (status) { status.innerHTML = `<span class="setup-test-fail">${escHtml(msg.error || 'Failed')}</span>`; }
-        }
-        break;
+        setupFeedback('cronAddStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Job removed' : (msg.error || 'Failed'));
       }
       case 'app:setup:cronRunning': {
-        const status = document.getElementById('cronAddStatus');
-        if (status) { status.innerHTML = `<span class="setup-check loading">Running job...</span>`; }
-        break;
+        setupFeedback('cronAddStatus', 'saving', 'Running job…');
       }
       case 'app:setup:cronRunResult': {
-        const status = document.getElementById('cronAddStatus');
-        if (msg.ok) {
-          if (status) { status.innerHTML = `<span class="setup-test-ok">Ran OK${msg.status ? ' (' + msg.status + ')' : ''}</span>`; }
-        } else {
-          if (status) { status.innerHTML = `<span class="setup-test-fail">Run failed: ${escHtml(msg.error || 'Unknown error')}</span>`; }
-        }
-        break;
+        setupFeedback('cronAddStatus', msg.ok ? 'saved' : 'error', msg.ok ? `Ran OK${msg.status ? ' (' + msg.status + ')' : ''}` : 'Run failed: ' + (msg.error || 'Unknown error'));
       }
       case 'app:setup:cronHistory': {
         const history = msg.history || [];
         if (history.length === 0) {
-          const status = document.getElementById('cronAddStatus');
-          if (status) status.innerHTML = '<span style="color:var(--text-muted);">No execution history yet.</span>';
+          setupFeedback('cronAddStatus', 'dirty', 'No execution history yet');
           break;
         }
         const el = document.getElementById('cronJobsList');
@@ -6924,8 +7275,8 @@
         const status = document.getElementById('aiConfigStatus');
         const log = document.getElementById('aiConfigLog');
         if (btn) { btn.textContent = 'Apply'; btn.disabled = false; }
-        if (status) status.textContent = '';
-        if (msg.ok) flashSetupApplied(status, 'Applied');
+        if (msg.ok) setupFeedback(status, 'saved', 'Applied');
+        else setupFeedback(status, 'error', msg.error || 'Not applied');
         if (log) {
           if (msg.ok) {
             log.innerHTML += `<div class="setup-ai-entry ai">${escHtml(msg.summary || 'Done.')}</div>`;
@@ -8361,6 +8712,11 @@
   // --- Exports ---
 
   window.appsModule = {
+    // Setup save feedback (docs/apps-view.md "Saving settings"): publish.js's Remote pane uses these.
+    setupFeedback,
+    setup: { feedback: setupFeedback, newReq: setupNewReq, reqOk: setupReqOk, reqFail: setupReqFail, revert: setupRevertControl, highlight: setupHighlight, fbRestore: setupFbRestore, fbSpan: setupFbSpan },
+    setupHasDirty: () => setupDirtyGroups().length > 0,
+    setupConfirmLeave: () => { const d = setupDirtyGroups(); return d.length ? setupConfirmDiscard(d, 'Setup') : Promise.resolve(true); },
     handleMessage,
     showCreate,
     setGridFilter,

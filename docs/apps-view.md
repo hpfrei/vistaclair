@@ -95,8 +95,43 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   actions. The engine vector is one line above the table. **Add account**
   (next to the title) and **Edit** open one modal (`openEmailModal`, built per
   open, at most one; Escape / backdrop / × close it; a save error stays in it,
-  success closes it and the server's `emailList` refreshes the table).
-- Tests: `platform/test/apps-tabs.test.js`, `platform/test/setup-email.test.js`.
+  success shows ✓ Saved, closes it and the server's `emailList` refreshes the
+  table). The modal is a form group (below).
+- Tests: `platform/test/apps-tabs.test.js`, `platform/test/setup-email.test.js`,
+  `platform/test/setup-feedback.test.js`.
+
+### Saving settings
+
+One way to change a setting on every Setup pane, and it is always clear that
+it was saved: **✓ Saved appears only after the server confirmed it.** All
+feedback goes through `setupFeedback(target, 'saving' | 'saved' | 'error' |
+'dirty' | 'clear', msg)` in `public/apps.js` (target: an element, an id or a
+`data-fb-key`; `setupFbSpan(key)` + `setupFbRestore(root)` keep the last
+result across a re-render; also `appsModule.setup.*` for `publish.js`).
+
+| Kind | Controls | Behaviour |
+|---|---|---|
+| 1 live-apply | a toggle, select or dial of one value (default model, media defaults, maintenance on/off, Restricted, email Enable / depth, cron Enable, remote-session switches) | applies on change, no Save button; Saving… next to it, then ✓ Saved on the ack; on an error or no ack in 15 s a red message and the control goes back to the server value (`setupNewReq`, `setupSetSetting`, `setupKeyedStart`) |
+| 2 form group | several fields, secrets, hosts, tokens (DB connection, OAuth client, bot / account tokens, public URL, provider keys, memory tuning, Drucker, signature / AI-managed mailbox, calendar selection, the Email modal, the Unity serial) | `setupFormGroup(id, { fields, save, status, send, validate })`: Save is disabled until a field changed; "Unsaved changes" while dirty; Saving…, then ✓ Saved after the ack and the group is clean again; on an error the message stays at the group and the values stay dirty. Leaving the pane (nav item) or the Setup tab (`setup-tab.js`, capture listener) with a dirty group asks once, then discards; a reload warns (`beforeunload`) |
+| 4 action | Test, Install, Sign in, Sync now, Claim, Run, Remove, the AI assistant | not a setting: a button with its own progress / result line, same helper and colours |
+
+- **Server ack.** `app:settings:set` carries a `reqId`; the server echoes it as
+  `ack: { reqId, key }` on its `app:settings` broadcast, or replies
+  `app:settings:error { reqId, error }`. `app:peer:remoteSessions` does the same
+  on `app:peer:slaveStatus` / `app:peer:remoteSessionsError`. Every other save
+  already has a typed reply (`…SetResult`, `app:db:status`, `app:print:state`,
+  `app:<key>Key { saved }`) or a status broadcast that shows the stored value
+  (email engine, calendar, cron, peer list); that reply is the ack. A bare
+  `app:error` fails every save in flight (`setupFailPending`).
+- **Server truth.** After a save, and on every broadcast (another browser,
+  Horst, a card approval), a pane shows server state again: a clean group or a
+  live control takes the new value and briefly highlights
+  (`setup-changed-remote`); a dirty group is left alone (a re-render of the
+  email, Drucker and extras panes puts the half-typed values back).
+- **Not forms.** Where a control does not fit: the media-default model picker
+  (a live apply through the picker), a secret never comes back from the server
+  (a saved key shows "set", Remove is its own action), and the DB form stays
+  enabled while no database is connected (`forceDirty`).
 - Not built: creating the mailbox on a fleet slave's self-hosted mail server
   from Setup → Email.
 
