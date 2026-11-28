@@ -111,6 +111,21 @@ function configuredDefaults(method) {
   return d && typeof d === 'object' ? { ...d } : {};
 }
 
+// The effective default of one method. A configured model brings its own
+// provider (its catalog row's) and its own default voice, never the built-in
+// model's; an unknown model keeps its id and claims no provider.
+function effectiveDefault(method, conf, state) {
+  if (!conf || !conf.model) return { ...builtinDefault(method), ...conf };
+  const row = find(conf.model, { method }, state);
+  const d = { model: conf.model };
+  if (row) {
+    d.provider = row.provider;
+    const a = media.adapter(row.method, row.provider);
+    if (a && a.defaultVoice) d.voice = a.defaultVoice(row.modelId);
+  }
+  return { ...d, ...conf };
+}
+
 // The public shape apps, the Setup card and Horst read.
 function entryShape(row, state, defaultsByMethod) {
   const a = media.adapter(row.method, row.provider);
@@ -155,7 +170,7 @@ function list({ method, kind } = {}) {
   const configured = {};
   for (const m of methods) {
     configured[m] = configuredDefaults(m);
-    defaults[m] = { ...builtinDefault(m), ...configured[m] };
+    defaults[m] = effectiveDefault(m, configured[m], state);
   }
   const models = rows(state).filter((r) => methods.includes(r.method)).map((r) => entryShape(r, state, defaults));
   return { models, defaults, configured, refreshedAt: state.refreshedAt, lastRefresh: state.lastRefresh || null, refreshing: refreshing() };
