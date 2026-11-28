@@ -19,7 +19,7 @@ picker, Horst): per model `exists` (true / false / null = never checked or no
 listing), `shutdownDate`, `usable` / `unusableReason` (`no-credential` |
 `missing`), `params` (the adapter's descriptor), `voices` + `defaultVoice` (TTS),
 `builtinDefault`, `providerDefault`, `isDefault`; plus `defaults` (effective per
-method), `configured`, `refreshedAt`, `refreshing`. `refresh()` is shared by
+method: a configured model brings its own catalog-row provider and default voice, an unknown one no provider), `configured`, `refreshedAt`, `refreshing`. `refresh()` is shared by
 concurrent callers; a failed listing keeps the last known ids.
 
 ## Text-model pricing fields

@@ -153,6 +153,19 @@ test('catalog: refresh persists listings and voices; a failed listing keeps the 
   assert.equal(mediaCatalog.list({ kind: 'speech' }).models.find((m) => m.modelId === 'gpt-4o-mini-tts').exists, true, 'outage ≠ gone');
 });
 
+test('catalog: the effective default takes the configured model\'s provider and voice, never the built-in\'s', () => {
+  const eff = () => mediaCatalog.list({ method: 'ai.tts' }).defaults['ai.tts'];
+  assert.deepEqual(eff(), { model: 'gpt-4o-mini-tts', provider: 'openai', voice: 'alloy' });
+  platformSettings.set('mediaDefaults', { 'ai.tts': { model: 'xai-tts', voice: 'rex' } });
+  assert.deepEqual(eff(), { model: 'xai-tts', provider: 'xai', voice: 'rex' });
+  platformSettings.set('mediaDefaults', { 'ai.tts': { model: 'xai-tts' } });
+  assert.deepEqual(eff(), { model: 'xai-tts', provider: 'xai', voice: 'eve' }, 'xai\'s own default voice, not alloy');
+  platformSettings.set('mediaDefaults', { 'ai.tts': { model: 'no-such-tts' } });
+  assert.deepEqual(eff(), { model: 'no-such-tts' }, 'unknown model: no provider claimed');
+  platformSettings.set('mediaDefaults', { 'ai.tts': { instructions: 'calm' } });
+  assert.deepEqual(eff(), { model: 'gpt-4o-mini-tts', provider: 'openai', voice: 'alloy', instructions: 'calm' });
+});
+
 test('catalog without core\'s list (older host) offers the adapters\' seed models', () => {
   core.listNativeModels = null;
   const ids = mediaCatalog.list({ method: 'ai.image' }).models.map((m) => m.modelId);
