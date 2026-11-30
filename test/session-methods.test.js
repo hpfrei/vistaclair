@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { launchDirOf } = require('../src/launch-dir');
 const { META, POINTS, OWN, createMethods } = require('../src/session-methods');
+const { needs } = require('./session-methods-present');
 
 let tmp, core, apps, wt, store;
 const cur = { name: 'current', label: 'Current', detail: 'd', oneSessionKind: false };
@@ -125,6 +126,9 @@ test('remember(): coreRoot dir, worktree, unknown name, bad file', () => {
 test('loadOwn: missing dir gives null; real src/method-new registers new', () => {
   const m = make();
   assert.equal(m.loadOwn({}), null);
+});
+
+test('loadOwn: missing dir gives null; real src/method-new registers new (real part)', { skip: needs('new') }, () => {
   const real = createMethods({ dataHome: tmp, coreRoot: core, env: {} });
   real.register(cur);
   const got = real.loadOwn({});

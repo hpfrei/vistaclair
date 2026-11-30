@@ -16,6 +16,7 @@ const { createLogin } = require('../src/login');
 const { createAuth } = require('../src/auth');
 const { createSessionTokens, scopesFor } = require('../src/session-tokens');
 const { capture } = require('./fixtures/method-new-view-capture');
+const { needs } = require('./session-methods-present');
 
 const CORE = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, 'fixtures', 'method-new-view-current.json');
@@ -267,7 +268,7 @@ test('GET /run, new run: a launched worker shows its domain; one without a recor
 
 // --- b: a run of the current method is unchanged ---
 
-test('current run: the run board\'s answer and list_workers equal the fixture made before the view points', async () => {
+test('current run: the run board\'s answer and list_workers equal the fixture made before the view points', { skip: needs('current') }, async () => {
   const want = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const got = await capture(CORE);
   assert.deepStrictEqual(Object.keys(got), Object.keys(want));
@@ -282,7 +283,7 @@ test('current run: the run board\'s answer and list_workers equal the fixture ma
   assert.ok(!('contextPeak' in want.run.workers[0]));
 });
 
-test('current run: a recorded contextPeak is the only difference in the answers', async () => {
+test('current run: a recorded contextPeak is the only difference in the answers', { skip: needs('current') }, async () => {
   const want = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const got = await capture(CORE, { peak: 4242 });
   assert.strictEqual(got.run.workers[0].contextPeak, 4242);
@@ -423,7 +424,7 @@ const ACTIONS = [
   { action: 'looked', key: 'r1' },
 ];
 
-test('current run: every owner action answers no such action and creates nothing', async () => {
+test('current run: every owner action answers no such action and creates nothing', { skip: needs('current') }, async () => {
   const c = makeOrch();
   const o = await openRun(c);
   assert.strictEqual(o.run().method, undefined);

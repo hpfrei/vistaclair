@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const cards = require('../src/method-new/cards');
 const { orchestratorCard, workerCard, agyOrchestratorNote } = cards;
 const shared = require('../src/orchestration');
+const { needs } = require('./session-methods-present');
 
 const CORE = path.join(__dirname, '..');
 
@@ -179,7 +180,7 @@ test('the agy note names call_mcp_tool for the board and keeps the write fence',
 
 // --- the current method's cards are untouched ---
 
-test('a current run: the orchestrator settings are the base and today\'s card, byte for byte', () => {
+test('a current run: the orchestrator settings are the base and today\'s card, byte for byte', { skip: needs('current') }, () => {
   const { orch } = setup();
   const cwd = tmpDir();
   const s = orch.prepareRun({ cwd, isolation: 'none', engine: 'cli', settings: { appendSystemPrompt: 'BASE' } });
@@ -192,7 +193,7 @@ test('a current run: the orchestrator settings are the base and today\'s card, b
   assert.strictEqual(bare.appendSystemPrompt, shared.orchestratorCard(bareRun, { hosts: [], agyModels: null }));
 });
 
-test('a current worker\'s settings end with today\'s worker card', () => {
+test('a current worker\'s settings end with today\'s worker card', { skip: needs('current') }, () => {
   const { mgr, orch } = setup();
   const cwd = tmpDir();
   const s = orch.prepareRun({ cwd, isolation: 'none', engine: 'cli', settings: { appendSystemPrompt: 'BASE' } });
@@ -205,7 +206,7 @@ test('a current worker\'s settings end with today\'s worker card', () => {
   assert.ok(text.startsWith('BASE\n\n'));
 });
 
-test('a current agy orchestrator keeps today\'s note, not the new one', () => {
+test('a current agy orchestrator keeps today\'s note, not the new one', { skip: needs('current') }, () => {
   const { orch } = setup();
   const s = orch.prepareRun({ cwd: tmpDir(), isolation: 'none', engine: 'cli', orchestratorEngine: 'agy', settings: { appendSystemPrompt: 'BASE' } });
   assert.strictEqual(s.engine, 'agy');

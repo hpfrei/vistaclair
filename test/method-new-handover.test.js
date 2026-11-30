@@ -20,6 +20,7 @@ process.env.HOME = HOME;
 const test = require('node:test');
 const assert = require('node:assert');
 const { waitFor } = require('./wait-for');
+const { needs } = require('./session-methods-present');
 const { capture, fakeMgr, bus, idleStatus } = require('./fixtures/method-new-handover-capture');
 
 const CORE = path.join(__dirname, '..');
@@ -128,7 +129,7 @@ async function pauseThrough(c, { note = 'Run note: the owner expects a summary.'
 
 // --- 1, 2: the refresh text and the gaps ---
 
-test('the refresh of a new run asks for the note through the board tool, names 4,000, and no TODO.md or NOTES.md', async () => {
+test('the refresh of a new run asks for the note through the board tool, names 4,000, and no TODO.md or NOTES.md', { skip: needs('new') }, async () => {
   const c = await openRun(world());
   c.idle();
   const mark = c.mgr.writes.length;
@@ -140,7 +141,9 @@ test('the refresh of a new run asks for the note through the board tool, names 4
   assert.match(text, /Reply PAUSED/);
   NOT_FOLDER_NOTES(text, 'the refresh text');
   assert.ok(!/TODO/.test(text), 'no TODO at all');
+});
 
+test('the refresh of a new run asks for the note through the board tool, names 4,000, and no TODO.md or NOTES.md (current part)', { skip: needs('current') }, async () => {
   // A current run asks for its NOTES.md, as today.
   const cur = await openRun(world(), { method: 'current' });
   cur.idle();
@@ -204,7 +207,7 @@ test('the seed of a new run names the board, holds the note, has no TODO.md sect
   assert.ok(!c.records().orchestratorNote, `the note is cleared after the fresh start: ${JSON.stringify(c.records().orchestratorNote)}`);
 });
 
-test('a new run\'s seed written without a note says so, still names the board; a current run\'s seed keeps its TODO.md section', async () => {
+test('a new run\'s seed written without a note says so, still names the board; a current run\'s seed keeps its TODO.md section', { skip: needs('new') }, async () => {
   const c = await openRun(world());
   c.idle();
   c.orch.writeSeed(c.run(), { reason: 'paused' });
@@ -212,7 +215,9 @@ test('a new run\'s seed written without a note says so, still names the board; a
   assert.ok(seed.includes('**No resume note was written for this restart**'), 'no note on the board');
   assert.match(seed, /## Your predecessor's resume note\n\n\(none written\)/);
   assert.ok(seed.includes(`Read next: ${c.boardFile}`) && !seed.includes('## Your TODO.md'), 'the board, not the folder notes');
+});
 
+test('a new run\'s seed written without a note says so, still names the board; a current run\'s seed keeps its TODO.md section (current part)', { skip: needs('current') }, async () => {
   const cur = await openRun(world(), { method: 'current' });
   cur.idle();
   cur.orch.writeSeed(cur.run(), { reason: 'paused' });
@@ -300,7 +305,7 @@ test('the recap of a new orchestrator shows the board; a board over 5,000 charac
 
 // --- 6: the events text ---
 
-test('the events text says "update the board", plain and after a refresh', async () => {
+test('the events text says "update the board", plain and after a refresh', { skip: needs('new') }, async () => {
   const c = await openRun(world());
   c.idle();
   const w = c.launch({ title: 'alpha', task: 'Build alpha.' });
@@ -315,7 +320,9 @@ test('the events text says "update the board", plain and after a refresh', async
   const handover = ctxOf(hook(c.orch, fresh, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: {} }));
   assert.match(handover, /since your predecessor's notes — some may already be in them; act on those not yet handled and update the board:/);
   assert.ok(!handover.includes('TODO.md'));
+});
 
+test('the events text says "update the board", plain and after a refresh (current part)', { skip: needs('current') }, async () => {
   const cur = await openRun(world(), { method: 'current' });
   cur.idle();
   const cw = cur.launch({ title: 'alpha', task: 'Build alpha.' });
@@ -443,13 +450,15 @@ test('a follow-up recorded on run.json after the row was written reaches the fre
 
 // --- 9: the session flags ---
 
-test('a new run\'s orchestrator and worker launches carry folderNotes false; a current run\'s do not carry the key', async () => {
+test('a new run\'s orchestrator and worker launches carry folderNotes false; a current run\'s do not carry the key', { skip: needs('new') }, async () => {
   const n = await openRun(world());
   const nw = n.launch({ title: 'alpha', task: 'Build alpha.' });
   assert.strictEqual(n.mgr.launches[0].opts.settings.folderNotes, false, 'orchestrator');
   assert.strictEqual(n.mgr.launches[1].opts.settings.folderNotes, false, 'worker');
   assert.strictEqual(n.mgr.sessions.get(nw.tabId).settings.folderNotes, false);
+});
 
+test('a new run\'s orchestrator and worker launches carry folderNotes false; a current run\'s do not carry the key (current part)', { skip: needs('current') }, async () => {
   const cur = await openRun(world(), { method: 'current' });
   cur.launch({ title: 'alpha', task: 'Build alpha.' });
   assert.ok(!('folderNotes' in cur.mgr.launches[0].opts.settings), 'orchestrator');
@@ -526,7 +535,7 @@ test('session control: the TODO reminder after 30 tool calls is skipped for a fl
 
 // --- 10: the folders ---
 
-test('a new run\'s orchestrator and worker folders exist without TODO.md and NOTES.md; a current run\'s have both', async () => {
+test('a new run\'s orchestrator and worker folders exist without TODO.md and NOTES.md; a current run\'s have both', { skip: needs('new') }, async () => {
   const n = await openRun(world());
   const nw = n.launch({ title: 'alpha', task: 'Build alpha.' });
   const odir = n.session.settings.sessionDir;
@@ -541,7 +550,9 @@ test('a new run\'s orchestrator and worker folders exist without TODO.md and NOT
   const back = n.orch.resumeWorker(n.iid, { worker: nw.worker, mode: 'fresh' });
   assert.ok(back.tabId);
   assert.ok(!fs.existsSync(path.join(wdir, 'TODO.md')) && !fs.existsSync(path.join(wdir, 'NOTES.md')));
+});
 
+test('a new run\'s orchestrator and worker folders exist without TODO.md and NOTES.md; a current run\'s have both (current part)', { skip: needs('current') }, async () => {
   const cur = await openRun(world(), { method: 'current' });
   const cw = cur.launch({ title: 'alpha', task: 'Build alpha.' });
   for (const d of [cur.session.settings.sessionDir, cur.mgr.sessions.get(cw.tabId).settings.sessionDir]) {
@@ -641,7 +652,7 @@ test('a flagged session with the note on the board closes at the first Stop', as
   assert.deepStrictEqual(k.closed, ['tab-1']);
 });
 
-test('through the orchestration: a new run\'s refresh re-asks once by the method\'s text, then closes into the fresh orchestrator', async () => {
+test('through the orchestration: a new run\'s refresh re-asks once by the method\'s text, then closes into the fresh orchestrator', { skip: needs('new') }, async () => {
   const c = await openRun(world());
   c.idle();
   c.orch.refreshOrchestrator(c.runId);
@@ -660,7 +671,9 @@ test('through the orchestration: a new run\'s refresh re-asks once by the method
   d.note('Promised the owner a summary at the end.');
   assert.deepStrictEqual(hook(d.orch, d.session, { hook_event_name: 'Stop' }), {});
   await waitFor(() => d.freshOf(), { what: 'the fresh orchestrator after the first Stop' });
+});
 
+test('through the orchestration: a new run\'s refresh re-asks once by the method\'s text, then closes into the fresh orchestrator (current part)', { skip: needs('current') }, async () => {
   // A current run still blocks on NOTES.md.
   const cur = await openRun(world(), { method: 'current' });
   cur.idle();
@@ -670,7 +683,7 @@ test('through the orchestration: a new run\'s refresh re-asks once by the method
 
 // --- 12: the carry-over ---
 
-test('carry-over: the first new run in a directory with an earlier current run\'s open TODO row is told once; a second run and a board with a row are not', async () => {
+test('carry-over: the first new run in a directory with an earlier current run\'s open TODO row is told once; a second run and a board with a row are not', { skip: needs('current', 'new') }, async () => {
   const cwd = tmpDir('vc-mn-handover-carry-');
   const old = await openRun(world(), { method: 'current', cwd });
   const oldTodo = path.join(old.session.settings.sessionDir, 'TODO.md');
@@ -702,7 +715,9 @@ test('carry-over: the first new run in a directory with an earlier current run\'
   fs.writeFileSync(path.join(old2.session.settings.sessionDir, 'TODO.md'), TODO([['t1', 'Open work', '', 'todo']]));
   const third = await openRun(world(), { method: 'new', cwd: cwd2 });
   assert.ok(!third.mgr.launches[0].opts.prompt, `a board with a row: ${third.mgr.launches[0].opts.prompt}`);
+});
 
+test('carry-over: the first new run in a directory with an earlier current run\'s open TODO row is told once; a second run and a board with a row are not (current part)', { skip: needs('current') }, async () => {
   // A current run never gets it.
   const cwd3 = tmpDir('vc-mn-handover-carry-');
   const o3 = await openRun(world(), { method: 'current', cwd: cwd3 });
@@ -713,14 +728,14 @@ test('carry-over: the first new run in a directory with an earlier current run\'
 
 // --- 13: the current method, byte for byte ---
 
-test('current runs: every text and launch setting equals the fixture made before the handover points', async () => {
+test('current runs: every text and launch setting equals the fixture made before the handover points', { skip: needs('current') }, async () => {
   const want = JSON.parse(read(FIXTURE));
   const got = await capture(CORE);
   assert.deepStrictEqual(Object.keys(got), Object.keys(want));
   for (const k of Object.keys(want)) assert.deepStrictEqual(got[k], want[k], `${k} differs from the fixture`);
 });
 
-test('the fixture holds the current method\'s texts, and a new run gives other ones', async () => {
+test('the fixture holds the current method\'s texts, and a new run gives other ones', { skip: needs('new') }, async () => {
   const want = JSON.parse(read(FIXTURE));
   const text = (k) => [].concat(want[k]).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\n');
   assert.match(text('S1.refreshTyped'), /NOTES\.md/);

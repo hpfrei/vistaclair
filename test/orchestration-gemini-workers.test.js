@@ -16,6 +16,7 @@ const { execFileSync } = require('child_process');
 
 const CORE = path.join(__dirname, '..');
 const { createSessionPrefs } = require('../src/session-prefs');
+const { needs } = require('./session-methods-present');
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -140,7 +141,7 @@ test('the setting: current allows (today), new refuses; a stored value wins; all
   assert.deepStrictEqual(p.all().perMethod.geminiWorkers, { current: false, new: false });
 });
 
-test('a run of a method whose setting is off refuses a Gemini launch and creates nothing', async () => {
+test('a run of a method whose setting is off refuses a Gemini launch and creates nothing', { skip: needs('new') }, async () => {
   const ctx = setup();
   const h = await openRun(ctx, 'new');
   const before = { workers: h.run().workers.length, launches: ctx.mgr.launches.length };
@@ -151,7 +152,7 @@ test('a run of a method whose setting is off refuses a Gemini launch and creates
   assert.ok(!('geminiWorkers' in h.run()), 'the run itself records nothing');
 });
 
-test('the owner\'s switch: the same launch then starts; switching off refuses again; an event each time', async () => {
+test('the owner\'s switch: the same launch then starts; switching off refuses again; an event each time', { skip: needs('new') }, async () => {
   const ctx = setup();
   const h = await openRun(ctx, 'new');
   assert.throws(() => h.launch({ model: 'neon' }), (e) => e.message === REFUSAL);
@@ -175,7 +176,7 @@ test('the owner\'s switch: the same launch then starts; switching off refuses ag
   assert.throws(() => ctx.orch.setRunGeminiWorkers('nope', true), /run not found/);
 });
 
-test('a Claude launch is never affected', async () => {
+test('a Claude launch is never affected', { skip: needs('new') }, async () => {
   const ctx = setup();
   const h = await openRun(ctx, 'new');
   const a = h.launch({ model: 'sonnet', title: 'c1' });
@@ -184,7 +185,7 @@ test('a Claude launch is never affected', async () => {
   assert.ok(h.run().workers.every(w => w.engine !== 'agy'));
 });
 
-test('with the setting on (the current method) nothing changes; the owner can switch it off for the run', async () => {
+test('with the setting on (the current method) nothing changes; the owner can switch it off for the run', { skip: needs('current') }, async () => {
   const ctx = setup();
   const h = await openRun(ctx);
   assert.ok(!('method' in h.run()));
@@ -196,7 +197,7 @@ test('with the setting on (the current method) nothing changes; the owner can sw
   assert.ok(h.launch({ model: 'haiku', title: 'c' }).tabId);
 });
 
-test('a changed setting is followed by a run the owner did not switch; the owner\'s choice is kept', async () => {
+test('a changed setting is followed by a run the owner did not switch; the owner\'s choice is kept', { skip: needs('new') }, async () => {
   const ctx = setup();
   const h = await openRun(ctx, 'new');
   ctx.prefs.set('geminiWorkers', 'new', true);

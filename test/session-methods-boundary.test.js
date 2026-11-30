@@ -26,6 +26,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { META, POINTS, OWN, createMethods } = require('../src/session-methods');
+const { present, needs } = require('./session-methods-present');
 
 const ROOT = path.join(__dirname, '..');
 const ORCH = 'src/orchestration.js';
@@ -306,7 +307,8 @@ function checkOwnFunctions({ files, ownFunctions }) {
 
 const files = sharedFiles();
 const orchText = files.get(ORCH);
-const newText = fs.readFileSync(path.join(ROOT, 'src/method-new/index.js'), 'utf8');
+// The new method's text only when it is registered (its files may be deleted: docs/session-methods.md).
+const newText = needs('new') ? null : fs.readFileSync(path.join(ROOT, 'src/method-new/index.js'), 'utf8');
 const realNames = () => {
   const mk = mask(orchText);
   const block = currentBlock(orchText, mk);
@@ -333,22 +335,28 @@ test('(b) no shared file mentions a marker of the new method', () => {
 });
 
 test('(c) no shared file compares a method name to a literal', () => {
-  const names = realNames();
-  assert.deepStrictEqual(names.sort(), ['current', 'new'], 'registered method names');
-  fail(checkNameComparisons({ files, names }));
+  fail(checkNameComparisons({ files, names: present }));
 });
 
-test('(d) both methods have the members META + POINTS', () => {
+test('(c) the registered method names are current and new', { skip: needs('current', 'new') }, () => {
+  const names = realNames();
+  assert.deepStrictEqual(names.sort(), ['current', 'new'], 'registered method names');
+});
+
+test('(d) both methods have the members META + POINTS', { skip: needs('current', 'new') }, () => {
   fail(checkSameMembers({ currentText: orchText, newText, meta: META, points: POINTS }));
 });
 
-test('(d) the registry accepts both methods as they are written', () => {
+test('(d) the registry accepts both methods as they are written', { skip: needs('current') }, () => {
+  const cm = mask(orchText);
+  const cur = keysOf(orchText, cm, currentBlock(orchText, cm));
+  assert.deepStrictEqual(cur.sort(), [...META, ...Object.keys(POINTS)].sort());
+});
+
+test('(d) the registry accepts both methods as they are written (new part)', { skip: needs('new') }, () => {
   const dataHome = fs.mkdtempSync(path.join(require('os').tmpdir(), 'methods-boundary-'));
   try {
     const methods = createMethods({ dataHome, coreRoot: ROOT, env: {} });
-    const cm = mask(orchText);
-    const cur = keysOf(orchText, cm, currentBlock(orchText, cm));
-    assert.deepStrictEqual(cur.sort(), [...META, ...Object.keys(POINTS)].sort());
     const mod = require('../src/method-new');
     const neu = typeof mod === 'function' ? mod({ dataHome, coreRoot: ROOT }) : mod;
     assert.ok(methods.register(neu));

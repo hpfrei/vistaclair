@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { tools, callTool, BOARD_TOOL, ACTIONS, opOf } = require('../src/method-new/tool');
 const method = require('../src/method-new');
+const { needs } = require('./session-methods-present');
 
 function setup(t, { now } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-board-tool-'));
@@ -500,7 +501,7 @@ test('new method: an unused domain becomes one owner item of the run', async () 
   assert.strictEqual(items[0].kind, 'decision');
 });
 
-test('current method: no such tool, an empty list, tool-params as before, nothing created', async () => {
+test('current method: no such tool, an empty list, tool-params as before, nothing created', { skip: needs('current') }, async () => {
   const c = makeOrch();
   const o = await openRun(c);
   assert.strictEqual(o.run().method, undefined);
@@ -636,7 +637,7 @@ test('gate: an orchestrator token cannot name another run; its own id reads only
   assert.doesNotMatch(noId.json.board, /Row of run B/);
 });
 
-test('gate: a current-method run answers no such tool and an empty list to both roles', async (t) => {
+test('gate: a current-method run answers no such tool and an empty list to both roles', { skip: needs('current') }, async (t) => {
   const c = makeOrch();
   const o = await openRun(c);
   const w = o.worker('w', null);
