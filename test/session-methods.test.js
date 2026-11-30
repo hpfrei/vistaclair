@@ -49,7 +49,7 @@ test('launchDirOf rules', () => {
 test('registry constants', () => {
   assert.deepEqual(META, ['name', 'label', 'detail']);
   assert.equal(POINTS.oneSessionKind.type, 'boolean');
-  assert.deepEqual(OWN.current.functions, ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision']);
+  assert.deepEqual(OWN.current.functions, ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision', 'refreshText', 'resumeGaps', 'warmupText', 'freshPrompt', 'relayText', 'finalText', 'workerPauseText', 'workerRestartText', 'currentSeedState', 'currentRecapState']);
 });
 
 test('register refuses missing and extra members, bad types and duplicates', () => {

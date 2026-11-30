@@ -2,7 +2,7 @@
 
 A session method is how an orchestration run works. Two are registered: `current` and `new`.
 The owner picks one in the start modal; the run records it; the launch directory remembers it.
-`new` differs from `current` in these points: it never asks Simple or Orchestrator (every start is a run), its per-method settings have their own values (`docs/session-limits.md`), its sessions have the `board` tool, its own cards, and a worker is launched on a row of a domain and starts from the task text and the domain's entries (`docs/session-records.md`), a done needs the row closed, and the orchestrator edits itself while no worker runs (the two rules below).
+`new` differs from `current` in these points: it never asks Simple or Orchestrator (every start is a run), its per-method settings have their own values (`docs/session-limits.md`), its sessions have the `board` tool, its own cards, and a worker is launched on a row of a domain and starts from the task text and the domain's entries (`docs/session-records.md`), a done needs the row closed, the orchestrator edits itself while no worker runs (the two rules below), and a refresh, a pause and a worker restart hand over through the board and resume notes written with the tool instead of TODO.md and NOTES.md (the handover below).
 
 ## The registry (`src/session-methods.js`)
 
@@ -16,12 +16,14 @@ The owner picks one in the start modal; the run records it; the launch directory
 - `register(method)` refuses an object whose keys are not exactly `META` ∪ `POINTS`, a wrong member type, a duplicate name.
   A member the object omits is first filled by its point's `fill(method)`, if it has one: a filled member behaves like the
   current method (`prefs` fills with the method's own name; the cards call the exported `orchestratorCard()` /
-  `workerCard()`), except `agyOrchestrator` (no note) and `workerPrompt` (the brief, also at a restart): the current
+  `workerCard()`), except `agyOrchestrator` (no note), `workerPrompt` (the brief, also at a restart), `checkReport` / `editDecision`
+  (no rule) and B10–B14 (null texts, so session-control's own pause and resume texts apply; no TODO section): the current
   method's own functions are not reachable from the registry. Both real methods (`CURRENT`, `src/method-new/`) list every member.
   With `VISTACLAIR_METHODS` set (comma list), a method not named there is skipped (`false`).
 - `of(runOrName)`: a name, or a run's `run.method`; absent → the default (the first registered, `current`); unknown → null.
 - `loadOwn(api)` requires `src/method-new/` tolerantly: a missing directory is no error. No other file requires it.
-- `OWN.current.functions`: `agyOrchestratorNote`, `workerFreshText`, `currentEditDecision`. `orchestratorCard` and `workerCard` stay
+- `OWN.current.functions`: `agyOrchestratorNote`, `workerFreshText`, `currentEditDecision`, `refreshText`, `resumeGaps`, `warmupText`,
+  `freshPrompt`, `relayText`, `finalText`, `workerPauseText`, `workerRestartText`, `currentSeedState`, `currentRecapState`. `orchestratorCard` and `workerCard` stay
   exported for their tests, so they are not listed (check (e) would flag `module.exports`).
 - `current` is registered in place: the `CURRENT` block inside `createOrchestration()`; its members are the code that is there.
   Shared code reaches a member only through `methodOf(runOrName)` in the functions `POINTS` names.
@@ -36,9 +38,15 @@ The owner picks one in the start modal; the run records it; the launch directory
 | B4 | `agyOrchestrator` | `agyOrchestratorOf()` | `agyOrchestratorNote()` | its own note; the write fence (`agyOrchestratorPolicy()`) is shared |
 | B5 | `workerCard` | `workerSettings()` | `workerCard()` | its own card |
 | B6 | `launchParams`, `launchFields` | `toolParams()`, `launchParamsOf()`; `launchWorker()` | `{}`; null | `domain`, `row`, `check`, `touches`; writes the row, `worker.method` |
-| B7 | `workerPrompt` | `startWorker()`, `bringBack()` (fresh) | the brief; `workerFreshText()` | the row, its task text, the domain's entries (+ the row's note) |
+| B7 | `workerPrompt` | `startWorker()`, `bringBack()` (fresh; `resume` for continue) | the brief; `workerFreshText()`; `resumeText()` | the row, its task text, the domain's entries (+ the row's note and the follow-ups newer than the row); continue: a pointer to the row |
 | B8 | `checkReport` | `report()` (after the "verified" setting, before anything is stored) | nothing | done needs the worker's row closed (below) |
 | B9 | `editDecision` | `decideHook()` (PreToolUse of Edit, Write, MultiEdit, NotebookEdit; every role) | `currentEditDecision()`: the orchestrator edits only its notes and the run directory; a worker is not fenced | the edit rule (below) |
+| B10 | `handover` | `startRefresh()`, `pauseRun()`, `onMemberFinalized()`, `resumeRun()`, `freshOrchestrator()`, `openCli()`, `startWorkerRestart()` | `refresh`, `gaps`, `warmup`, `fresh`, `relay`, `final` are `refreshText()`, `resumeGaps()`, `warmupText()`, `freshPrompt()`, `relayText()`, `finalText()`; `workerGap`, `carryOver` return null | the handover below (`src/method-new/handover.js`) |
+| B11 | `seedState` | `seedParts()` (RESTART.md) | `currentSeedState()`: the orchestrator's TODO.md and NOTES.md in its folder | a `Read next:` line (BOARD.md, the domains its rows name), the orchestrator's board note, a row line per worker; no TODO section |
+| B12 | `recapState` | `recap()` (orchestrator) | `currentRecapState()`: its TODO | the board, rendered, clipped to 5,000 characters |
+| B13 | `eventsHint` | `takeEvents()` | `update TODO.md` | `update the board` |
+| B14 | `workerPause` | `pauseRun()`, `relayFallback()`, `startWorkerRestart()` | `workerPauseText()`; with `why`, `workerRestartText()` | the row's resume note through the tool (done, open, next, changed files), then report paused |
+| B15 | `sessionFlags` | `prepareRun()`, `workerSettings()`, `orchestratorSettings()` | `{}` | `{ folderNotes: false }`: no TODO.md / NOTES.md seeded or taught (`buildAppendSystemPrompt`, the TODO reminder of `session-control.js`) |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
@@ -67,6 +75,24 @@ The edit rule (B9, `editDecision(run, { role, abs, tool }, api)`), first match:
 inside the apps directory or the repo the launch directory is `launchDirOf(abs)`, elsewhere the deepest launch
 directory (the run's own or a running session's) that holds `abs`. An agy orchestrator never reaches this hook:
 `lib/agy-hook.js` denies from the shared `agyOrchestratorPolicy()`.
+
+## The handover of `new` (`src/method-new/handover.js`)
+
+| When | What the session is told / what is checked |
+|---|---|
+| refresh (`refresh`) | bring the board up to date, then `board { action: "note", text }` without a row, at most 4,000 characters: promises to the owner, suspicions, unanswered owner questions, next steps (what the board does not hold) |
+| its Stop (`gaps`, the pause's `checkNote`) | a blank orchestrator note is asked for once more, then the pause goes on |
+| the seed (`seedState`) | `Read next:` BOARD.md and the domains its open rows name; the note under "Your predecessor's resume note" |
+| fresh start / warm-up (`fresh`, `warmup`) | read the seed (the warm-up carries the note), then BOARD.md and the domains; the board's orchestrator note is then cleared: it has been handed over, so a blank note means "not written since" |
+| run pause (`relay`, `final`, `workerPause`) | each worker writes its row's note through the tool and reports paused; the orchestrator its own note |
+| worker pause / restart (`workerGap`) | a row note blank or older than the pause start is asked for once more |
+| restart's fresh worker (`workerPrompt`) | row, task text, domain entries, decisions, the row's note, and the follow-ups (`w.followUps`) newer than the row's `at`: a message after the worker's last row write is not lost |
+| first start in a directory (`carryOver`, `openCli()`) | records empty, no `.cli_sessions/carry-over.json`, and an earlier run in the same runs directory with open TODO rows or a `## Resume` (`methodApi.earlierRuns()`): the first prompt names its TODO.md and NOTES.md and asks to write the open rows and the decisions in force onto the board; the marker is written, so it is offered once per directory (no owner prompt: the text alone, auto-submitted) |
+
+`sessionFlags` `{ folderNotes: false }` is a launch setting, not a session pref. The plumbing reads only the flag:
+`buildAppendSystemPrompt()` gives the trusted-channel line without the TODO.md / NOTES.md convention,
+`session-control.js` skips the TODO reminder and `freshResume()` does not wait for NOTES.md (the pause's
+`checkNote` decides), and `cli-sessions.js`, `prepareRun()`, `spawnWorker()` create the folder without the two files.
 
 ## The choice
 
@@ -112,4 +138,5 @@ directory (the run's own or a running session's) that holds `abs`. An agy orches
 `bin/session-baseline.js` measures both methods and is not scanned.
 
 Tests: `test/session-methods.test.js` (registry, launch dir), `test/orchestration-method-choice.test.js`
-(the form, the run, the remembered choice, the modal's pure helpers).
+(the form, the run, the remembered choice, the modal's pure helpers), `test/method-new-handover.test.js` (the handover;
+a current run's texts against `test/fixtures/method-new-handover-current.json`, captured before the extraction).

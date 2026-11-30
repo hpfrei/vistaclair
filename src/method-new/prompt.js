@@ -3,7 +3,8 @@
 // force and, after a restart, its row's resume note. Reads the board, never writes it.
 // Requires only the files beside it.
 //
-//   workerPrompt(run, worker, { restart, lost, message }, api) -> text
+//   workerPrompt(run, worker, { restart, lost, resume, interrupted, message }, api) -> text
+//     resume: the worker continues with its own context (bringBack "continue"): a short pointer to its row.
 //
 // worker.method = { domain, row, touches? } (launch.js); without it the text is the worker's task.
 // api = { launchDirOf(cwd), ... } (src/orchestration.js methodApi).
@@ -25,9 +26,36 @@ function decisionsText(records) {
   return records.decisions.map((d) => `- ${d.key}: ${d.text}${d.source ? ` (source: ${d.source})` : ''}`).join('\n');
 }
 
-function workerPrompt(run, worker, { restart = false, lost = false, message = '' } = {}, api) {
+const FOLLOW_UP_BUDGET = 4000;
+
+// The follow-ups that arrived after the row was last written (all of them without a row time), oldest first,
+// the newest kept within the budget.
+function followUpsSince(worker, row) {
+  const since = row && row.at ? Date.parse(row.at) : NaN;
+  const list = (worker.followUps || []).filter((f) => f && (Number.isNaN(since) || Date.parse(f.at) > since));
+  if (!list.length) return '';
+  const heading = '## Follow-ups since your row was last written (the newest is your current task)';
+  const lines = [];
+  let used = heading.length;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const l = `- ${list[i].at}, from ${list[i].from === 'owner' ? 'the owner' : 'the orchestrator'}: ${list[i].text}`;
+    if (used + l.length + 1 > FOLLOW_UP_BUDGET) { lines.unshift(`- (${i + 1} older follow-up(s) left out)`); break; }
+    lines.unshift(l);
+    used += l.length + 1;
+  }
+  return [heading, ...lines].join('\n');
+}
+
+function workerPrompt(run, worker, { restart = false, lost = false, resume = false, interrupted = false, message = '' } = {}, api) {
   const m = worker.method;
-  if (!m || typeof m.domain !== 'string' || !m.domain) return worker.task;
+  const hasMethod = !!m && typeof m.domain === 'string' && !!m.domain;
+  if (resume) {
+    const read = hasMethod && m.row
+      ? `Read your row ${m.row} (board { action: "read", key: "${m.row}" }): its resume note says where you stopped. `
+      : 'Your last report says where you stopped. ';
+    return `[vistaclair resume] This session was ${interrupted ? 'interrupted (the server stopped mid-turn)' : 'paused'} and is now resumed. ${read}Check the step that was in progress (re-run a command that was cut off), then continue.${message ? `\n${message}` : ''}`;
+  }
+  if (!hasMethod) return worker.task;
   const board = recordsOf(run, api);
   const records = board && board.records;
   const row = records ? records.rows.find((r) => r.key === m.row) : null;
@@ -52,6 +80,8 @@ function workerPrompt(run, worker, { restart = false, lost = false, message = ''
     parts.push(`[vistaclair resume] You are worker \`${worker.name}\` and ${why} with a clean context. Your row's resume note follows.`);
     const note = row && typeof row.note === 'string' ? row.note.trim() : '';
     parts.push(note ? `## Resume note\n${note}` : 'Your row has no resume note: check the files of your area and the state of your row.');
+    const ups = followUpsSince(worker, row);
+    if (ups) parts.push(ups);
   }
   if (message && String(message).trim()) parts.push(String(message).trim());
   return parts.join('\n\n');
