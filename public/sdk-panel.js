@@ -2250,7 +2250,11 @@
       try {
         const res = await fetch(`/api/orchestration/run?runId=${encodeURIComponent(runId)}`, { credentials: 'same-origin' });
         const run = await res.json();
-        if (res.ok && runId === this.runId && panels.get(this.tabId) === this) this.applyRun(run);
+        if (res.ok && runId === this.runId && panels.get(this.tabId) === this) {
+          this.applyRun(run);
+          // A view registered for the run's method draws its own section.
+          window.methodViews?.[run.method]?.render?.(run, this.panelEl);
+        }
       } catch {}
       this._fetching = false;
       if (this._refetch) { this._refetch = false; this.fetchRun(); }

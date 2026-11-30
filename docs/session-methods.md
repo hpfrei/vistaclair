@@ -52,6 +52,7 @@ The owner picks one in the start modal; the run records it; the launch directory
 | B16 | `stateRefs` `{ run, worker, listNote }` | `describeRun()`, `describeRemote()`, `listWorkers()` | null / null / null: the `todo`, `notes`, `progress` fields and the short note as they are | `run`: `boardFile`; `worker`: `domain`, `row`; `listNote` names the board row; replace the fields they stand for |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
+| B18 | the method view hook | `public/sdk-panel.js` (`fetchRun()`) | no view registered: nothing | `public/method-new-board.js` draws the board section |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
 | B21 | the extra tools passed through | `lib/orchestrator-mcp.js` (tools/list, tools/call) | none listed | `board` listed; called through `method-tool` |
 
@@ -135,6 +136,17 @@ rights; the launch directory is `launchDirOf(run.root)`, never from the body):
 All answer HTTP 200, as the other dashboard routes. The route is the owner's alone: it is not in `src/session-tokens.js`
 (`ENDPOINTS`), so the gate (`src/auth.js`) answers 401 to every session token (worker, orchestrator, plain) before it;
 the route also refuses a request that carries `req.vcSession` (401), so a gate change alone cannot open it.
+
+## The board in the dashboard (`public/method-new-board.js`, B18)
+
+After `fetchRun()` of `public/sdk-panel.js` applies a run, it calls `window.methodViews[run.method]?.render(run, panelEl)`;
+a method with no registered view draws nothing and the panel is as it was. The view of `new` adds one collapsed section
+"Board · N open rows · …" above the composer. Open: the orchestrator's note, Open rows (Edit, Close with an optional look text),
+Decisions (Edit, Remove), Owner items (read only; answered in "Your turn"), To look at (Seen; information, nothing waits on it),
+Domains (per entry the "check me" mark and Remove), Sessions (domain, row, context and peak, cost, last report).
+All text is set with `textContent`. Each edit is one `POST /method-action` (changed fields only for a row), then the run
+is fetched again; a refusal, a 401 or a network failure shows the server's error text. An open editor holds back a newer
+run until it closes. Styles: `.mboard*` in `public/sdk-panel.css`. Test: `test/method-new-board-client.test.js`.
 
 ## The choice
 
