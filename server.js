@@ -23,6 +23,8 @@ const mcp = require('./src/mcp');
 const addons = require('./src/addons');
 const { createAddonCtx } = require('./src/addon-host');
 const { createOrchestration } = require('./src/orchestration');
+const { createSessionPrune, sessionRoots, createIsLive } = require('./src/session-prune');
+const { createSessionPrefs } = require('./src/session-prefs');
 const { createAskLifecycle } = require('./src/ask-lifecycle');
 const { createSessionControl } = require('./src/session-control');
 const { createCliIsolation } = require('./src/cli-isolation');
@@ -438,7 +440,28 @@ dashboardApp.use('/api/cli-isolation', cliIsolation.router());
 dashboardApp.get('/api/sdk/upload', SdkSession.uploadRoute(cliSessionManager));
 
 // Mount REST API
-dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager }));
+// Session folders by age (src/session-prune.js, docs/session-retention.md): off
+// while both ages are 0 (the sweep then reads two settings and deletes nothing).
+const sessionPrune = createSessionPrune({
+  roots: sessionRoots({ dataHome: DATA_HOME, orchestration }),
+  isLive: createIsLive({ mgr: cliSessionManager, orchestration, dataHome: DATA_HOME }),
+  beforeDelete: orchestration.persistFolderTotals,
+  prefs: createSessionPrefs(DATA_HOME),
+  now: Date.now,
+});
+const SESSION_PRUNE_SWEEP_MS = 24 * 60 * 60 * 1000;
+
+function sweepSessionFolders() {
+  try {
+    const r = sessionPrune.run();
+    if (r.images.folders || r.folders.folders) {
+      console.log(`  Session folders: ${r.images.files} image(s) in ${r.images.folders} folder(s) and ${r.folders.folders} folder(s) deleted, reclaimed ${((r.images.bytes + r.folders.bytes) / 1048576).toFixed(1)} MB`);
+    }
+    for (const e of r.errors) console.warn(`  Session folders: ${e.dir}: ${e.error}`);
+  } catch (e) { console.warn(`  Session folders: sweep failed — ${e.message}`); }
+}
+
+dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune }));
 
 function scheduleRestart() {
   setTimeout(() => {
@@ -570,6 +593,10 @@ proxyServer.listen(PROXY_PORT, '127.0.0.1', () => {
     // under the TTL so a dir is never much more than an hour past its last use.
     sweepInteractions();
     setInterval(sweepInteractions, INTERACTIONS_SWEEP_MS);
+
+    // Old session folders (both ages 0 = off); after the restore, so saved sessions are known.
+    sweepSessionFolders();
+    setInterval(sweepSessionFolders, SESSION_PRUNE_SWEEP_MS);
 
     console.log('');
     console.log('  Claude Code API Proxy running.');
