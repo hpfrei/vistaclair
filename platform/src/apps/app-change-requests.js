@@ -122,7 +122,9 @@ function markInterrupted() {
 
 function byId(id) { return requests.find((r) => r.id === id) || null; }
 function active() { return requests.filter((r) => !TERMINAL.has(r.state)); }
-function activeFrom(app) { return active().find((r) => r.from === app) || null; }
+// An edit the app asked for of itself (editDoor) is no hop of a chain: it never counts here.
+function isEdit(r) { return !!r && r.kind === 'edit'; }
+function activeFrom(app) { return active().find((r) => r.from === app && !isEdit(r)) || null; }
 function activeTo(app) { return active().filter((r) => r.to === app); }
 function tabIdFor(app) { return `app-${app}`; }
 function isPlatformTarget(rec) { return rec && rec.to === PLATFORM; }
@@ -328,6 +330,7 @@ function publicShape(r) {
     launchedAt: r.launchedAt, doneAt: r.doneAt, summary: r.summary,
     verified: r.verified, compatible: r.compatible, verifyDetail: r.verifyDetail,
     deliveredVia: r.deliveredVia,
+    ...(isEdit(r) ? { kind: 'edit' } : {}),
     // What the owner's modal reads: is the target occupied RIGHT NOW (live, not
     // stored), by which tab, and may the request be written into that session.
     ...waitShape(r),
@@ -384,7 +387,7 @@ function request({ instanceId, to, prompt, interface: iface, capability: wantedC
 
   // Depth and cycles. The chain of the request that opened THIS session is the
   // prefix; a session the owner opened has none.
-  const parent = active().find((r) => r.to === from && (r.state === 'launched' || r.state === 'queued'));
+  const parent = active().find((r) => !isEdit(r) && r.to === from && (r.state === 'launched' || r.state === 'queued'));
   const chain = parent ? parent.chain.slice() : [from];
   const depth = chain.length - 1;
   const limit = maxDepth();
@@ -447,6 +450,61 @@ function request({ instanceId, to, prompt, interface: iface, capability: wantedC
   return { id: rec.id, state: rec.state, mode: rec.mode, capability, targetBusy: targetBusy(rec), note: busyNote(rec) || undefined };
 }
 
+// --- the edit door -------------------------------------------------------
+
+// Is the app's directory on a session method with one session kind (every start
+// is a run)? The only place the method is read: core answers with its neutral
+// traits (ctx.orchestration.methodTraits); this never names a method.
+function oneSessionKindAt(dir) {
+  const f = deps.orchestration && deps.orchestration.methodTraits;
+  if (typeof f !== 'function') return false;
+  try { return f(dir)?.oneSessionKind === true; } catch { return false; }
+}
+
+// cli.edit from an app's own code. On such a method the edit is not a launch but a request the owner approves on the app's card (it
+// then opens an ordinary change session, or is written into the open one);
+// elsewhere `launch` (the caller's launcher) runs exactly as before.
+async function editDoor(app, params, launch) {
+  const dir = path.join(deps.appManager.APPS_DIR, app);
+  if (!oneSessionKindAt(dir)) return launch(app, params);
+  if (!installed(app)) throw new Error(`no app named "${app}" is installed here`);
+  const prompt = params && typeof params.prompt === 'string' ? params.prompt.trim() : '';
+  if (!prompt || prompt.length > PROMPT_MAX) {
+    throw new Error('cli.edit needs a prompt here: the edit is filed as a change request for the owner to approve');
+  }
+  const open = active().find((r) => isEdit(r) && r.to === app
+    && (r.state === 'pending' || r.state === 'queued' || r.state === 'opening'));
+  if (open) throw new Error(`this app already has an edit waiting for the owner (${open.id}, ${open.state})`);
+  const rec = {
+    id: newId(),
+    kind: 'edit',
+    chain: [app],
+    from: app,
+    to: app,
+    capability: null,
+    prompt,
+    interface: { kind: 'edit', name: 'cli.edit', schema: null },
+    mode: 'edit',
+    adds: [],
+    before: null,
+    reason: 'the app asked for an edit of itself (cli.edit)',
+    state: 'pending',
+    createdAt: Date.now(),
+    fromSessId: null,
+    fromTabId: null,
+    waiting: false,
+    lastPollAt: 0,
+    edit: { action: params.action || 'extend', hidden: !!params.hidden },
+  };
+  requests.push(rec);
+  save();
+  broadcast({ type: 'app:changeRequest:ask', id: rec.id, request: publicShape(rec) });
+  return {
+    filed: true, id: rec.id, state: 'pending', targetBusy: targetBusy(rec),
+    note: busyNote(rec) || "filed as a change request: the owner approves it on the app's card before a session starts",
+  };
+}
+
 // --- decide / launch -----------------------------------------------------
 
 function decide(id, { ok, prompt, reason, mode } = {}) {
@@ -503,16 +561,23 @@ function inject(id, { prompt } = {}) {
     ? 'a platform request is never injected into a pro session'
     : `${targetLabel(rec)} has no open change session to inject into`);
   try {
-    writeInto(tabId, injectedMessage(rec));
+    writeInto(tabId, isEdit(rec)
+      ? `The owner approved this edit that the app asked for (cli.edit):\n\n${rec.prompt}`
+      : injectedMessage(rec));
   } catch (err) {
     return injectFailed(rec, `could not write into the open session (${tabId}): ${err.message}`);
   }
-  rec.state = 'launched';
   rec.injected = true;
   rec.injectedAt = rec.launchedAt = Date.now();
   rec.targetTabId = tabId;
   rec.interrupted = false;
   delete rec.injectError;
+  if (isEdit(rec)) {
+    // An edit has no asking session to report to: written in, it is settled.
+    settleEdit(rec, `injected into the open session (${tabId})`);
+    return { ok: true, state: rec.state, tabId };
+  }
+  rec.state = 'launched';
   save();
   armExitHook(rec.to);
   broadcast();
@@ -558,6 +623,14 @@ function launch(id) {
     if (isPlatformTarget(rec)) {
       rec.targetTabId = proTabIdFor(rec);
       started = launchProChangeSession(rec);
+    } else if (isEdit(rec)) {
+      // An ordinary change session: no changeRequest, so nothing is reported back.
+      started = deps.launchChangeSession(rec.to, {
+        prompt: rec.prompt,
+        autoSubmit: true,
+        action: rec.edit?.action || 'extend',
+        ...(rec.edit?.hidden ? { hidden: true } : {}),
+      });
     } else {
       started = deps.launchChangeSession(rec.to, {
         prompt: rec.prompt,
@@ -589,7 +662,20 @@ function launch(id) {
   return { ok: true, state: rec.state };
 }
 
+// An edit is settled the moment its session is open (or written into): there is
+// no exit hook and no one to tell.
+function settleEdit(rec, summary) {
+  rec.state = 'done';
+  delete rec.openingAt;
+  rec.launchedAt = rec.launchedAt || Date.now();
+  rec.doneAt = Date.now();
+  rec.summary = summary;
+  save();
+  broadcast();
+}
+
 function launched(rec) {
+  if (isEdit(rec)) { settleEdit(rec, 'opened as a change session'); return; }
   rec.state = 'launched';
   delete rec.openingAt;
   rec.launchedAt = Date.now();
@@ -980,9 +1066,10 @@ function done({ instanceId, id, summary }) {
   let rec = id ? byId(id) : null;
   if (!rec && caller.kind === PLATFORM) rec = byId(caller.requestId);
   if (!rec) {
-    rec = requests.filter((r) => r.to === caller.app && (r.state === 'launched' || r.state === 'ended')).pop() || null;
+    rec = requests.filter((r) => !isEdit(r) && r.to === caller.app && (r.state === 'launched' || r.state === 'ended')).pop() || null;
   }
   if (!rec) return { error: 'no open change request for this app' };
+  if (isEdit(rec)) return { error: `request ${rec.id} is an edit the app asked for; there is nothing to report` };
   if (rec.to !== caller.app) return { error: `request ${rec.id} is a change of ${targetLabel(rec)}, not of "${caller.app}"` };
   if (caller.kind === PLATFORM && rec.id !== caller.requestId) {
     return { error: `this session was opened for request ${caller.requestId}, not ${rec.id}` };
@@ -1204,6 +1291,8 @@ function takeHeld(rec) {
 // Tier 1 counts only when a live long-poll took the outcome; a waiter that
 // polled moments ago gets REPOLL_GRACE_MS to come back for it ('pending').
 function deliver(rec) {
+  // An edit has no asking session: nothing is told, nothing is ever relaunched.
+  if (isEdit(rec)) { rec.deliveredVia = 'none'; save(); return 'none'; }
   const settled = settle(rec);
   clearTimeout(heldTimers.get(rec.id));
   heldTimers.delete(rec.id);
@@ -1525,7 +1614,7 @@ function targetPromptSection(cr, { injected = false } = {}) {
 }
 
 module.exports = {
-  init, request, decide, inject, launch, done, cancel, wait, status, list, callerApp, callerError, partyOf,
+  init, request, editDoor, decide, inject, launch, done, cancel, wait, status, list, callerApp, callerError, partyOf,
   onTabExit, targetPromptSection, platformTargetPromptSection, outcomeText, publicShape,
   SESSION_STAMPS: { app: STAMP_APP, request: STAMP_REQUEST, workspace: STAMP_WORKSPACE, workspaceDir: STAMP_WORKSPACE_DIR, remote: STAMP_REMOTE },
   _internals: {

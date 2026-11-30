@@ -184,6 +184,21 @@ the outcome says so — with the restart note: the change takes effect at the ne
 control-room restart, which only the owner performs. `PLATFORM_GAPS.md` stays
 the path for a denial or a need outside the current task.
 
+**An app's own edit** (`editDoor(app, params, launch)`, called by the `cli.edit`
+dispatcher in `index.js` with the app it trusts from the bridge). When
+`ctx.orchestration.methodTraits(appDir).oneSessionKind` is true, the edit is
+filed instead of launched: a record `kind: 'edit'`, from = to = the app, chain
+`[app]` (hop 0), interface `{ kind: 'edit', name: 'cli.edit' }`, no session ids.
+The app gets `{ filed: true, id, state: 'pending', targetBusy, note }`; a prompt
+is required, and one waiting edit per app (pending / queued / opening). Without
+`methodTraits`, or when it says false, `launch(app, params)` runs as before. The
+owner decides it like any request (Open / Deny, or Inject / Queue when the app's
+change tab is open); Open runs `launchChangeSession(app, { prompt, autoSubmit,
+action, hidden? })` with no `changeRequest`. Opened or injected, the record is
+`done` at once. Edit records are never a chain hop (`activeFrom`, the parent
+lookup), never delivered (`deliver` is a no-op: nothing is relaunched), and
+`done` refuses them.
+
 Chains are bounded by the `changeRequestMaxDepth` platform setting (default 1,
 clamped 1..3): B may only ask C when the setting allows another hop, and an app
 already in the chain is refused as a cycle. One outgoing request per session,
