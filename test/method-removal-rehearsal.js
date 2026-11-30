@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rehearses the removal of a session method (docs/session-methods.md, "Removing a method"), in a temp copy of
+// Rehearses the removal of a session method (docs/session-methods-removal.md), in a temp copy of
 // the repo; the real tree is only read. Not a *.test.js and not part of `npm test`.
 //
 //   node test/method-removal-rehearsal.js <new|current> [--keep] [--full]
