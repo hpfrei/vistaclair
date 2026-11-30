@@ -13,7 +13,7 @@ const META = ['name', 'label', 'detail'];
 const POINTS = {
   oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode'], type: 'boolean' },
   // The name the method's per-method settings (src/session-prefs.js) are stored under.
-  prefs: { id: 'B20', askedIn: ['report', 'geminiSetting'], type: 'string', fill: (m) => m.name },
+  prefs: { id: 'B20', askedIn: ['report', 'geminiSetting', 'workerRestartSetting'], type: 'string', fill: (m) => m.name },
 };
 
 // What belongs to one method alone (the removal recipe's lists).
