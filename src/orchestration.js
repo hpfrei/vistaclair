@@ -2468,6 +2468,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
 
   // The method a start in `cwd` takes without the modal (its launch directory's).
   function methodFor(cwd) { return methods.remembered(cwd); }
+  // Its neutral traits, never its name: what the platform may look at (cli.edit's door).
+  function methodTraitsFor(cwd) { return { oneSessionKind: methodOf(methodFor(cwd))?.oneSessionKind === true }; }
 
   function describeRun(run) {
     const orch = orchestratorSession(run);
@@ -6037,7 +6039,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,
-    writeSeed, dropRetiredEntries, methodFor, persistFolderTotals,
+    writeSeed, dropRetiredEntries, methodFor, methodTraitsFor, persistFolderTotals,
     MAX_WORKERS, DEFAULT_MAX_WORKERS, MIN_WORKER_LIMIT, MAX_WORKER_LIMIT, MAX_SUBAGENTS, WORKER_AGENTS,
   };
 }
