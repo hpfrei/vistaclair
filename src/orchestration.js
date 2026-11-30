@@ -116,6 +116,22 @@
 //                        retired (or, for a run refreshed before that record,
 //                        a paused one behind the run's newest orchestrator
 //                        entry) is dropped.
+//   restart              a worker is restarted instead of compacting: the method's
+//                        setting `workerRestartAt` (a fraction of its compaction
+//                        threshold, 0 = off) reached while it is idle (at a tool
+//                        boundary of a long turn: at least AUTO_REFRESH_BUSY_AT)
+//                        asks it for its resume note (control.pause, meta
+//                        { mode: 'refresh', restart: true }: a handover, never a
+//                        pause for the owner), and at the finalize a FRESH session
+//                        of the same worker (address, folder, branch, worktree,
+//                        slot) starts (bringBack mode fresh, keepSlot). Nothing
+//                        reaches the orchestrator but a quiet event; a report
+//                        "paused" meanwhile is not stored, a message to the worker
+//                        waits in its inbox for the fresh session. Never for a
+//                        final report, a pending question, a stopping, remote or
+//                        mirror worker. No note within refreshTimeoutMs: the old
+//                        session is interrupted. A run pause meanwhile makes it a
+//                        normal pause (pauseRun). A failed start leaves it paused.
 //   remote workers       registerHostProvider({ hosts, launch, kill }) (the
 //                        add-on ctx; one provider, a second replaces it):
 //                        launch_cli `host` (+ `app`) records a member that runs
@@ -613,6 +629,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const relayTimers = new Map();   // worker name -> pause fallback timeout
   const valveTimers = new Map();   // runId -> quiet-event safety valve timeout (run.quietValve is the state)
   const refreshTimers = new Map(); // runId -> the refresh timeout (run.refreshing is the state)
+  const restartTimers = new Map(); // `${runId}:${workerId}` -> a worker restart's timeout (the pause entry is the state)
   // This server process: a worker started in it carries it (w.boot), so one
   // from an earlier process that has not come back still holds its slot.
   const BOOT = crypto.randomBytes(4).toString('hex');
@@ -2119,7 +2136,15 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ...(worker.model || run.model ? { model: worker.model || run.model } : {}),
       ...(run.maxBudgetUsd ? { maxBudgetUsd: run.maxBudgetUsd } : {}),
       ...(worker.grants ? { grants: worker.grants } : {}),
+      // A Gemini worker's context window, for its restart ratio (global setting).
+      ...(agy && agyContextLimitOf() ? { agyContextLimit: agyContextLimitOf() } : {}),
     };
+  }
+
+  // The global setting "agyWorkerContext" (tokens), or 0 when not a number > 0.
+  function agyContextLimitOf() {
+    const v = prefs.get('agyWorkerContext');
+    return typeof v === 'number' && v > 0 ? v : 0;
   }
 
   // launch_cli / resume_worker `tools`: the add-on tools a worker is granted
@@ -3132,6 +3157,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     for (const w of workers) {
       const ws = workerSession(run, w.id);
       const text = workerPauseText(run, w);
+      // A worker being restarted pauses like the others: its handover becomes a pause.
+      const entry = control.pauseEntry?.(ws.session);
+      if (entry?.meta?.restart) {
+        entry.meta = { runId, role: 'worker', workerId: w.id };
+        clearRestartTimer(run.runId, w.id);
+      }
       control.pause(ws.tabId, {
         type: !orchRunning, text, stopText: text,
         hookText: orchRunning ? `[vistaclair pause] The owner is pausing this run. Start no new work; your orchestrator \`${run.orchestrator}\` is sending you what to finish.` : null,
@@ -3185,6 +3216,11 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (stamp.role === 'worker') {
       const w = run.workers.find(x => x.id === stamp.workerId);
       if (!w) return;
+      if (p.meta?.restart) {
+        clearRestartTimer(run.runId, w.id);
+        // A run pause meanwhile has rewritten the entry; if it did not, this is a restart.
+        if (!run.pausing) { finishWorkerRestart(run, w, session); return; }
+      }
       w.paused = true;
       w.pausedAt = new Date().toISOString();
       if (typeof session.costUsd === 'number') w.costUsd = session.costUsd;
@@ -3336,8 +3372,22 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     for (const s of mgr.sessions.values()) {
       if (s.sessId !== m.sessId) continue;
       try { maybeAutoRefresh(s); } catch (e) { console.error('[orchestration] auto-refresh:', e.message); }
+      try { notePeak(s); } catch (e) { console.error('[orchestration] context peak:', e.message); }
+      try { maybeWorkerRestart(s); } catch (e) { console.error('[orchestration] worker restart:', e.message); }
       return;
     }
+  }
+
+  // The most context a worker has had (w.contextPeak, tokens), saved when it grows.
+  function notePeak(session) {
+    const tokens = session?.context?.tokens;
+    const st = stampOf(session);
+    if (st?.role !== 'worker' || !st.runDir || !(tokens > 0)) return;
+    const run = loadRun(st.runDir);
+    const w = run?.workers.find(x => x.id === st.workerId);
+    if (!w || !(tokens > (w.contextPeak || 0))) return;
+    w.contextPeak = tokens;
+    saveRun(run);
   }
 
   // B20: the run's method's setting of "Gemini workers" (docs/session-limits.md);
@@ -3348,6 +3398,121 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   }
   // The owner's choice for this run (setRunGeminiWorkers), else the method's setting.
   const geminiAllowed = (run) => (typeof run.geminiWorkers === 'boolean' ? run.geminiWorkers : geminiSetting(run));
+
+  // --- Worker restart (instead of a compaction) ---
+
+  // The method's setting "restart a worker at this share of its compaction
+  // threshold" (docs/session-limits.md); 0 (or none, or an unknown method) is off.
+  function workerRestartSetting(run) {
+    const method = methodOf(run);
+    const v = method ? prefs.get('workerRestartAt', method.prefs) : 0;
+    return typeof v === 'number' && v > 0 ? v : 0;
+  }
+
+  // A worker whose pause is a restart (meta.restart): no pause for the owner.
+  const restarting = (session) => !!control?.pauseEntry?.(session)?.meta?.restart;
+  const restartKey = (runId, workerId) => `${runId}:${workerId}`;
+  function clearRestartTimer(runId, workerId) {
+    const key = restartKey(runId, workerId);
+    clearTimeout(restartTimers.get(key));
+    restartTimers.delete(key);
+  }
+
+  // Start a restart when a worker's context reaches the setting: idle, or `busy`
+  // (a tool boundary of a long turn) at least AUTO_REFRESH_BUSY_AT. Never for a
+  // remote or mirror worker, while the run pauses, after a final report, with a
+  // form waiting for the owner, or while it is being stopped.
+  function maybeWorkerRestart(session, { busy = false } = {}) {
+    if (!control || !session?.running) return null;
+    const st = stampOf(session);
+    if (st?.role !== 'worker' || !st.runDir) return null;
+    const run = loadRun(st.runDir);
+    if (!run || run.mirror || run.pausing || run.paused) return null;
+    const w = run.workers.find(x => x.id === st.workerId);
+    if (!w || w.remote) return null;
+    const at = workerRestartSetting(run);
+    if (!(at > 0)) return null;
+    const ratio = contextRatio(session);
+    // A Gemini worker with no context count yet: restart after N turns instead.
+    const turnsAt = ratio == null && !busy && session.engine === 'agy' ? agyRestartTurns() : 0;
+    const turnsDue = turnsAt > 0 && (w.turns || 0) >= turnsAt;
+    if (!turnsDue && (ratio == null || ratio < (busy ? Math.max(at, AUTO_REFRESH_BUSY_AT) : at))) return null;
+    if (!busy && session.busy) return null;
+    if (control.isPausing(session) || questionPending(session) || vol(w.name).stopping) return null;
+    // A final report ends the work, unless a later turn has begun since.
+    const last = w.lastReport;
+    if (last && ['done', 'failed', 'blocked'].includes(last.status) && !(session.busy && session.busySince > Date.parse(last.at))) return null;
+    if (turnsDue) return startWorkerRestart(run, w, session, { turns: w.turns, reason: 'turns' });
+    return startWorkerRestart(run, w, session, { pct: Math.round(ratio * 100), reason: 'context' });
+  }
+
+  // The global setting "agyWorkerRestartTurns", or 0 when not a number > 0.
+  function agyRestartTurns() {
+    const v = prefs.get('agyWorkerRestartTurns');
+    return typeof v === 'number' && v > 0 ? v : 0;
+  }
+
+  function startWorkerRestart(run, w, session, { pct, turns, reason }) {
+    const live = workerSession(run, w.id);
+    if (!live?.session.running) throw new Error(`${w.name} is not running`);
+    const why = reason === 'turns' ? `You have run ${turns} turns without a context count` : `Your context is at ${pct} % of its limit`;
+    const text = `${workerPauseText(run, w)}\n[vistaclair restart] ${why}: when you have written the note and reported, the server starts a fresh session of you (same address, folder and branch) that continues from your brief and notes. Nothing else changes for your orchestrator.`;
+    control.pause(live.tabId, {
+      text, stopText: text,
+      meta: { runId: run.runId, role: 'worker', workerId: w.id, mode: 'refresh', restart: true, reason },
+    });
+    clearRestartTimer(run.runId, w.id);
+    const t = setTimeout(() => workerRestartTimedOut(run.runId, w.id), refreshTimeoutMs);
+    t.unref?.();
+    restartTimers.set(restartKey(run.runId, w.id), t);
+    return { restarting: true, worker: w.name, ...(reason === 'turns' ? { turns } : { pct }) };
+  }
+
+  // No note in time: the old session is stopped (its finalize restarts it), or,
+  // gone already, the fresh one starts from here.
+  function workerRestartTimedOut(runId, workerId) {
+    restartTimers.delete(restartKey(runId, workerId));
+    const run = getRun(runId);
+    const w = run?.workers.find(x => x.id === workerId);
+    if (!w) return;
+    const live = workerSession(run, w.id);
+    if (live?.session.running) {
+      if (restarting(live.session)) {
+        try { control.interrupt(live.tabId); } catch (e) { console.error('[orchestration] restart timeout:', e.message); }
+      }
+      return;
+    }
+    if (run.pausing || w.paused) return;
+    if (live) { live.session.noteRetired?.(); mgr.closeQuiet?.(live.tabId, 'refresh'); }
+    finishWorkerRestart(run, w, null);
+  }
+
+  // The old session is closed (a handover): count the restart, then bring the
+  // worker back fresh into its own slot. Everything is saved before bringBack,
+  // which reloads run.json.
+  function finishWorkerRestart(run, w, session) {
+    clearRestartTimer(run.runId, w.id);
+    const ratio = session ? contextRatio(session) : null;
+    if (typeof session?.costUsd === 'number' && session.costUsd > 0) w.costUsd = session.costUsd;
+    w.restarts = (w.restarts || 0) + 1;
+    const turns = ratio == null && session?.engine === 'agy' && w.turns > 0 ? w.turns : null;
+    w.lastRestart = { at: new Date().toISOString(), n: w.restarts, ...(ratio != null ? { pct: Math.round(ratio * 100) } : turns != null ? { turns } : {}) };
+    w.turns = 0;
+    saveRun(run);
+    const pct = w.lastRestart.pct;
+    try {
+      const { tabId } = bringBack(run, w, { mode: 'fresh', keepSlot: true });
+      seedResumedCost(tabId, w.costUsd);
+      addEvent(loadRun(run.runDir), { worker: w.name, kind: 'restart', quiet: true, text: `${w.name} restarted fresh${pct != null ? ` at ${pct} % of its context` : turns != null ? ` after ${turns} turns` : ''} (restart #${w.restarts}): same address, folder and branch` });
+    } catch (e) {
+      const fresh = loadRun(run.runDir);
+      const fw = fresh.workers.find(x => x.id === w.id);
+      if (fw) { fw.paused = true; fw.pausedAt = new Date().toISOString(); }
+      saveRun(fresh);
+      addEvent(fresh, { worker: w.name, kind: 'restart', text: `${w.name}'s restart failed: ${e.message}. Bring it back with resume_worker (mode fresh).` });
+      pumpQueue(fresh.runDir);
+    }
+  }
 
   // The orchestrator header's "Gemini workers" switch. Only the owner reaches it
   // (cli:runGeminiWorkers): no orchestrator tool sets it.
@@ -4349,10 +4514,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // continue whose transcript is gone becomes a fresh start (`fellBack`).
   // A run ended with end_run is reopened. `tools` (resume_worker) replaces
   // its grants; omitted, it keeps them.
-  function bringBack(run, w, { mode = 'continue', message = '', tools } = {}) {
+  function bringBack(run, w, { mode = 'continue', message = '', tools, keepSlot = false } = {}) {
     if (w.remote) throw new Error(`${w.name} is a remote worker on ${w.host}: it cannot be resumed. Launch a new one with launch_cli({ host }) from its brief and its last report`);
     if (workerSession(run, w.id)?.session.running) throw new Error(`${w.name} is already running: send it a message instead`);
-    assertCapacity(run);
+    if (!keepSlot) assertCapacity(run);   // a restarted worker never left its slot
     const grants = tools === undefined ? w.grants || null : grantsOf(tools);
     const { grants: _g, ...rest } = w;
     checkPacks(run, grants ? { ...rest, grants } : rest, { toolsGiven: tools !== undefined });
@@ -4362,6 +4527,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const from = message ? `From your orchestrator \`${run.orchestrator}\`: ${message}` : '';
     const old = savedMember(run, st => st.role === 'worker' && st.workerId === w.id);
     const lost = mode !== 'fresh' && !control?.canContinue(old);
+    const startsFresh = mode === 'fresh' || lost;
     let tabId;
     if (mode === 'fresh' || lost) {
       const why = lost ? 'its earlier conversation could not be restored, so this is a fresh session' : 'this is a fresh restart';
@@ -4386,6 +4552,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (grants) fw.grants = grants;
     else delete fw.grants;
     fw.paused = false;
+    if (startsFresh) fw.turns = 0;
     fw.exitedAt = null;
     delete fw.closed;
     delete fw.closedAt;
@@ -4691,6 +4858,13 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const { session, stamp, run } = callerRun(instanceId, 'worker');
     const w = run.workers.find(x => x.id === stamp.workerId);
     if (!w) throw new Error('worker not found in run');
+    // The resume note of a restart: the fresh session continues from the notes,
+    // so it is neither a report nor a wake event.
+    if (status === 'paused' && restarting(session) && !run.pausing) {
+      if (Array.isArray(ownerItems)) addOwnerItems(run, ownerItems, { worker: w.name });
+      saveRun(run);
+      return { ok: true, restart: 'noted: a fresh session of you continues from your notes' };
+    }
     // B20: a method that wants it refuses a done without verified, before anything is stored.
     const method = methodOf(run);
     if (status === 'done' && !String(verified ?? '').trim() && method && prefs.get('doneNeedsVerified', method.prefs) === true) {
@@ -5096,6 +5270,11 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         if (!ok) { queueMessage(st.runDir, name, body); return 'queued'; }
       }
     }
+    // A worker being restarted: the message waits for the fresh session.
+    if (st?.role === 'worker' && st.runDir && restarting(ts)) {
+      queueMessage(st.runDir, name, body);
+      return 'queued';
+    }
     if (ts.kind === 'sdk') {
       ts.submit(body, { priority: 'next', from });
     } else if (!ts.busy || !stampOf(ts)?.runDir) {
@@ -5402,6 +5581,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // session control's reply below).
     if (input.hook_event_name === 'PostToolUse' && !input.agent_id) {
       try { maybeAutoRefresh(session, { busy: true }); } catch (e) { console.error('[orchestration] auto-refresh:', e.message); }
+      try { maybeWorkerRestart(session, { busy: true }); } catch (e) { console.error('[orchestration] worker restart:', e.message); }
     }
     const ctl = control ? control.reply(instanceId, input) : {};
     if (input.hook_event_name === 'Stop' && control?.isPausing(session)) return ctl;
@@ -5421,7 +5601,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // A pausing run delivers no worker events: the resume brings them. Nor
     // does a refreshing one, nor its inbox: the fresh orchestrator gets them.
     const events = (opts) => (run.pausing || run.refreshing ? null : takeEvents(run, opts));
-    const inboxOf = (room) => (isOrch && run.refreshing ? null : takeInbox(run.runDir, name, room));
+    const inboxOf = (room) => ((isOrch && run.refreshing) || (!isOrch && restarting(session)) ? null : takeInbox(run.runDir, name, room));
 
     switch (ev) {
       case 'SessionStart': {
@@ -5563,6 +5743,11 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           run.busy = false;
           saveRun(run);
           return {};
+        }
+        // A Gemini worker counts its turns: its restart has no context count to go by.
+        if (session.engine === 'agy') {
+          const tw = run.workers.find(x => x.id === stamp.workerId);
+          if (tw) { tw.turns = (tw.turns || 0) + 1; saveRun(run); }
         }
         // The orchestrator stopped this turn (stop_worker): it ends here.
         if (v.stopping) { v.stopping = false; return {}; }
