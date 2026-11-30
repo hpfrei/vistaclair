@@ -18,6 +18,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `src/orchestration.js`, `lib/orchestrator-mcp.js`, `lib/orchestration-hook.js` | orchestrator runs: workers, queue, reports, the run board |
 | `docs/session-methods.md` | `src/session-methods.js`, `src/launch-dir.js`, `src/method-new/`: the session methods (current / new), the "which method?" points, the choice in the start modal, `data/launch-methods.json`, the boundary test |
 | `docs/session-limits.md` | `src/session-prefs.js`: the session settings per method (`prefs:sessions:*`), "done needs verified" in `report()`, the choice at a second start, `persistFolderTotals()` |
+| `docs/session-retention.md` | `src/session-prune.js`: pruning session folders by age (`pruneImagesDays`, `pruneFolderDays`), what is never pruned, `GET /api/sessions/prune-preview` |
 | `docs/session-measures.md` | `bin/session-baseline.js`: the measures of an orchestration run or app, per method: cost, peak context, restart bytes, `--compare` |
 | `docs/desks.md` | Desks and TabHost: the window manager for second-level tabs |
 | `docs/desks-store.md` | the Desks server store (`src/desks.js`), the `desks:*` socket messages, `autoPlace`, the CLI tab close / remove menu |

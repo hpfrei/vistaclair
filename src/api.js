@@ -185,7 +185,7 @@ function streamFile(req, res, file, mime) {
   pipeline(fs.createReadStream(file), res, () => {});
 }
 
-function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager }) {
+function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager, sessionPrune }) {
   const router = express.Router();
   // Files and recordings from the input lines: raw bodies, before the JSON parser.
   router.use(require('./session-uploads').createUploadRouter({ mgr: cliSessionManager, platform: () => require('./addons').platformTools() }));
@@ -193,6 +193,12 @@ function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authTok
 
   // ── GET /api/locks — holders and waiters of the machine-wide resource locks ──
   router.get('/locks', machineLocks.locksHandler(() => machineLocks.resolveLockDir()));
+
+  // ── GET /api/sessions/prune-preview — what the age pruning would delete (nothing is deleted) ──
+  router.get('/sessions/prune-preview', (req, res) => {
+    if (!sessionPrune) return res.status(404).json({ error: 'Session pruning is not available' });
+    try { res.json(sessionPrune.preview()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
 
   // ── GET /api/browse-dirs — real filesystem directory browser ────
   const os = require('os');
