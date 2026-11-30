@@ -614,7 +614,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const modelCatalog = models || (() => require('./capabilities').listModelsWithAvailability(dataHome));
   // --- Session methods (src/session-methods.js; docs/session-methods.md) ---
   // The current method, registered in place: its members are today's code.
-  const CURRENT = { name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current' };
+  const CURRENT = {
+    name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current',
+    tools: () => [], callTool: (run, caller, name) => ({ error: `no such tool: ${name}` }),
+  };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
   methods.loadOwn({ dataHome, coreRoot });
@@ -2173,7 +2176,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // tools/list), by tool: `tools` while a registered pack consumes it, else
   // none, so the schemas read as without packs.
   // `host` / `app` while a host provider names at least one host.
-  function toolParams() {
+  // `tools` (an orchestrator's instance id given): the MCP tools of the run's
+  // method (B2), when it has any; else the answer is { params } alone.
+  function toolParams(instanceId) {
     const params = {};
     if (toolPacks.consumedGrants().includes('tools')) {
       const items = { type: 'string' };
@@ -2189,7 +2194,44 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         app: { type: 'string', description: 'With host: the app on that machine the worker runs in ([a-z0-9-]). Default: the run\'s app' },
       };
     }
-    return { params };
+    let run = null;
+    if (instanceId) {
+      try { ({ run } = callerRun(instanceId, 'orchestrator')); } catch { /* not an orchestrator: params only */ }
+    }
+    const tools = run ? methodOf(run)?.tools(run, 'orchestrator') || [] : [];
+    return tools.length ? { params, tools } : { params };
+  }
+
+  // What a method's own tools may use of the orchestration (callTool's `api`).
+  const methodApi = Object.freeze({
+    launchDirOf: (cwd) => launchDirOf(cwd, launchDirOpts),
+    excludeFromGit,
+    // Adds or updates owner items of the run and saves it when one changed.
+    addOwnerItems: (run, items) => {
+      const r = addOwnerItems(run, items);
+      if (r.added || r.updated) saveRun(run);
+      return r;
+    },
+  });
+
+  // POST /method-tool: the run's method's own tools (B2). Without `name`, the
+  // caller's list; with it, the call. The caller (run, role, worker) is the
+  // session the instance id names (a session token binds it), never the body.
+  const METHOD_TOOL_KEYS = ['instanceId', 'name', 'args'];
+  function methodTool(instanceId, body = {}) {
+    const extra = Object.keys(body).filter(k => !METHOD_TOOL_KEYS.includes(k));
+    if (extra.length) throw new Error(`unknown parameter ${extra.map(k => `"${k}"`).join(', ')} — method-tool takes: name, args`);
+    const { stamp, run } = callerRun(instanceId);
+    const role = stamp.role;
+    const method = methodOf(run);
+    const { name, args } = body;
+    if (name === undefined) return { tools: method ? method.tools(run, role) : [] };
+    if (typeof name !== 'string' || !name) throw new Error('name: the tool name');
+    if (args !== undefined && (!args || typeof args !== 'object' || Array.isArray(args))) throw new Error('args: an object');
+    if (!method) return { error: `no such tool: ${name}` };
+    const worker = role === 'worker' ? run.workers.find(w => w.id === stamp.workerId) || null : null;
+    if (role === 'worker' && !worker) throw new Error('worker not found in run');
+    return method.callTool(run, { role, worker }, name, args || {}, methodApi);
   }
 
   // A new session (fresh transcript) for a worker, with `prompt` auto-submitted.
@@ -5881,7 +5923,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     r.post('/stop-worker', tool('stop_worker', b => stopWorker(b.instanceId, b)));
     r.post('/send-message', tool('SendMessage', b => sendMessage(b.instanceId, b)));
     r.post('/list-agents', tool('ListAgents', b => listAgents(b.instanceId)));
-    r.post('/tool-params', call(() => toolParams()));
+    r.post('/tool-params', call(b => toolParams(b.instanceId)));
+    r.post('/method-tool', call(b => methodTool(b.instanceId, b)));
     r.post('/owner-items', tool('owner_items', b => ownerItems(b.instanceId, b)));
     // The run board (GUI).
     r.post('/pause', call(b => pauseRun(String(b.runId || ''))));
@@ -5915,7 +5958,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   try { dropRetiredEntries(); } catch (e) { console.error('[orchestration] retired entries:', e.message); }
 
   return {
-    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams,
+    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams, methodTool,
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,
