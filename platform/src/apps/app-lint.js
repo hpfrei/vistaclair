@@ -23,6 +23,9 @@ const SKIP_DIRS = new Set(['node_modules', '.git', '.data', '.vistaclair', 'dist
 // model-written files and large sources, the app's material, not its code.
 const ROOT_SKIP_DIRS = new Set(['workspaces']);
 const MINIFIED = /\.min\.(js|css)$/;
+// Rule `appdoc-size`: an APP_<TOPIC>.md in the app root over these bytes is a warn / an error.
+const APPDOC_WARN_BYTES = 50 * 1024;
+const APPDOC_ERROR_BYTES = 100 * 1024;
 
 // Vendored third-party bundles are not the app's code and must not be linted — a
 // bundled d3.js or three.js otherwise trips half the rules. Detected by shape
@@ -456,6 +459,20 @@ function lint(appDir) {
       add('warn', 'appmd-budget', appMd, 0,
         `APP.md is ~${tokens.toLocaleString('en-US')} tokens, over the ~6,000 target — compact the sections you touch as you go`);
     }
+  }
+
+  // ---- 13b. APP_<TOPIC>.md size ceiling ------------------------------------
+  // The topic documents are read on demand, but one that grows without bound
+  // costs every session that opens it. APP.md has its own budget (rule 13).
+  for (const f of files) {
+    const r = rel(f);
+    if (!/^APP_.+\.md$/.test(r)) continue;
+    const bytes = Buffer.byteLength(read(f) || '', 'utf8');
+    if (bytes <= APPDOC_WARN_BYTES) continue;
+    const kb = Math.round(bytes / 1024);
+    const limit = bytes > APPDOC_ERROR_BYTES ? APPDOC_ERROR_BYTES : APPDOC_WARN_BYTES;
+    add(bytes > APPDOC_ERROR_BYTES ? 'error' : 'warn', 'appdoc-size', f, 0,
+      `${r} is ${kb} KB, over the ${limit / 1024} KB ${bytes > APPDOC_ERROR_BYTES ? 'hard ceiling' : 'target'} — split it by topic (relocate, never delete an invariant)`);
   }
 
   // ---- 14. tools without description/expose/returns/sideEffects -----------
