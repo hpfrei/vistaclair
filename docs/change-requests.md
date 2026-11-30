@@ -197,7 +197,11 @@ change tab is open); Open runs `launchChangeSession(app, { prompt, autoSubmit,
 action, hidden? })` with no `changeRequest`. Opened or injected, the record is
 `done` at once. Edit records are never a chain hop (`activeFrom`, the parent
 lookup), never delivered (`deliver` is a no-op: nothing is relaunched), and
-`done` refuses them.
+`done` refuses them. The dashboard words them as the app's own edit
+(`crEditWording` in `public/apps.js`): the modal reads "“app” asks to edit
+itself" with the prompt in full (escaped, editable) and the usual choices; one
+chip on the app's row ("edit asked by its code" / "edit waiting for its open
+session", which opens the modal; "edit opening"); a toast when it settles.
 
 Chains are bounded by the `changeRequestMaxDepth` platform setting (default 1,
 clamped 1..3): B may only ask C when the setting allows another hop, and an app
