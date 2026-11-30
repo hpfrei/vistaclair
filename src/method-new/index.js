@@ -5,6 +5,7 @@ const cards = require('./cards');
 const { launchParams, launchFields } = require('./launch');
 const { workerPrompt } = require('./prompt');
 const { checkReport, editDecision } = require('./rules');
+const { runView, ownerAction, stateRefs } = require('./view');
 const { handover, seedState, recapState, eventsHint, workerPause, sessionFlags } = require('./handover');
 
 module.exports = {
@@ -29,4 +30,7 @@ module.exports = {
   eventsHint,
   workerPause,
   sessionFlags,
+  runView,
+  ownerAction,
+  stateRefs,
 };

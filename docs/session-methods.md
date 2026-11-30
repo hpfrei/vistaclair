@@ -47,6 +47,9 @@ The owner picks one in the start modal; the run records it; the launch directory
 | B13 | `eventsHint` | `takeEvents()` | `update TODO.md` | `update the board` |
 | B14 | `workerPause` | `pauseRun()`, `relayFallback()`, `startWorkerRestart()` | `workerPauseText()`; with `why`, `workerRestartText()` | the row's resume note through the tool (done, open, next, changed files), then report paused |
 | B15 | `sessionFlags` | `prepareRun()`, `workerSettings()`, `orchestratorSettings()` | `{}` | `{ folderNotes: false }`: no TODO.md / NOTES.md seeded or taught (`buildAppendSystemPrompt`, the TODO reminder of `session-control.js`) |
+| B16 | `runView` | `runAnswer()` (GET `/run`) | `{ todoText }`: the orchestrator folder's TODO.md ("(TODO.md missing)") | `{ todoText, board, domains }` (below) |
+| B16 | `ownerAction` | `methodAction()` (POST `/method-action`) | `{ error: 'no such action' }` | the owner's edits of the board (below) |
+| B16 | `stateRefs` `{ run, worker, listNote }` | `describeRun()`, `describeRemote()`, `listWorkers()` | null / null / null: the `todo`, `notes`, `progress` fields and the short note as they are | `run`: `boardFile`; `worker`: `domain`, `row`; `listNote` names the board row; replace the fields they stand for |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
@@ -94,6 +97,45 @@ directory (the run's own or a running session's) that holds `abs`. An agy orches
 `session-control.js` skips the TODO reminder and `freshResume()` does not wait for NOTES.md (the pause's
 `checkNote` decides), and `cli-sessions.js`, `prepareRun()`, `spawnWorker()` create the folder without the two files.
 
+## The view's data and the owner's actions (`src/method-new/view.js`)
+
+`GET /api/orchestration/run?runId=` answers `{ ...describeRun(run), ...runView(run), events }`. A worker entry of any
+run carries `contextPeak` (tokens, the most context it had) once one is recorded. A run of `new` differs in:
+
+| Key | What |
+|---|---|
+| `boardFile` (top level, instead of `todo`, `notes`) | absolute `.cli_sessions/BOARD.md`, null without a launch directory |
+| `todoText` | the text of BOARD.md (rendered from the records when the file is absent); never the TODO.md placeholder |
+| `board` | `{ file, rows[], decisions[], items[], look[], note }`, or null (no launch directory, unreadable: `todoText` says why) |
+| `domains` | `[{ name, area, files[], usedAt, file, entries: [{ key, text, source, at, checkMe }] }]` sorted by name; `checkMe`: the entry's source file changed after it |
+| per worker (instead of `todo`, `notes`, `progress`) | `domain`, `row` from `worker.method` (null when it has none) |
+
+`list_workers` of a `new` run: the header has `boardFile` instead of `todo` / `notes`, the worker entries `domain` and `row`,
+and the short note points to the board row instead of TODO.md / NOTES.md.
+
+`POST /api/orchestration/method-action`, body `{ runId, action, ...fields }` (caller role `owner`, the orchestrator's
+rights; the launch directory is `launchDirOf(run.root)`, never from the body):
+
+| action | fields | op |
+|---|---|---|
+| `row` | `key`, `title`, `owner`, `touches`, `check`, `state`, `task` (an existing key patches) | `row.put` |
+| `close_row` | `key`, `look?` | `row.close` |
+| `decision` | `key`, `text`, `source?` (default `owner`) | `decision.put` |
+| `remove_decision` | `key` | `decision.remove` |
+| `remove_entry` | `domain`, `key` | `entry.remove` |
+| `looked` | `key` (the row) | `look.remove` |
+
+| Answer | When |
+|---|---|
+| the library's answer plus `rendered` | done; BOARD.md and the domain files are rewritten |
+| `{ error, op, collection, keys }` | the library refused (a limit, an unknown key); nothing written |
+| `{ error }` naming the actions, or what the action takes | an unknown action, or a key the action does not take (`instanceId`, `root`, ...) |
+| `{ error: 'run not found' }`, `{ error: 'no such action' }` | an unknown run id; a run of `current` (nothing created) |
+
+All answer HTTP 200, as the other dashboard routes. The route is the owner's alone: it is not in `src/session-tokens.js`
+(`ENDPOINTS`), so the gate (`src/auth.js`) answers 401 to every session token (worker, orchestrator, plain) before it;
+the route also refuses a request that carries `req.vcSession` (401), so a gate change alone cannot open it.
+
 ## The choice
 
 - `openCli({ askMethod: true })` (a start the owner made by hand) draws the form with `newCli.methods`
@@ -139,4 +181,5 @@ directory (the run's own or a running session's) that holds `abs`. An agy orches
 
 Tests: `test/session-methods.test.js` (registry, launch dir), `test/orchestration-method-choice.test.js`
 (the form, the run, the remembered choice, the modal's pure helpers), `test/method-new-handover.test.js` (the handover;
-a current run's texts against `test/fixtures/method-new-handover-current.json`, captured before the extraction).
+a current run's texts against `test/fixtures/method-new-handover-current.json`, captured before the extraction),
+`test/method-new-view.test.js` (the view and the owner's actions; a current run's answers against `test/fixtures/method-new-view-current.json`).
