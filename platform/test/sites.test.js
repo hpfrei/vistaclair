@@ -47,8 +47,45 @@ module.exports = function createSite(site) {
 };
 `;
 
-function freePort() {
-  return new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+// Ports for the fixture sites. They are claimed in 20000-32000, below the OS ephemeral range (32768+):
+// no outbound socket of any process (this run, another run, the control room) can take one while it is
+// "free" between this probe and the runner's listen. A claim file per port (O_EXCL, the owner's pid) keeps
+// concurrent test runs on the same machine apart; stale claims of dead pids are taken over.
+const PORT_LO = 20000, PORT_HI = 32000;
+const claimDir = path.join(os.tmpdir(), 'vc-test-ports');
+const claimed = new Set();
+function claimFile(p) { return path.join(claimDir, String(p)); }
+function tryClaim(p) {
+  const f = claimFile(p);
+  for (let i = 0; i < 2; i++) {
+    try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); claimed.add(p); return true; }
+    catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let pid = 0; try { pid = Number(fs.readFileSync(f, 'utf8')); } catch {}
+      let alive = false; if (pid > 0) { try { process.kill(pid, 0); alive = true; } catch (er) { alive = er.code === 'EPERM'; } }
+      if (alive) return false;
+      try { fs.unlinkSync(f); } catch {}   // dead owner: take the claim over
+    }
+  }
+  return false;
+}
+process.on('exit', () => { for (const p of claimed) { try { fs.unlinkSync(claimFile(p)); } catch {} } });
+function bindable(p) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.listen(p, '127.0.0.1', () => s.close(() => resolve(true)));
+  });
+}
+async function freePort() {
+  fs.mkdirSync(claimDir, { recursive: true });
+  for (let i = 0; i < 500; i++) {
+    const p = PORT_LO + Math.floor(Math.random() * (PORT_HI - PORT_LO));
+    if (claimed.has(p) || !tryClaim(p)) continue;
+    if (await bindable(p)) return p;
+    claimed.delete(p); try { fs.unlinkSync(claimFile(p)); } catch {}
+  }
+  throw new Error('no free port in ' + PORT_LO + '-' + PORT_HI);
 }
 function get(port, p, headers = {}) {
   return new Promise((resolve, reject) => {
