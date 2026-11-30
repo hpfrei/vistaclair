@@ -4,6 +4,7 @@ const { tools, callTool } = require('./tool');
 const cards = require('./cards');
 const { launchParams, launchFields } = require('./launch');
 const { workerPrompt } = require('./prompt');
+const { checkReport, editDecision } = require('./rules');
 
 module.exports = {
   name: 'new',
@@ -19,4 +20,6 @@ module.exports = {
   launchParams,
   launchFields,
   workerPrompt,
+  checkReport,
+  editDecision,
 };

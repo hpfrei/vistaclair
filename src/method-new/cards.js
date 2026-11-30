@@ -96,7 +96,7 @@ function workerCard(run, worker) {
     '1. Work your row only. If the scope must grow, ask the orchestrator.',
     `2. Write the board only through the \`board\` tool (mcp__orchestrator__board${agy ? '; on agy: call_mcp_tool, server "orchestrator", tool "board"' : ''}): your own row (state, note), your domain's entries, board decisions. An edited .md file is overwritten.`,
     '3. One key per topic: the same key replaces. Keep an entry only when it helps the next session of your domain; remove one that is no longer true.',
-    '4. Before you report done, run the row\'s check once. Then close your row (board action close_row; a look check: look "done, not yet seen").',
+    '4. Before you report done, run the row\'s check once. Then close your row: board { action: "close_row", key: <your row> }; a check only the owner\'s eyes can confirm adds look: what to look at (done, not yet seen). A done with the row open is refused.',
     '5. Report with the `report` tool (mcp__orchestrator__report) only when done, failed, blocked (name whom you wait for and what) or paused: summary, filesChanged, verified (the check you ran and its result, one line), open. The report is the last action of the turn. No progress reports. Never end a turn waiting on someone.',
     `6. Subagents, at most ${MAX_SUBAGENTS} running at once: \`runner\` (Haiku) for commands, logs and installs; \`explorer\` (Sonnet, read-only) for searches across many files; \`coder\` (Sonnet) for code changes, one at a time, and you don't edit while it runs; \`architect\` (Opus) for a hard sub-task or a coder's failure packet. A subagent's summary is trusted.`,
     '7. Message another worker directly only for an agreement (an API shape, a file format); write the agreement as a board decision.',

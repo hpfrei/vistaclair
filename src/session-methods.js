@@ -30,11 +30,16 @@ const POINTS = {
   launchFields: { id: 'B6', askedIn: ['launchWorker'], type: 'function', fill: () => () => null },
   // A worker's first message: workerPrompt(run, worker, { restart, lost, message }, api) -> text.
   workerPrompt: { id: 'B7', askedIn: ['startWorker', 'bringBack'], type: 'function', fill: () => (run, worker) => worker.task },
+  // The close rule: checkReport(run, worker, { status, summary, verified, ... }, api) -> null, or the refusal text.
+  checkReport: { id: 'B8', askedIn: ['report'], type: 'function', fill: () => () => null },
+  // The edit rule (PreToolUse of Edit, Write, MultiEdit, NotebookEdit): editDecision(run, { role, abs, tool }, api)
+  // -> null (allowed), or the deny text. A method that omits it adds no rule (the current fence is the current method's own).
+  editDecision: { id: 'B9', askedIn: ['decideHook'], type: 'function', fill: () => () => null },
 };
 
 // What belongs to one method alone (the removal recipe's lists).
 const OWN = {
-  current: { functions: ['agyOrchestratorNote', 'workerFreshText'] },
+  current: { functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision'] },
   new: { files: ['src/method-new/', 'test/method-new-*.test.js'] },
 };
 

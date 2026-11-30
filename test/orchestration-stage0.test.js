@@ -109,7 +109,9 @@ async function runWithWorker(ctx, method) {
   const worker = ctx.mgr.sessions.get(launched.tabId);
   const run = () => ctx.orch.getRun(stamp.runId);
   const report = (args) => ctx.orch.report(worker.instanceId, args);
-  return { cwd, r, orchSession, worker, run, report };
+  // A new-method worker closes its row before a done goes through (the close rule, B8).
+  const closeRow = () => ctx.orch.methodTool(worker.instanceId, { name: 'board', args: { action: 'close_row', key: run().workers[0].method.row } });
+  return { cwd, r, orchSession, worker, run, report, closeRow };
 }
 
 const VERIFIED_REFUSAL = 'done needs "verified": the command you ran and its result, or "none: <why>"';
@@ -128,7 +130,7 @@ test('a current-method run accepts done without verified', async () => {
 
 test('a new-method run refuses done without verified, and stores nothing', async () => {
   const ctx = setup();
-  const { run, report } = await runWithWorker(ctx, 'new');
+  const { run, report, closeRow } = await runWithWorker(ctx, 'new');
   assert.strictEqual(run().method, 'new');
   const before = JSON.stringify({ w: run().workers[0], events: run().events });
   for (const verified of [undefined, '', '   ', null]) {
@@ -136,7 +138,8 @@ test('a new-method run refuses done without verified, and stores nothing', async
   }
   assert.ok(!run().workers[0].lastReport, 'no lastReport');
   assert.strictEqual(JSON.stringify({ w: run().workers[0], events: run().events }), before, 'nothing changed in run.json');
-  // With a verified entry it goes through.
+  // With a verified entry (and the row closed) it goes through.
+  assert.strictEqual(closeRow().ok, true);
   assert.strictEqual(report({ status: 'done', summary: 'finished', verified: 'none: no test suite' }).ok, true);
   assert.strictEqual(run().workers[0].lastReport.verified, 'none: no test suite');
 });
@@ -156,6 +159,7 @@ test('the setting decides: on for current refuses, off for new accepts', async (
   ctx.prefs.set('doneNeedsVerified', 'current', true);
   ctx.prefs.set('doneNeedsVerified', 'new', false);
   assert.throws(() => cur.report({ status: 'done', summary: 'finished' }), (e) => e.message === VERIFIED_REFUSAL);
+  assert.strictEqual(neu.closeRow().ok, true);
   assert.strictEqual(neu.report({ status: 'done', summary: 'finished' }).ok, true);
 });
 
