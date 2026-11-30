@@ -42,7 +42,8 @@ The caller is the session the server knows by its instance id (`callerRun()`; a 
 field of the call. The orchestrator may do anything. A worker is `{ domain, row }` from its run record's
 `worker.method`: it may write its own row, close it, write its note, the entries of its own domain and board
 decisions; domains, owner items and the "to look at" list are the orchestrator's. A worker without `worker.method`
-reads and writes decisions only.
+reads and writes decisions only. The owner (the dashboard, `POST /api/orchestration/method-action`, `docs/session-methods.md`)
+writes with the orchestrator's rights, through the same library and limits (caller role `owner`).
 
 ## A worker on a domain (`src/method-new/launch.js`, `prompt.js`)
 

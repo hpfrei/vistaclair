@@ -1,0 +1,368 @@
+{
+ "run": {
+  "runId": "<RUN>",
+  "orchestrator": "orch-<RUN>",
+  "engine": "cli",
+  "root": "<TMP>/proj2",
+  "isolation": "none",
+  "closed": false,
+  "todo": "<TMP>/home1/data/sessions/orch-<RUN>/TODO.md",
+  "notes": "<TMP>/home1/data/sessions/orch-<RUN>/NOTES.md",
+  "pausing": false,
+  "paused": null,
+  "maxWorkers": 5,
+  "maxWorkersRange": [
+   1,
+   10
+  ],
+  "orchestratorRunning": true,
+  "orchestratorSessId": "<UUID>",
+  "orchestratorTabId": "tab-t-1",
+  "orchestratorState": "idle",
+  "orchestratorCost": null,
+  "compactions": 0,
+  "refreshSuggested": false,
+  "autoRefresh": true,
+  "geminiWorkers": true,
+  "refreshing": null,
+  "refreshes": 0,
+  "lastRefresh": null,
+  "retiredOrchestrators": [],
+  "pendingEvents": 2,
+  "ownerItems": [],
+  "unansweredOwner": 0,
+  "queue": [],
+  "workers": [
+   {
+    "worker": "orch-<RUN>-w1-alpha",
+    "name": "orch-<RUN>-w1-alpha",
+    "id": "w1",
+    "title": "alpha",
+    "running": true,
+    "tabId": "tab-t-2",
+    "sessId": "<UUID>",
+    "engine": "cli",
+    "model": null,
+    "state": "idle",
+    "cost": null,
+    "cwd": "<TMP>/proj2",
+    "branch": null,
+    "launchedAt": "<TS>",
+    "exitedAt": null,
+    "lastReport": {
+     "status": "update",
+     "summary": "parser half done",
+     "filesChanged": [],
+     "verified": "",
+     "open": "",
+     "at": "<TS>"
+    },
+    "landing": null,
+    "paused": false,
+    "abandoned": false,
+    "closed": false,
+    "closedAt": null,
+    "available": false,
+    "brief": "Build alpha: parse the files.",
+    "todo": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/TODO.md",
+    "notes": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/NOTES.md",
+    "progress": {
+     "done": 0,
+     "total": 2,
+     "doing": {
+      "id": "a1",
+      "description": "Open parser"
+     },
+     "todoUpdatedAt": "<TS>",
+     "hasResumeNote": false
+    },
+    "lastActivityAt": "<TS>",
+    "live": {
+     "busy": false,
+     "pausing": false,
+     "subagents": 0,
+     "recent": [],
+     "edited": []
+    }
+   },
+   {
+    "worker": "orch-<RUN>-w2-beta",
+    "name": "orch-<RUN>-w2-beta",
+    "id": "w2",
+    "title": "beta",
+    "running": false,
+    "tabId": "tab-t-3",
+    "sessId": "<UUID>",
+    "engine": "cli",
+    "model": null,
+    "state": "exited",
+    "cost": null,
+    "cwd": "<TMP>/proj2",
+    "branch": null,
+    "launchedAt": "<TS>",
+    "exitedAt": "<TS>",
+    "lastReport": null,
+    "landing": null,
+    "paused": false,
+    "abandoned": false,
+    "closed": false,
+    "closedAt": null,
+    "available": false,
+    "brief": "Build beta: write the docs.",
+    "todo": "<TMP>/home1/data/sessions/orch-<RUN>-w2-beta/TODO.md",
+    "notes": "<TMP>/home1/data/sessions/orch-<RUN>-w2-beta/NOTES.md",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "doing": null,
+     "todoUpdatedAt": "<TS>",
+     "hasResumeNote": false
+    },
+    "lastActivityAt": "<TS>",
+    "live": {
+     "busy": false,
+     "pausing": false,
+     "subagents": 0,
+     "recent": [],
+     "edited": []
+    }
+   }
+  ],
+  "todoText": "# TODO\n\n| id | description | depends on | status |\n|----|-------------|------------|--------|\n| t1 | Parse files |  | doing |\n| t2 | Write docs | t1 | todo |\n",
+  "events": [
+   {
+    "seq": 1,
+    "at": "<TS>",
+    "worker": "orch-<RUN>-w1-alpha",
+    "kind": "report",
+    "text": "orch-<RUN>-w1-alpha reported update: parser half done",
+    "quiet": true
+   },
+   {
+    "seq": 2,
+    "at": "<TS>",
+    "worker": "orch-<RUN>-w2-beta",
+    "kind": "exited",
+    "text": "orch-<RUN>-w2-beta exited without reporting"
+   }
+  ]
+ },
+ "list": {
+  "runId": "<RUN>",
+  "orchestrator": "orch-<RUN>",
+  "engine": "cli",
+  "root": "<TMP>/proj2",
+  "isolation": "none",
+  "closed": false,
+  "pausing": false,
+  "paused": null,
+  "maxWorkers": 5,
+  "maxWorkersRange": [
+   1,
+   10
+  ],
+  "todo": "<TMP>/home1/data/sessions/orch-<RUN>/TODO.md",
+  "notes": "<TMP>/home1/data/sessions/orch-<RUN>/NOTES.md",
+  "orchestratorState": "idle",
+  "orchestratorCost": null,
+  "compactions": 0,
+  "refreshSuggested": false,
+  "refreshing": null,
+  "pendingEvents": 2,
+  "openOwnerItems": 0,
+  "unansweredOwner": 0,
+  "counts": {
+   "total": 2,
+   "idle": 1,
+   "exited": 1
+  },
+  "queue": [],
+  "workers": [
+   "orch-<RUN>-w1-alpha | idle | - | update: parser half done",
+   "orch-<RUN>-w2-beta | exited | - | no report"
+  ],
+  "note": "workers: one line each, \"address | state | model | last report | [branch, when not orch/<runId>/<id> |] landing\". Full entries (paths of TODO.md and NOTES.md, brief, progress, cost): list_workers({ detail: [\"<address or id>\", …] }) or detail \"open\" (every running or paused worker)."
+ },
+ "listAll": {
+  "runId": "<RUN>",
+  "orchestrator": "orch-<RUN>",
+  "engine": "cli",
+  "root": "<TMP>/proj2",
+  "isolation": "none",
+  "closed": false,
+  "pausing": false,
+  "paused": null,
+  "maxWorkers": 5,
+  "maxWorkersRange": [
+   1,
+   10
+  ],
+  "todo": "<TMP>/home1/data/sessions/orch-<RUN>/TODO.md",
+  "notes": "<TMP>/home1/data/sessions/orch-<RUN>/NOTES.md",
+  "orchestratorState": "idle",
+  "orchestratorCost": null,
+  "compactions": 0,
+  "refreshSuggested": false,
+  "refreshing": null,
+  "pendingEvents": 2,
+  "openOwnerItems": 0,
+  "unansweredOwner": 0,
+  "counts": {
+   "total": 2,
+   "idle": 1,
+   "exited": 1
+  },
+  "queue": [],
+  "detail": [
+   {
+    "worker": "orch-<RUN>-w1-alpha",
+    "name": "orch-<RUN>-w1-alpha",
+    "id": "w1",
+    "title": "alpha",
+    "running": true,
+    "tabId": "tab-t-2",
+    "sessId": "<UUID>",
+    "engine": "cli",
+    "model": null,
+    "state": "idle",
+    "cost": null,
+    "cwd": "<TMP>/proj2",
+    "branch": null,
+    "launchedAt": "<TS>",
+    "exitedAt": null,
+    "lastReport": {
+     "status": "update",
+     "summary": "parser half done",
+     "filesChanged": [],
+     "verified": "",
+     "open": "",
+     "at": "<TS>"
+    },
+    "landing": null,
+    "paused": false,
+    "abandoned": false,
+    "closed": false,
+    "closedAt": null,
+    "available": false,
+    "brief": "Build alpha: parse the files.",
+    "todo": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/TODO.md",
+    "notes": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/NOTES.md",
+    "progress": {
+     "done": 0,
+     "total": 2,
+     "doing": {
+      "id": "a1",
+      "description": "Open parser"
+     },
+     "todoUpdatedAt": "<TS>",
+     "hasResumeNote": false
+    },
+    "lastActivityAt": "<TS>",
+    "live": {
+     "busy": false,
+     "pausing": false,
+     "subagents": 0,
+     "recent": [],
+     "edited": []
+    }
+   },
+   {
+    "worker": "orch-<RUN>-w2-beta",
+    "name": "orch-<RUN>-w2-beta",
+    "id": "w2",
+    "title": "beta",
+    "state": "exited",
+    "closedAt": null,
+    "lastReport": null,
+    "branch": null,
+    "todo": "<TMP>/home1/data/sessions/orch-<RUN>-w2-beta/TODO.md",
+    "notes": "<TMP>/home1/data/sessions/orch-<RUN>-w2-beta/NOTES.md"
+   }
+  ]
+ },
+ "listOne": {
+  "runId": "<RUN>",
+  "orchestrator": "orch-<RUN>",
+  "engine": "cli",
+  "root": "<TMP>/proj2",
+  "isolation": "none",
+  "closed": false,
+  "pausing": false,
+  "paused": null,
+  "maxWorkers": 5,
+  "maxWorkersRange": [
+   1,
+   10
+  ],
+  "todo": "<TMP>/home1/data/sessions/orch-<RUN>/TODO.md",
+  "notes": "<TMP>/home1/data/sessions/orch-<RUN>/NOTES.md",
+  "orchestratorState": "idle",
+  "orchestratorCost": null,
+  "compactions": 0,
+  "refreshSuggested": false,
+  "refreshing": null,
+  "pendingEvents": 2,
+  "openOwnerItems": 0,
+  "unansweredOwner": 0,
+  "counts": {
+   "total": 2,
+   "idle": 1,
+   "exited": 1
+  },
+  "queue": [],
+  "detail": [
+   {
+    "worker": "orch-<RUN>-w1-alpha",
+    "name": "orch-<RUN>-w1-alpha",
+    "id": "w1",
+    "title": "alpha",
+    "running": true,
+    "tabId": "tab-t-2",
+    "sessId": "<UUID>",
+    "engine": "cli",
+    "model": null,
+    "state": "idle",
+    "cost": null,
+    "cwd": "<TMP>/proj2",
+    "branch": null,
+    "launchedAt": "<TS>",
+    "exitedAt": null,
+    "lastReport": {
+     "status": "update",
+     "summary": "parser half done",
+     "filesChanged": [],
+     "verified": "",
+     "open": "",
+     "at": "<TS>"
+    },
+    "landing": null,
+    "paused": false,
+    "abandoned": false,
+    "closed": false,
+    "closedAt": null,
+    "available": false,
+    "brief": "Build alpha: parse the files.",
+    "todo": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/TODO.md",
+    "notes": "<TMP>/home1/data/sessions/orch-<RUN>-w1-alpha/NOTES.md",
+    "progress": {
+     "done": 0,
+     "total": 2,
+     "doing": {
+      "id": "a1",
+      "description": "Open parser"
+     },
+     "todoUpdatedAt": "<TS>",
+     "hasResumeNote": false
+    },
+    "lastActivityAt": "<TS>",
+    "live": {
+     "busy": false,
+     "pausing": false,
+     "subagents": 0,
+     "recent": [],
+     "edited": []
+    }
+   }
+  ]
+ }
+}

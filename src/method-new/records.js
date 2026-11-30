@@ -8,15 +8,16 @@
 //   rec.apply(op, caller)            -> { ok, op, collection, keys, ... } (never throws on a refusal)
 //
 // op     = { op: 'row.put', key, ... }   (names: OPS)
-// caller = { role: 'orchestrator' } | { role: 'worker', domain, row }
+// caller = { role: 'orchestrator' } | { role: 'worker', domain, row } | { role: 'owner' }
 //
 // Rules, in short:
 //  - The same key replaces. Every answer, ok or refused, carries `keys`: the existing keys of the
 //    collection the op touched (rows, decisions, items, domains, entries of the op's domain, look).
 //  - A size over its limit is refused: "<field>: shorten or replace (n of max)".
 //  - A NEW key over a total is refused: "<what>: merge or remove one first (n of max)", with `keys`.
-//  - An orchestrator may do anything. A worker may write only: its own row (key === caller.row,
-//    which must exist), the entries of its own domain, board decisions, and the note of its row.
+//  - An orchestrator may do anything; so may the owner (the dashboard's edits). A worker may write
+//    only: its own row (key === caller.row, which must exist), the entries of its own domain, board
+//    decisions, and the note of its row.
 //  - row.close deletes the row with its task text and note; an optional `look` text puts it on the
 //    to-look-at list. A replaced or removed decision answers `rows`: the rows that name its key.
 //  - row.put and domain.put on an existing key patch: a field the op does not carry keeps its value.
@@ -404,7 +405,7 @@ function dispatch(rec, op, caller, at) {
   if (!op || typeof op !== 'object' || typeof op.op !== 'string') return fail('op: an object with an op name is required');
   const handler = has(HANDLERS, op.op) ? HANDLERS[op.op] : null;
   if (!handler) return fail(`unknown op: ${op.op} (known: ${OPS.join(', ')})`);
-  if (!caller || (caller.role !== 'orchestrator' && caller.role !== 'worker')) return fail('caller: role must be "orchestrator" or "worker"');
+  if (!caller || (caller.role !== 'orchestrator' && caller.role !== 'worker' && caller.role !== 'owner')) return fail('caller: role must be "orchestrator", "worker" or "owner"');
   if (isWorker(caller) && ORCHESTRATOR_ONLY.has(op.op)) return fail(`${op.op}: the orchestrator only`);
   return handler(rec, op, caller, at);
 }

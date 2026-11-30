@@ -62,6 +62,21 @@ const POINTS = {
   workerPause: { id: 'B14', askedIn: ['pauseRun', 'relayFallback', 'startWorkerRestart'], type: 'function', fill: () => () => null },
   // Launch-setting flags every session of a run carries (the plumbing reads them, never the method's name).
   sessionFlags: { id: 'B15', askedIn: ['prepareRun', 'workerSettings', 'orchestratorSettings'], type: 'object', fill: () => ({}) },
+  // The run route's own part (GET /run): runView(run, api) -> { todoText, ... }, spread after describeRun's fields.
+  runView: {
+    id: 'B16', askedIn: ['runAnswer'], type: 'function',
+    fill: () => (run) => {
+      try { return { todoText: fs.readFileSync(path.join(run.orchestratorDir || run.runDir, 'TODO.md'), 'utf8') }; } catch { return { todoText: '(TODO.md missing)' }; }
+    },
+  },
+  // The owner's edit (POST /method-action): ownerAction(run, body, api) -> the answer ({ error } on a refusal).
+  ownerAction: { id: 'B16', askedIn: ['methodAction'], type: 'function', fill: () => () => ({ error: 'no such action' }) },
+  // Where a run's and a worker's state is: run(run, api) / worker(run, w, api) -> null (the folder's TODO.md / NOTES.md
+  // fields as they are) or the fields that take their place; listNote: null or list_workers' short-form note.
+  stateRefs: {
+    id: 'B16', askedIn: ['describeRun', 'describeRemote', 'listWorkers'], type: 'object',
+    fill: () => ({ run: () => null, worker: () => null, listNote: null }),
+  },
 };
 
 // What belongs to one method alone (the removal recipe's lists).

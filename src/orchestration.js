@@ -636,6 +636,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     seedState: currentSeedState, recapState: currentRecapState, eventsHint: 'update TODO.md',
     workerPause: (run, w, o = {}) => (o.why ? workerRestartText(run, w, o.why) : workerPauseText(run, w)),
     sessionFlags: {},
+    runView: (run) => ({ todoText: readTodo(run) }), ownerAction: () => ({ error: 'no such action' }),
+    stateRefs: { run: () => null, worker: () => null, listNote: null },
   };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
@@ -2315,6 +2317,25 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     },
   });
 
+  // B16: where the state of a run's method keeps it, when its method names it (stateRefs).
+  const NO_REFS = Object.freeze({ run: () => null, worker: () => null, listNote: null });
+
+  // GET /run: the run board's answer; its method adds its own part (B16).
+  function runAnswer(run) {
+    const method = methodOf(run) || methodOf(null); // a method no longer registered: the default's view
+    return { ...describeRun(run), ...method.runView(run, methodApi), events: run.events.slice(-30) };
+  }
+
+  // POST /method-action: the owner's edit of the run's method state (B16):
+  // body { runId, action, ...fields }; the method checks the rest.
+  function methodAction(body = {}) {
+    const run = getRun(String(body.runId || ''));
+    if (!run) return { error: 'run not found' };
+    const { runId, ...rest } = body;
+    const method = methodOf(run);
+    return method ? method.ownerAction(run, rest, methodApi) : { error: 'no such action' };
+  }
+
   // POST /method-tool: the run's method's own tools (B2). Without `name`, the
   // caller's list; with it, the call. The caller (run, role, worker) is the
   // session the instance id names (a session token binds it), never the body.
@@ -2369,7 +2390,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const header = {
       runId: d.runId, orchestrator: d.orchestrator, engine: d.engine, root: d.root, isolation: d.isolation, closed: d.closed,
       pausing: d.pausing, paused: d.paused, maxWorkers: d.maxWorkers, maxWorkersRange: d.maxWorkersRange,
-      todo: d.todo, notes: d.notes,
+      ...('todo' in d ? { todo: d.todo, notes: d.notes } : { boardFile: d.boardFile }),
       orchestratorState: d.orchestratorState, orchestratorCost: d.orchestratorCost, orchestratorApiCost: d.orchestratorApiCost, compactions: d.compactions, refreshSuggested: d.refreshSuggested,
       refreshing: d.refreshing, pendingEvents: d.pendingEvents,
       openOwnerItems: d.ownerItems.filter(i => i.state === 'open').length, unansweredOwner: d.unansweredOwner,
@@ -2382,7 +2403,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         ...header,
         queue: d.queue.map(q => ({ id: q.id, position: q.position, title: q.title, waitingFor: q.waitingFor, ...(q.after.length ? { after: q.after } : {}) })),
         workers: d.workers.map(w => shortWorker(run, w)),
-        note: 'workers: one line each, "address | state | model | last report | [branch, when not orch/<runId>/<id> |] landing". Full entries (paths of TODO.md and NOTES.md, brief, progress, cost): list_workers({ detail: ["<address or id>", …] }) or detail "open" (every running or paused worker).',
+        note: (methodOf(run)?.stateRefs || NO_REFS).listNote || 'workers: one line each, "address | state | model | last report | [branch, when not orch/<runId>/<id> |] landing". Full entries (paths of TODO.md and NOTES.md, brief, progress, cost): list_workers({ detail: ["<address or id>", …] }) or detail "open" (every running or paused worker).',
       };
     }
     const picked = [];
@@ -2419,7 +2440,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return {
       worker: w.worker, name: w.name, id: w.id, title: w.title, state: w.state, closedAt: w.closedAt,
       lastReport: w.lastReport ? { status: w.lastReport.status, summary: clip(w.lastReport.summary, 160), ...(w.lastReport.superseded ? { superseded: true } : {}) } : null,
-      branch: w.branch, todo: w.todo, notes: w.notes,
+      branch: w.branch, ...('todo' in w ? { todo: w.todo, notes: w.notes } : { domain: w.domain, row: w.row }),
       ...(w.landing ? { landing: w.landing } : {}),
       ...(w.grants ? { grants: w.grants } : {}),
       ...(w.host ? { host: w.host, remote: w.remote } : {}),
@@ -2510,6 +2531,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function methodTraitsFor(cwd) { return { oneSessionKind: methodOf(methodFor(cwd))?.oneSessionKind === true }; }
 
   function describeRun(run) {
+    const refs = methodOf(run)?.stateRefs || NO_REFS;
     const orch = orchestratorSession(run);
     const saved = savedEntries();
     // A member that is not running is known by its newest saved session (its
@@ -2526,8 +2548,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       root: run.root,
       isolation: run.isolation,
       closed: run.closed,
-      todo: path.join(orchestratorDir(run), 'TODO.md'),
-      notes: path.join(orchestratorDir(run), 'NOTES.md'),
+      ...(refs.run(run, methodApi) || { todo: path.join(orchestratorDir(run), 'TODO.md'), notes: path.join(orchestratorDir(run), 'NOTES.md') }),
       pausing: !!run.pausing,
       paused: run.paused || null,
       // How many workers may run at once (setRunMaxWorkers).
@@ -2581,9 +2602,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           brief: clip(w.task, 300),
           ...(w.grants ? { grants: w.grants } : {}),
           ...(run.engine === 'sdk' ? { context: live?.session.running ? contextOf(live.session) : null } : {}),
-          todo: w.sessionDir ? path.join(w.sessionDir, 'TODO.md') : null,
-          notes: w.sessionDir ? path.join(w.sessionDir, 'NOTES.md') : null,
-          progress: folderSummary(w.sessionDir),
+          ...(w.contextPeak > 0 ? { contextPeak: w.contextPeak } : {}),
+          ...(refs.worker(run, w, methodApi) || {
+            todo: w.sessionDir ? path.join(w.sessionDir, 'TODO.md') : null,
+            notes: w.sessionDir ? path.join(w.sessionDir, 'NOTES.md') : null,
+            progress: folderSummary(w.sessionDir),
+          }),
           // Its last sign of work (report, TODO/NOTES, transcript): the run board's idle time.
           lastActivityAt: isoOf(workerSnapshot(run, w).lastActivity),
           live: live && control ? control.liveOf(live.session) : null,
@@ -2595,6 +2619,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // describeRun's entry for a remote member: no cwd, branch or worktree; its
   // TODO / NOTES are the provider's copy (the tab's settings.sessionDir).
   function describeRemote(run, w) {
+    const refs = methodOf(run)?.stateRefs || NO_REFS;
     const live = remoteLive(run, w);
     const dir = live?.session.getSettings().sessionDir || null;
     const r = w.remote || {};
@@ -2612,9 +2637,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ...(w.turnStopped ? { turnStopped: w.turnStopped } : {}),
       brief: clip(w.task, 300),
       context: live?.session.running ? contextOf(live.session) : null,
-      todo: dir ? path.join(dir, 'TODO.md') : null,
-      notes: dir ? path.join(dir, 'NOTES.md') : null,
-      progress: folderSummary(dir),
+      ...(w.contextPeak > 0 ? { contextPeak: w.contextPeak } : {}),
+      ...(refs.worker(run, w, methodApi) || {
+        todo: dir ? path.join(dir, 'TODO.md') : null,
+        notes: dir ? path.join(dir, 'NOTES.md') : null,
+        progress: folderSummary(dir),
+      }),
       live: null,
     };
   }
@@ -6098,15 +6126,18 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           .catch((e) => { if (!res.headersSent) res.status(502).json({ error: e.message }); });
       }
       if (!run) return res.status(404).json({ error: 'run not found' });
-      res.json({ ...describeRun(run), todoText: readTodo(run), events: run.events.slice(-30) });
+      res.json(runAnswer(run));
     });
+    // The owner's edit of the run's method state (GUI only: no session token
+    // lists it in src/session-tokens.js, and one that got here is refused).
+    r.post('/method-action', (req, res, next) => (req.vcSession ? res.status(401).json({ error: 'Unauthorized' }) : next()), call(b => methodAction(b)));
     return r;
   }
 
   try { dropRetiredEntries(); } catch (e) { console.error('[orchestration] retired entries:', e.message); }
 
   return {
-    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams, methodTool,
+    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams, methodTool, runAnswer, methodAction,
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,
