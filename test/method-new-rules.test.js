@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const rules = require('../src/method-new/rules');
+const { needs } = require('./session-methods-present');
 
 const CORE = path.join(__dirname, '..');
 
@@ -302,7 +303,7 @@ test('editDecision: the orchestrator on agy is denied a project edit', () => {
 
 // --- the current method, unchanged ---
 
-test('current: the orchestrator is denied outside its notes; a worker is not fenced anywhere', async () => {
+test('current: the orchestrator is denied outside its notes; a worker is not fenced anywhere', { skip: needs('current') }, async () => {
   const c = await open('current');
   const run = c.run();
   const own = run.orchestratorDir || run.runDir;
@@ -330,7 +331,7 @@ test('current: the orchestrator is denied outside its notes; a worker is not fen
   assert.deepStrictEqual(c.hook(wid, 'Edit', x, B), {});
 });
 
-test('current: done and blocked reports are accepted without a board', async () => {
+test('current: done and blocked reports are accepted without a board', { skip: needs('current') }, async () => {
   const c = await open('current');
   const l = c.launch({ title: 'w', task: 'do it' });
   const wid = c.workerIid(l.tabId);

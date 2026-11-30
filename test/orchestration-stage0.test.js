@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const CORE = path.join(__dirname, '..');
 const { createSessionPrefs } = require('../src/session-prefs');
 const { createMethods } = require('../src/session-methods');
+const { needs } = require('./session-methods-present');
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -118,7 +119,7 @@ const VERIFIED_REFUSAL = 'done needs "verified": the command you ran and its res
 
 // ---- B20: done needs verified ----
 
-test('a current-method run accepts done without verified', async () => {
+test('a current-method run accepts done without verified', { skip: needs('current') }, async () => {
   const ctx = setup();
   const { run, report } = await runWithWorker(ctx);
   assert.ok(!('method' in run()), 'the current method leaves no trace');
@@ -128,7 +129,7 @@ test('a current-method run accepts done without verified', async () => {
   assert.strictEqual(run().workers[0].lastReport.verified, '');
 });
 
-test('a new-method run refuses done without verified, and stores nothing', async () => {
+test('a new-method run refuses done without verified, and stores nothing', { skip: needs('new') }, async () => {
   const ctx = setup();
   const { run, report, closeRow } = await runWithWorker(ctx, 'new');
   assert.strictEqual(run().method, 'new');
@@ -144,7 +145,7 @@ test('a new-method run refuses done without verified, and stores nothing', async
   assert.strictEqual(run().workers[0].lastReport.verified, 'none: no test suite');
 });
 
-test('a new-method run still takes blocked and failed without verified', async () => {
+test('a new-method run still takes blocked and failed without verified', { skip: needs('new') }, async () => {
   const ctx = setup();
   const { run, report } = await runWithWorker(ctx, 'new');
   assert.strictEqual(report({ status: 'blocked', summary: 'waiting for the owner' }).ok, true);
@@ -152,18 +153,22 @@ test('a new-method run still takes blocked and failed without verified', async (
   assert.strictEqual(report({ status: 'failed', summary: 'tests red' }).ok, true);
 });
 
-test('the setting decides: on for current refuses, off for new accepts', async () => {
+test('the setting decides: on for current refuses, off for new accepts', { skip: needs('new') }, async () => {
   const ctx = setup();
-  const cur = await runWithWorker(ctx);
   const neu = await runWithWorker(ctx, 'new');
-  ctx.prefs.set('doneNeedsVerified', 'current', true);
   ctx.prefs.set('doneNeedsVerified', 'new', false);
-  assert.throws(() => cur.report({ status: 'done', summary: 'finished' }), (e) => e.message === VERIFIED_REFUSAL);
   assert.strictEqual(neu.closeRow().ok, true);
   assert.strictEqual(neu.report({ status: 'done', summary: 'finished' }).ok, true);
 });
 
-test('the router returns the refusal as the tool error', async () => {
+test('the setting decides: on for current refuses, off for new accepts (current part)', { skip: needs('current') }, async () => {
+  const ctx = setup();
+  const cur = await runWithWorker(ctx);
+  ctx.prefs.set('doneNeedsVerified', 'current', true);
+  assert.throws(() => cur.report({ status: 'done', summary: 'finished' }), (e) => e.message === VERIFIED_REFUSAL);
+});
+
+test('the router returns the refusal as the tool error', { skip: needs('new') }, async () => {
   const ctx = setup();
   const { worker } = await runWithWorker(ctx, 'new');
   const router = ctx.orch.router();
@@ -329,18 +334,24 @@ test('persistFolderTotals: the orchestrator folder, an unknown folder', async ()
 // ---- The registry ----
 
 test('the registry fills prefs with the method name; current and new carry theirs', () => {
-  const methods = createMethods({ dataHome: tmpDir(), coreRoot: CORE, ownDir: path.join(tmpDir(), 'none') });
+  const methods = createMethods({ dataHome: tmpDir(), coreRoot: CORE, ownDir: path.join(tmpDir(), 'none'), env: {} });
   const given = { name: 'fixture', label: 'F', detail: 'd', oneSessionKind: false };
   assert.strictEqual(methods.register(given), true);
   assert.strictEqual(methods.of('fixture').prefs, 'fixture');
   assert.ok(!('prefs' in given), 'the given object is not changed');
   assert.throws(() => methods.register({ name: 'bad', label: 'F', detail: 'd' }), /missing \[oneSessionKind\]/);
   assert.throws(() => methods.register({ ...given, name: 'bad2', prefs: 5 }), /prefs must be a string/);
+});
+
+test('the registry fills prefs with the method name; current and new carry theirs (current part)', { skip: needs('current') }, () => {
   const { orch } = setup();
   assert.strictEqual(orch.methodFor(tmpDir()), 'current');
-  assert.strictEqual(require('../src/method-new').prefs, 'new');
   const src = fs.readFileSync(path.join(CORE, 'src', 'orchestration.js'), 'utf8');
   assert.match(src, /name: 'current'[^}]*prefs: 'current'/);
+});
+
+test('the registry fills prefs with the method name; current and new carry theirs (new part)', { skip: needs('new') }, () => {
+  assert.strictEqual(require('../src/method-new').prefs, 'new');
 });
 
 // --- public/new-cli.js (no DOM: its pure helpers) ---

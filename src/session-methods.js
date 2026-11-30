@@ -79,10 +79,34 @@ const POINTS = {
   },
 };
 
-// What belongs to one method alone (the removal recipe's lists).
+// The method a run without `run.method` was made with (runs from before the methods existed). prepareRun()
+// stores run.method only for another method (stampOf), so a current run's run.json is as it was; shared code
+// never names the CURRENT block for it.
+const UNSTAMPED = 'current';
+
+// What belongs to one method alone: the removal recipe's lists (docs/session-methods.md, "Removing a method"),
+// applied by test/method-removal-rehearsal.js. Per method: `files` and `tests` (paths, a trailing / is a directory,
+// * a glob in one directory) are deleted; `lines` are the lines of shared files that name them (removed); `functions`
+// are the functions of src/orchestration.js only its block uses. A test case that needs one method is marked
+// needs('<name>') (test/session-methods-present.js) and goes with it.
 const OWN = {
-  current: { functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision', 'refreshText', 'resumeGaps', 'warmupText', 'freshPrompt', 'relayText', 'finalText', 'workerPauseText', 'workerRestartText', 'currentSeedState', 'currentRecapState'] },
-  new: { files: ['src/method-new/', 'test/method-new-*.test.js'] },
+  current: {
+    files: [],
+    tests: [],
+    lines: [{ file: 'src/orchestration.js', has: 'methods.register(CURRENT);' }],
+    block: 'CURRENT',
+    functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision', 'refreshText', 'resumeGaps', 'warmupText', 'freshPrompt', 'relayText', 'finalText', 'workerPauseText', 'workerRestartText', 'currentSeedState', 'currentRecapState'],
+  },
+  new: {
+    files: ['src/method-new/', 'public/method-new-board.js', 'public/method-new-board.css', 'docs/session-records.md'],
+    tests: ['test/method-new-*.test.js', 'test/fixtures/method-new-*'],
+    lines: [
+      { file: 'public/index.html', has: 'method-new-board.' },
+      { file: 'CLAUDE.md', has: '| `docs/session-records.md` |' },
+    ],
+    block: null,
+    functions: [],
+  },
 };
 
 function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env = process.env } = {}) {
@@ -147,6 +171,9 @@ function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env 
 
   const list = () => [...methods.values()];
 
+  // What prepareRun() stores as run.method for a run of `name`: nothing for the method an absent stamp means.
+  const stampOf = (name) => (typeof name === 'string' && name && name !== UNSTAMPED ? name : null);
+
   function remembered(cwd) {
     const dir = launchDirOf(cwd, dirOpts);
     const name = dir ? read()[dir] : null;
@@ -181,7 +208,7 @@ function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env 
     return register(method) ? methods.get(method.name) : null;
   }
 
-  return { register, of, list, remembered, remember, loadOwn };
+  return { register, of, list, remembered, remember, loadOwn, stampOf };
 }
 
-module.exports = { META, POINTS, OWN, createMethods };
+module.exports = { META, POINTS, OWN, UNSTAMPED, createMethods };

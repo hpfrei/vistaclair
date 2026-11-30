@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { launchFields, launchParams } = require('../src/method-new/launch');
 const { workerPrompt } = require('../src/method-new/prompt');
 const method = require('../src/method-new');
+const { needs } = require('./session-methods-present');
 
 const CORE = path.join(__dirname, '..');
 
@@ -339,9 +340,8 @@ test('the worker writes its own row and its domain\'s entries, and is refused an
   assert.ok(!c.board({ action: 'read' }, ai).error, 'a worker reads the board');
 });
 
-test('toolParams: a new run\'s orchestrator gets domain, row, check and touches; a current run, and a caller without an instance, do not', async () => {
+test('toolParams: a new run\'s orchestrator gets domain, row, check and touches; a current run, and a caller without an instance, do not', { skip: needs('new') }, async () => {
   const n = await openWithDomain();
-  const cur = await open('current');
   const withNew = n.orch.toolParams(n.iid);
   assert.deepStrictEqual(Object.keys(withNew.params.launch_cli).filter(k => ['domain', 'row', 'check', 'touches'].includes(k)), ['domain', 'row', 'check', 'touches']);
   assert.deepStrictEqual(withNew.params.launch_cli.touches, launchParams.touches);
@@ -349,13 +349,17 @@ test('toolParams: a new run\'s orchestrator gets domain, row, check and touches;
   assert.deepStrictEqual(withNew.tools.map(t => t.name), ['board']);
   assert.deepStrictEqual(n.orch.toolParams().params.launch_cli || {}, {}, 'no instance: the base params');
 
-  assert.deepStrictEqual(cur.orch.toolParams(cur.iid), cur.orch.toolParams());
-  assert.ok(!('domain' in (cur.orch.toolParams(cur.iid).params.launch_cli || {})));
   // A worker's or an unknown instance is not an orchestrator: the base params.
   assert.deepStrictEqual(n.orch.toolParams('nobody'), n.orch.toolParams());
 });
 
-test('checkParams: the same message with and without the method\'s own parameters; the route knows them per run', async () => {
+test('toolParams: a new run\'s orchestrator gets domain, row, check and touches; a current run, and a caller without an instance, do not (current part)', { skip: needs('current') }, async () => {
+  const cur = await open('current');
+  assert.deepStrictEqual(cur.orch.toolParams(cur.iid), cur.orch.toolParams());
+  assert.ok(!('domain' in (cur.orch.toolParams(cur.iid).params.launch_cli || {})));
+});
+
+test('checkParams: the same message with and without the method\'s own parameters; the route knows them per run (plain part)', () => {
   const { checkParams } = require('../src/orchestration');
   const args = { title: 't', task: 'x', domain: 'api', nonsense: 1 };
   const message = (fn) => { try { fn(); } catch (e) { return e.message; } return null; };
@@ -364,13 +368,19 @@ test('checkParams: the same message with and without the method\'s own parameter
   assert.strictEqual(message(() => checkParams('launch_cli', args, {})), plain);
   assert.strictEqual(message(() => checkParams('launch_cli', { title: 't', task: 'x' }, { domain: 'd' })), null);
   assert.match(message(() => checkParams('launch_cli', args, { domain: 'd' })), /^unknown parameter "nonsense" — launch_cli takes: .*domain/);
+});
 
+test('checkParams: the same message with and without the method\'s own parameters; the route knows them per run', { skip: needs('new') }, async () => {
   const n = await openWithDomain();
   const viaNew = await viaRouter(n.orch, '/launch', { instanceId: n.iid, ...NEW_ROW, touches: [], bogus: 1 });
   assert.match(viaNew.error, /^unknown parameter "bogus" — launch_cli takes: .*domain \(.*row \(.*check \(.*touches \(/);
   const ok = await viaRouter(n.orch, '/launch', { instanceId: n.iid, ...NEW_ROW });
   assert.ok(ok.worker && !ok.error, JSON.stringify(ok));
+});
 
+test('checkParams: the same message with and without the method\'s own parameters; the route knows them per run (current part)', { skip: needs('current') }, async () => {
+  const { checkParams } = require('../src/orchestration');
+  const message = (fn) => { try { fn(); } catch (e) { return e.message; } return null; };
   const cur = await open('current');
   const viaCurrent = await viaRouter(cur.orch, '/launch', { instanceId: cur.iid, title: 't', task: 'x', domain: 'api' });
   assert.strictEqual(viaCurrent.error, message(() => checkParams('launch_cli', { instanceId: cur.iid, title: 't', task: 'x', domain: 'api' })));
@@ -452,7 +462,7 @@ test('workerPrompt writes nothing', async () => {
 
 // --- the current method ---
 
-test('a current run: the first message is the task, byte for byte; a fresh restart starts with it and keeps today\'s resume text', async () => {
+test('a current run: the first message is the task, byte for byte; a fresh restart starts with it and keeps today\'s resume text', { skip: needs('current') }, async () => {
   const c = await open('current');
   const task = 'Do the thing.\n\nSecond paragraph  with  spacing.';
   const r = c.launch({ title: 'cur', task });
@@ -471,7 +481,7 @@ test('a current run: the first message is the task, byte for byte; a fresh resta
   assert.ok(text.endsWith('From your orchestrator `' + c.run().orchestrator + '`: go on'));
 });
 
-test('a current run launches without a domain and has no board tool', async () => {
+test('a current run launches without a domain and has no board tool', { skip: needs('current') }, async () => {
   const c = await open('current');
   assert.ok(c.launch({ title: 'cur', task: 'x' }).worker);
   assert.strictEqual(c.runJson().workers.length, 1);

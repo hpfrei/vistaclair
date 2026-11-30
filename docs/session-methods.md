@@ -10,8 +10,9 @@ The owner picks one in the start modal; the run records it; the launch directory
 |---|---|
 | `META` | `name`, `label`, `detail`: what every method states about itself |
 | `POINTS` | the "which method?" members: member → `{ id, askedIn, type, fill? }`; `askedIn` names the functions of `src/orchestration.js` that ask it |
-| `OWN` | what belongs to one method alone: `OWN.current.functions`, `OWN.new.files` (the removal lists) |
-| `createMethods({ dataHome, coreRoot })` | → `register`, `of`, `list`, `remembered`, `remember`, `loadOwn` |
+| `OWN` | what belongs to one method alone, per method `files`, `tests`, `lines`, `block`, `functions`: the removal lists (`docs/session-methods-removal.md`) |
+| `UNSTAMPED` | `'current'`: the method a run without `run.method` was made with |
+| `createMethods({ dataHome, coreRoot })` | → `register`, `of`, `list`, `remembered`, `remember`, `loadOwn`, `stampOf` |
 
 - `register(method)` refuses an object whose keys are not exactly `META` ∪ `POINTS`, a wrong member type, a duplicate name.
   A member the object omits is first filled by its point's `fill(method)`, if it has one: a filled member behaves like the
@@ -146,7 +147,7 @@ Decisions (Edit, Remove), Owner items (read only; answered in "Your turn"), To l
 Domains (per entry the "check me" mark and Remove), Sessions (domain, row, context and peak, cost, last report).
 All text is set with `textContent`. Each edit is one `POST /method-action` (changed fields only for a row), then the run
 is fetched again; a refusal, a 401 or a network failure shows the server's error text. An open editor holds back a newer
-run until it closes. Styles: `.mboard*` in `public/sdk-panel.css`. Test: `test/method-new-board-client.test.js`.
+run until it closes. Styles: `.mboard*` in `public/method-new-board.css`, linked right after `sdk-panel.css`. Test: `test/method-new-board-client.test.js`.
 
 ## The choice
 
@@ -160,10 +161,11 @@ run until it closes. Styles: `.mboard*` in `public/sdk-panel.css`. Test: `test/m
 - Any other start (mode and billing given: a change request, `cli.edit`, Telegram) takes `opts.method` or the
   remembered one; a remembered `oneSessionKind` method makes a start without a mode an orchestrator. An explicit
   `'simple'` stays simple (no run, no method).
-- `prepareRun()` stores `run.method` only for a method other than `current` (absent = current); `describeRun()` adds
+- `prepareRun()` stores `run.method` only for a method other than `current` (absent = current: `methods.stampOf(name)`); `describeRun()` adds
   `method` the same way; an orchestrator's `openCli()` result carries `method`. `methodFor(cwd)` (factory, and the
   add-on ctx `orchestration.methodFor`) → the method a start in `cwd` takes without the modal; `methodTraitsFor(cwd)`
-  (add-on ctx `orchestration.methodTraits`) → `{ oneSessionKind }` of that method, no name.
+  (add-on ctx `orchestration.methodTraits`) → `{ oneSessionKind }` of that method, no name. `methodNames()` (factory) → the
+  registered names, the default first.
 
 ## The remembered file
 
@@ -195,3 +197,5 @@ Tests: `test/session-methods.test.js` (registry, launch dir), `test/orchestratio
 (the form, the run, the remembered choice, the modal's pure helpers), `test/method-new-handover.test.js` (the handover;
 a current run's texts against `test/fixtures/method-new-handover-current.json`, captured before the extraction),
 `test/method-new-view.test.js` (the view and the owner's actions; a current run's answers against `test/fixtures/method-new-view-current.json`).
+`test/session-methods-conformance.test.js` (the plumbing per method), `test/session-methods-present.test.js` (`needs()`),
+and the removal rehearsal: `docs/session-methods-removal.md`.

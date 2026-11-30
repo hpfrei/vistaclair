@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vm = require('vm');
+const { needs } = require('./session-methods-present');
 
 const CORE = path.join(__dirname, '..');
 
@@ -95,7 +96,7 @@ const formOf = (broadcasts) => asks(broadcasts).at(-1).forms[0].formData;
 const runOf = (mgr, r) => JSON.parse(fs.readFileSync(path.join(mgr.sessions.get(r.tabId).settings.orchestration.runDir, 'run.json'), 'utf8'));
 const readStore = (store) => JSON.parse(fs.readFileSync(store, 'utf8'));
 
-test('askMethod: the form offers the registered methods, preselecting the remembered one', async () => {
+test('askMethod: the form offers the registered methods, preselecting the remembered one', { skip: needs('current', 'new') }, async () => {
   const { orch, broadcasts, pendingQuestions } = setup();
   const cwd = tmpDir();
   const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
@@ -107,7 +108,7 @@ test('askMethod: the form offers the registered methods, preselecting the rememb
   await p;
 });
 
-test('answering new: the run, the directory, describeRun and the result carry it', async () => {
+test('answering new: the run, the directory, describeRun and the result carry it', { skip: needs('current', 'new') }, async () => {
   const { mgr, orch, broadcasts, pendingQuestions, store } = setup();
   const cwd = tmpDir();
   const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
@@ -129,7 +130,7 @@ test('answering new: the run, the directory, describeRun and the result carry it
   assert.strictEqual(runOf(mgr, r2).method, 'new');
 });
 
-test('the default method leaves no trace', async () => {
+test('the default method leaves no trace', { skip: needs('current') }, async () => {
   const { mgr, orch, store } = setup();
   const cwd = tmpDir();
   const r = await orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli' });
@@ -140,7 +141,7 @@ test('the default method leaves no trace', async () => {
   assert.strictEqual(fs.existsSync(store), false);
 });
 
-test('a remembered one-session-kind method: a terminal never asks the session type', async () => {
+test('a remembered one-session-kind method: a terminal never asks the session type', { skip: needs('current', 'new') }, async () => {
   const { mgr, orch, broadcasts, pendingQuestions } = setup();
   const cwd = tmpDir();
   const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
@@ -177,7 +178,7 @@ test('askMethod with an explicit simple session: the method is not offered', asy
   assert.ok(asks(broadcasts).every(m => !m.forms[0].formData.newCli?.methods));
 });
 
-test('answering current after new removes the directory entry', async () => {
+test('answering current after new removes the directory entry', { skip: needs('current', 'new') }, async () => {
   const { orch, broadcasts, pendingQuestions, store } = setup();
   const cwd = tmpDir();
   let p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
@@ -239,7 +240,7 @@ test('new-cli.js: methodState and oneKind', () => {
   assert.strictEqual(d.oneKind({}, 'new'), false);
 });
 
-test('methodTraitsFor: the neutral traits of a directory\'s method, never its name', async () => {
+test('methodTraitsFor: the neutral traits of a directory\'s method, never its name', { skip: needs('current', 'new') }, async () => {
   const { orch, pendingQuestions } = setup();
   const cwd = tmpDir();
   assert.deepStrictEqual(orch.methodTraitsFor(cwd), { oneSessionKind: false });

@@ -1080,8 +1080,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       orchestratorModel: settings.model || null,
       // 'agy': the orchestrator runs on agy (neon); run.engine stays its workers' engine.
       ...(orchestratorEngine === 'agy' ? { orchestratorEngine: 'agy' } : {}),
-      // The session method (absent = current).
-      ...(method && method !== CURRENT.name ? { method } : {}),
+      // The session method (absent = the method runs had before there were methods: methods.stampOf).
+      ...(methods.stampOf(method) ? { method } : {}),
       maxBudgetUsd: maxBudgetUsd || null,
       base: { appendSystemPrompt: appendSystemPrompt || '', ...(typeof workerAppendSystemPrompt === 'string' && workerAppendSystemPrompt ? { workerAppendSystemPrompt } : {}), settingsFile: settingsFile || null, stamps },
       createdAt: new Date().toISOString(),
@@ -2529,6 +2529,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function methodFor(cwd) { return methods.remembered(cwd); }
   // Its neutral traits, never its name: what the platform may look at (cli.edit's door).
   function methodTraitsFor(cwd) { return { oneSessionKind: methodOf(methodFor(cwd))?.oneSessionKind === true }; }
+  // The registered methods' names, the default first (VISTACLAIR_METHODS may skip one).
+  function methodNames() { return methods.list().map((m) => m.name); }
 
   function describeRun(run) {
     const refs = methodOf(run)?.stateRefs || NO_REFS;
@@ -6141,7 +6143,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,
-    writeSeed, dropRetiredEntries, methodFor, methodTraitsFor, persistFolderTotals,
+    writeSeed, dropRetiredEntries, methodFor, methodTraitsFor, methodNames, persistFolderTotals,
     MAX_WORKERS, DEFAULT_MAX_WORKERS, MIN_WORKER_LIMIT, MAX_WORKER_LIMIT, MAX_SUBAGENTS, WORKER_AGENTS,
   };
 }
