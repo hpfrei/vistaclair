@@ -362,8 +362,9 @@ const TOOL_PARAMS = {
 };
 
 // Throws on a key `tool` does not take (instanceId is the MCP server's own).
-function checkParams(tool, args) {
-  const params = TOOL_PARAMS[tool];
+// `more`: the run method's own parameters of the tool, { name: description }.
+function checkParams(tool, args, more = {}) {
+  const params = { ...TOOL_PARAMS[tool], ...more };
   const unknown = Object.keys(args || {}).filter(k => k !== 'instanceId' && !Object.hasOwn(params, k));
   if (!unknown.length) return;
   const takes = Object.keys(params).length
@@ -617,6 +618,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const CURRENT = {
     name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current',
     tools: () => [], callTool: (run, caller, name) => ({ error: `no such tool: ${name}` }),
+    orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null,
+    workerPrompt: (run, w, opts = {}) => (opts.restart ? workerFreshText(run, w, opts) : w.task),
   };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
@@ -1056,7 +1059,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     saveRun(run);
     runDirs.set(runId, runDir);
 
-    const card = orchestratorCard(run, { hosts: hostList(), agyModels: agyLiveIds() });
+    const card = methodOf(run).orchestratorCard(run, cardOpts(run));
     // `settings` still carries workerAppendSystemPrompt: the launch drops it
     // (the orchestrator and a plain session never get the lean prompt).
     const { workerAppendSystemPrompt: _w, ...rest } = settings;
@@ -1073,16 +1076,22 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     };
   }
 
+  // What an orchestrator's card is drawn from (the current card reads hosts and agyModels).
+  function cardOpts(run) {
+    return { hosts: hostList(), agyModels: agyLiveIds(), maxWorkers: maxWorkersOf(run), workerModels: WORKER_MODELS };
+  }
+
   // An agy orchestrator's launch settings over the Claude ones: the engine,
   // its model, the hook policy (the edit fence), the context budget, and the
   // card's agy note. It has no Claude billing: agy runs on the subscription.
   function agyOrchestratorOf(run) {
     if (run.orchestratorEngine !== 'agy') return {};
-    const card = orchestratorCard(run, { hosts: hostList(), agyModels: agyLiveIds() });
+    const method = methodOf(run);
+    const card = method.orchestratorCard(run, cardOpts(run));
     const base = run.base?.appendSystemPrompt;
     return {
       engine: 'agy', auth: undefined, model: run.orchestratorModel || NEON_MODEL,
-      appendSystemPrompt: `${base ? `${base}\n\n` : ''}${card}\n\n${agyOrchestratorNote(run)}`,
+      appendSystemPrompt: `${base ? `${base}\n\n` : ''}${card}\n\n${method.agyOrchestrator(run)}`,
       agyPolicy: agyOrchestratorPolicy(run), agyContextLimit: AGY_ORCH_CONTEXT, agyRoleOnResume: true,
     };
   }
@@ -1216,6 +1225,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function launchWorker(instanceId, args = {}) {
     const { run } = callerRun(instanceId, 'orchestrator');
     if (run.pausing) throw new Error('this run is being paused: launch nothing new');
+    // The run's method may take its own launch fields (a row of a domain); it
+    // writes them only once the launch has passed every check (commit).
+    const fields = methodOf(run).launchFields(run, args, methodApi);
+    if (fields) args = fields.args;
     if (typeof args.title !== 'string' || !args.title.trim()) throw new Error('title is required: a short name for the worker (part of its address)');
     if (typeof args.task !== 'string' || !args.task.trim()) throw new Error('task is required: the complete brief, non-empty');
     agyLaunchModel(args, agyLiveIds());   // refuses a name that is no worker model up front
@@ -1224,6 +1237,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       throw new Error(`paused workers must be resumed (resume_worker) before new ones are launched: ${paused.map(w => w.name).join(', ')}`);
     }
     const spec = launchSpec(run, args);
+    if (fields) spec.method = fields.commit();
     // No area: overlaps cannot be detected. It is launched, with a warning.
     const warn = (r) => {
       if (spec.engine === 'agy') {
@@ -1346,6 +1360,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ...(spec.profile === 'full' ? { profile: 'full' } : {}),
       ...(spec.connectors === true ? { connectors: true } : {}),
       ...(spec.skills === true ? { skills: true } : {}),
+      ...(spec.method ? { method: spec.method } : {}),
     };
     const grants = grantsOf(tools);
     if (grants) worker.grants = grants;
@@ -1370,7 +1385,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     run.workers.push(worker);
     run.closed = false;    // an ended run is reopened by new work
     saveRun(run);
-    const tabId = spawnWorker(run, worker, worker.task);
+    const tabId = spawnWorker(run, worker, methodOf(run).workerPrompt(run, worker, {}, methodApi));
     return {
       worker: name, tabId, cwd: worker.cwd, branch: worker.branch, folder: worker.sessionDir, model: mgr.sessions.get(tabId)?.getSettings().model || null,
       ...(overlaps.length ? {
@@ -2114,7 +2129,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // restart, so the restart keeps its address, role card and folder. `write`
   // false: nothing written (a check before the launch).
   function workerSettings(run, worker, { write = true } = {}) {
-    const card = workerCard(run, worker);
+    const card = methodOf(run).workerCard(run, worker);
     // The lean prompt (when the caller gave one) is the default; a worker
     // launched with profile "full" gets the orchestrator's full prompt.
     const workerPrompt = worker.profile === 'full' ? run.base.appendSystemPrompt : (run.base.workerAppendSystemPrompt || run.base.appendSystemPrompt);
@@ -2198,8 +2213,20 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (instanceId) {
       try { ({ run } = callerRun(instanceId, 'orchestrator')); } catch { /* not an orchestrator: params only */ }
     }
-    const tools = run ? methodOf(run)?.tools(run, 'orchestrator') || [] : [];
+    const method = run ? methodOf(run) : null;
+    const launch = method?.launchParams || {};
+    if (Object.keys(launch).length) params.launch_cli = { ...(params.launch_cli || {}), ...launch };
+    const tools = method?.tools(run, 'orchestrator') || [];
     return tools.length ? { params, tools } : { params };
+  }
+
+  // launch_cli's extra parameters of the caller's run's method, as checkParams
+  // takes them ({ name: description }); {} for any other caller.
+  function launchParamsOf(instanceId) {
+    let run;
+    try { ({ run } = callerRun(instanceId, 'orchestrator')); } catch { return {}; }
+    const launch = methodOf(run)?.launchParams || {};
+    return Object.fromEntries(Object.entries(launch).map(([k, v]) => [k, v.description || '']));
   }
 
   // What a method's own tools may use of the orchestration (callTool's `api`).
@@ -3804,7 +3831,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   }
 
   function orchestratorSettings(run) {
-    const card = orchestratorCard(run, { hosts: hostList(), agyModels: agyLiveIds() });
+    const card = methodOf(run).orchestratorCard(run, cardOpts(run));
     return {
       ...run.base.stamps,
       engine: run.engine || 'cli',
@@ -4556,6 +4583,15 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // continue whose transcript is gone becomes a fresh start (`fellBack`).
   // A run ended with end_run is reopened. `tools` (resume_worker) replaces
   // its grants; omitted, it keeps them.
+  // The current method's first message of a worker's fresh session: its brief,
+  // the follow-ups since, and where its state is. `message`: the orchestrator's line.
+  function workerFreshText(run, w, { lost = false, message: from = '' } = {}) {
+    const why = lost ? 'its earlier conversation could not be restored, so this is a fresh session' : 'this is a fresh restart';
+    const ups = followUpsText(w, 'Follow-ups since your brief, oldest first:', 4000);
+    const task = ups ? 'the brief above is your original task and the follow-ups after it are what you were told since (the newest is your current task), already partly done' : 'the brief above is your original task, already partly done';
+    return `${w.task}\n\n${ups ? `${ups}\n\n` : ''}[vistaclair resume] You are worker \`${w.name}\` and ${why} with a clean context: ${task}. Your TODO.md and NOTES.md in ${w.sessionDir} are your state — read them first, check the files they name, re-run whatever was cut off and continue from the \`## Resume\` note. ${from}`.trim();
+  }
+
   function bringBack(run, w, { mode = 'continue', message = '', tools, keepSlot = false } = {}) {
     if (w.remote) throw new Error(`${w.name} is a remote worker on ${w.host}: it cannot be resumed. Launch a new one with launch_cli({ host }) from its brief and its last report`);
     if (workerSession(run, w.id)?.session.running) throw new Error(`${w.name} is already running: send it a message instead`);
@@ -4572,10 +4608,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const startsFresh = mode === 'fresh' || lost;
     let tabId;
     if (mode === 'fresh' || lost) {
-      const why = lost ? 'its earlier conversation could not be restored, so this is a fresh session' : 'this is a fresh restart';
-      const ups = followUpsText(w, 'Follow-ups since your brief, oldest first:', 4000);
-      const task = ups ? 'the brief above is your original task and the follow-ups after it are what you were told since (the newest is your current task), already partly done' : 'the brief above is your original task, already partly done';
-      const prompt = `${w.task}\n\n${ups ? `${ups}\n\n` : ''}[vistaclair resume] You are worker \`${w.name}\` and ${why} with a clean context: ${task}. Your TODO.md and NOTES.md in ${w.sessionDir} are your state — read them first, check the files they name, re-run whatever was cut off and continue from the \`## Resume\` note. ${from}`.trim();
+      const prompt = methodOf(run).workerPrompt(run, w, { restart: true, lost, message: from }, methodApi);
       tabId = spawnWorker(run, w, prompt);
       if (old && typeof mgr.forgetSaved === 'function') mgr.forgetSaved(old.id);
     } else {
@@ -5912,7 +5945,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     });
     // The MCP tools (lib/orchestrator-mcp.js): an unknown parameter is refused.
     const tool = (name, fn) => call((b) => { checkParams(name, b); return fn(b); });
-    r.post('/launch', tool('launch_cli', b => launchWorker(b.instanceId, b)));
+    r.post('/launch', call((b) => { checkParams('launch_cli', b, launchParamsOf(b.instanceId)); return launchWorker(b.instanceId, b); }));
     r.post('/cancel-launch', tool('cancel_launch', b => cancelLaunch(b.instanceId, b)));
     r.post('/workers', tool('list_workers', b => listWorkers(b.instanceId, b)));
     r.post('/end', tool('end_run', b => endRun(b.instanceId)));

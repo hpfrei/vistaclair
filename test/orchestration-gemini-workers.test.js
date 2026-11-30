@@ -108,7 +108,11 @@ async function openRun(ctx, method) {
   const runId = orchSession.settings.orchestration.runId;
   return {
     cwd, orchSession, runId, run: () => ctx.orch.getRun(runId),
-    launch: (args) => ctx.orch.launchWorker(orchSession.instanceId, { title: 'g', task: 'x', ...args }),
+    launch: (args) => {
+      const isNew = ctx.orch.getRun(runId).method === 'new';
+      if (isNew) ctx.orch.methodTool(orchSession.instanceId, { name: 'board', args: { action: 'domain', domain: 'work', area: 'test work' } });
+      return ctx.orch.launchWorker(orchSession.instanceId, { title: 'g', task: 'x', ...(isNew ? { domain: 'work', check: 'none' } : {}), ...args });
+    },
   };
 }
 

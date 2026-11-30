@@ -369,13 +369,29 @@ async function openRun({ mgr, orch }, { root = tmpDir(), method = null } = {}) {
       fs.writeFileSync(runFile, JSON.stringify(run, null, 2));
     },
     worker(title, m) {
-      const w = orch.launchWorker(session.instanceId, { title, task: 'x', isolation: 'none' });
+      const isNew = this.run().method === 'new';
+      if (isNew) orch.methodTool(session.instanceId, { name: 'board', args: { action: 'domain', domain: 'work', area: 'test work' } });
+      const w = orch.launchWorker(session.instanceId, { title, task: 'x', isolation: 'none', ...(isNew ? { domain: 'work', check: 'none' } : {}) });
       const ws = mgr.sessions.get(w.tabId);
       const id = JSON.parse(fs.readFileSync(runFile, 'utf8')).workers.find(x => x.tabId === w.tabId || x.name === w.worker).id;
       if (m) this.setWorkerMethod(id, m);
       return { id, iid: ws.instanceId, tabId: w.tabId };
     },
   };
+}
+
+// Every file under `dir` with its content ({} when absent): a refused call leaves it equal.
+function snapshot(dir) {
+  const out = {};
+  const walk = (d) => {
+    if (!fs.existsSync(d)) return;
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f); else out[path.relative(dir, f)] = fs.readFileSync(f, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
 }
 
 // The route, called as lib/orchestrator-mcp.js does.
@@ -518,6 +534,7 @@ test('method-tool refuses a body key it does not take, and writes nothing', asyn
   const c = makeOrch();
   const o = await openRun(c, { method: 'new' });
   const w = o.worker('w', { domain: 'a', row: 'r1' });
+  const before = snapshot(path.join(o.root, '.cli_sessions'));
   for (const key of ['runId', 'role', 'worker', 'launchDir']) {
     for (const iid of [o.iid, w.iid]) {
       const r = await boardCall(c.orch, iid, { action: 'row', key: 'r1', title: 'Sneaky' }, { [key]: key === 'role' ? 'orchestrator' : '/tmp/elsewhere' });
@@ -525,7 +542,9 @@ test('method-tool refuses a body key it does not take, and writes nothing', asyn
     }
   }
   assert.match((await viaRouter(c.orch, '/method-tool', { instanceId: o.iid, runId: 'x' })).error, /"runId"/, 'a list call too');
-  assert.strictEqual(fs.existsSync(path.join(o.root, '.cli_sessions')), false);
+  // The launch wrote the worker's row; the refused calls wrote nothing.
+  assert.deepStrictEqual(snapshot(path.join(o.root, '.cli_sessions')), before);
+  assert.ok(!JSON.stringify(before).includes('Sneaky'));
 });
 
 // The session-token gate in miniature (test/security-token.test.js startGate), with the orchestration router behind it.
@@ -581,10 +600,12 @@ test('gate: no credential 401; a worker token lists and reads, is refused a doma
   const read = await httpCall(g.port, MT, { headers: S(wTok), body: { name: 'board', args: { action: 'read' } } });
   assert.strictEqual(read.status, 200);
   assert.match(read.json.board, /Gate row/);
+  const before = snapshot(path.join(o.root, '.cli_sessions'));
   const dom = await httpCall(g.port, MT, { headers: S(wTok), body: { name: 'board', args: { action: 'domain', domain: 'a', area: 'x' } } });
   assert.strictEqual(dom.status, 200);
   assert.match(dom.json.error, /orchestrator only/);
-  assert.strictEqual(fs.existsSync(path.join(o.root, '.cli_sessions', 'domains')), false);
+  assert.deepStrictEqual(snapshot(path.join(o.root, '.cli_sessions')), before);
+  assert.strictEqual(fs.existsSync(path.join(o.root, '.cli_sessions', 'domains', 'a.md')), false);
   assert.strictEqual((await httpCall(g.port, '/api/orchestration/tool-params', { headers: S(wTok), body: {} })).status, 401);
 
   const oTok = tokenFor(g, o.iid, 'orchestrator');

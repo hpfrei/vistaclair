@@ -103,7 +103,9 @@ async function runWithWorker(ctx, method) {
   const r = await ctx.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'none', ...(method ? { method } : {}) });
   const orchSession = ctx.mgr.sessions.get(r.tabId);
   const stamp = orchSession.settings.orchestration;
-  const launched = ctx.orch.launchWorker(orchSession.instanceId, { title: 'a', task: 'x' });
+  const isNew = ctx.orch.getRun(stamp.runId).method === 'new';
+  if (isNew) ctx.orch.methodTool(orchSession.instanceId, { name: 'board', args: { action: 'domain', domain: 'work', area: 'test work' } });
+  const launched = ctx.orch.launchWorker(orchSession.instanceId, { title: 'a', task: 'x', ...(isNew ? { domain: 'work', check: 'none' } : {}) });
   const worker = ctx.mgr.sessions.get(launched.tabId);
   const run = () => ctx.orch.getRun(stamp.runId);
   const report = (args) => ctx.orch.report(worker.instanceId, args);
