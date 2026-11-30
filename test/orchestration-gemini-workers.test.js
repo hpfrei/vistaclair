@@ -125,7 +125,7 @@ function assertNothing(ctx, h, before) {
   assert.strictEqual(listed.split('\n').filter(l => l.startsWith('worktree ')).length, 1, 'no git worktree');
 }
 
-test('the setting: current allows (today), new refuses; a stored value wins; the key stays out of all()', () => {
+test('the setting: current allows (today), new refuses; a stored value wins; all() lists it per method', () => {
   const p = createSessionPrefs(tmpDir('vistaclair-gemini-prefs-'));
   assert.strictEqual(p.get('geminiWorkers', 'current'), true);
   assert.strictEqual(p.get('geminiWorkers', 'new'), false);
@@ -133,7 +133,7 @@ test('the setting: current allows (today), new refuses; a stored value wins; the
   p.set('geminiWorkers', 'current', false);
   assert.strictEqual(p.get('geminiWorkers', 'current'), false);
   assert.throws(() => p.set('geminiWorkers', 'new', 'yes'), /boolean/);
-  assert.ok(!('geminiWorkers' in p.all().perMethod));
+  assert.deepStrictEqual(p.all().perMethod.geminiWorkers, { current: false, new: false });
 });
 
 test('a run of a method whose setting is off refuses a Gemini launch and creates nothing', async () => {

@@ -54,12 +54,12 @@ test('global keys become rows with one cell, after the per-method rows', () => {
 test('an unknown key still gets a row (label falls back to the key); a third method gets a column', () => {
   const { methods, rows } = plain(paneApi().rowsOf({
     methods: ['current', 'new'],
-    perMethod: { geminiWorkers: { current: false, new: false, extra: true }, mystery: { current: 3, new: 4 } },
+    perMethod: { futureKey: { current: false, new: false, extra: true }, mystery: { current: 3, new: 4 } },
     global: { somethingNew: 'abc' },
   }));
   assert.deepStrictEqual(methods, ['current', 'new']);
-  const g = rows.find((r) => r.key === 'geminiWorkers');
-  assert.strictEqual(g.label, 'geminiWorkers');
+  const g = rows.find((r) => r.key === 'futureKey');
+  assert.strictEqual(g.label, 'futureKey');
   assert.deepStrictEqual(g.cells.map((c) => c.method), ['current', 'new', 'extra']);
   assert.strictEqual(rows.find((r) => r.key === 'mystery').cells.length, 2);
   const s = rows.find((r) => r.key === 'somethingNew');
@@ -135,4 +135,14 @@ test('apps.js wires the pane: nav item, pane, the prefs:sessions module, the loa
   assert.match(src, /id="setupPane-sessions"/);
   assert.match(src, /registerModule\('prefs:sessions'/);
   assert.match(src, /\/pro\/sessions-pane\.js/);
+});
+
+test('Gemini workers: a labelled on/off row with a cell per method, from the real store', () => {
+  const { createSessionPrefs } = require('../src/session-prefs');
+  const { rows } = plain(paneApi().rowsOf(plain(createSessionPrefs(home).all())));
+  const g = rows.find((r) => r.key === 'geminiWorkers');
+  assert.strictEqual(g.label, 'Gemini workers');
+  assert.strictEqual(g.scope, 'method');
+  assert.strictEqual(g.type, 'boolean');
+  assert.deepStrictEqual(g.cells, [{ method: 'current', value: true }, { method: 'new', value: false }]);
 });

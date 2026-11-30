@@ -8,6 +8,7 @@
   const LABELS = {
     workerRestartAt: ['Worker restart at', 'Context share (0 to under 1) at which a worker is restarted from its notes. 0 = never.'],
     doneNeedsVerified: ['Done needs verified', 'A worker report with status done is refused without a verified line.'],
+    geminiWorkers: ['Gemini workers', 'An orchestrator may launch workers on Gemini (agy). Off: such a launch is refused until the owner switches it on for that session.'],
     secondStartAsk: ['Ask at a second start', 'Starting a session where one already runs in the same folder asks: open the running one or start separately.'],
     pruneImagesDays: ['Prune images after (days)', 'Session folders lose their images after this many days. 0 = off.'],
     pruneFolderDays: ['Delete folders after (days)', 'Session folders are deleted after this many days. 0 = off.'],
