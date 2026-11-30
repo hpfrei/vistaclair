@@ -2,12 +2,18 @@
 // Rehearses the removal of a session method (docs/session-methods.md, "Removing a method"), in a temp copy of
 // the repo; the real tree is only read. Not a *.test.js and not part of `npm test`.
 //
-//   node test/method-removal-rehearsal.js <new|current> [--keep]
+//   node test/method-removal-rehearsal.js <new|current> [--keep] [--full]
 //
-// new      deletes what OWN.new lists (src/session-methods.js), looks for references left dangling, and runs the
-//          whole suite (the `test` script of package.json) in the copy.
-// current  runs the conformance suite and the method-new tests with VISTACLAIR_METHODS=new, then check (e) of
-//          the boundary test (the functions of the current method alone are used only inside it).
+// The same steps for both directions, driven by OWN.<direction> of src/session-methods.js:
+//   1. current only: boundary check (e) in the copy, before anything is deleted.
+//   2. delete what OWN lists: files, tests, the functions (from src/orchestration.js), the statement of
+//      OWN.block, and the lines; a listed name that is not found is a failure (the list is stale).
+//   3. look for references left dangling (a deleted path, or a deleted identifier in the masked code), then
+//      `node --check` of every edited file.
+//   4. run the tests. new: the whole suite (the `test` script of package.json). current: the conformance suite,
+//      the present test and the method-new tests, without VISTACLAIR_METHODS (current is gone from the code).
+//   --full  current: also run the whole suite in the copy and print its failures as INFORMATION (exit code
+//           unaffected): the size of the test port. (For new the whole suite is run anyway.)
 //
 // Exit: 0 all passed, 1 a failure, 2 a usage error.
 
@@ -17,15 +23,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { lineOf, mask, functionRange, objectAfter } = require('./session-methods-text');
 
 const REPO = path.join(__dirname, '..');
 const DIRECTIONS = ['new', 'current'];
-const USAGE = 'usage: node test/method-removal-rehearsal.js <new|current> [--keep]';
+const ORCH = 'src/orchestration.js';
+const USAGE = 'usage: node test/method-removal-rehearsal.js <new|current> [--keep] [--full]';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
-const rest = args.filter((a) => a !== '--keep');
-if (rest.length !== 1 || !DIRECTIONS.includes(rest[0]) || args.some((a) => a.startsWith('-') && a !== '--keep')) {
+const full = args.includes('--full');
+const rest = args.filter((a) => a !== '--keep' && a !== '--full');
+if (rest.length !== 1 || !DIRECTIONS.includes(rest[0]) || rest.some((a) => a.startsWith('-'))) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -127,19 +136,87 @@ function deleteOwn(copy, own) {
   return deleted;
 }
 
-function removeLines(copy, own) {
+// Whole lines covering text[a, b), the line break included.
+function wholeLines(text, a, b) {
+  const start = a > 0 ? text.lastIndexOf('\n', a - 1) + 1 : 0;
+  const nl = text.indexOf('\n', b);
+  return { start, end: nl < 0 ? text.length : nl + 1 };
+}
+
+// The code of OWN.<dir> (functions, the block statement, lines), deleted from the copy. Every range is located on
+// the original text of its file and the ranges are cut together, so line numbers in the output are original ones.
+// Returns the identifiers that no longer exist and the files that were edited.
+function deleteCode(copy, own) {
+  const edits = new Map(); // file -> [{ start, end, label }]
+  const texts = new Map();
+  const add = (file, r, label) => { if (!edits.has(file)) edits.set(file, []); edits.get(file).push({ ...r, label }); };
+  const textOf = (file) => {
+    if (!texts.has(file)) {
+      const abs = path.join(copy, file);
+      texts.set(file, fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null);
+    }
+    return texts.get(file);
+  };
+  const ids = [];
+  const orch = textOf(ORCH);
+  const masked = orch == null ? null : mask(orch);
+  if (own.functions.length || own.block) {
+    if (orch == null) fail(`stale list: ${ORCH} does not exist (functions / block of OWN)`);
+  }
+  if (orch != null) {
+    for (const f of own.functions) {
+      const r = functionRange(orch, masked, f);
+      if (!r) { fail(`stale list: function ${f} is not found in ${ORCH} (OWN.functions)`); continue; }
+      const lines = wholeLines(orch, r.start, r.end);
+      add(ORCH, lines, `function ${f}`);
+      ids.push(f);
+    }
+    if (own.block) {
+      const re = new RegExp(`\\bconst ${own.block.replace(/[$]/g, '\\$&')} = \\{`);
+      const m = re.exec(masked);
+      const o = m && objectAfter(orch, masked, re);
+      if (!o) fail(`stale list: the statement "const ${own.block} = {" is not found in ${ORCH} (OWN.block)`);
+      else {
+        const lines = wholeLines(orch, m.index, o.end);
+        if (!/^\s*;?\s*\n?$/.test(orch.slice(o.end, lines.end))) fail(`${ORCH}:${lineOf(orch, o.end)}: the statement of ${own.block} does not end its line`);
+        else { add(ORCH, lines, `block ${own.block}`); ids.push(own.block); }
+      }
+    }
+  }
   for (const { file, has } of own.lines) {
-    const abs = path.join(copy, file);
-    if (!fs.existsSync(abs)) { fail(`stale list: ${file} does not exist (lines has ${JSON.stringify(has)})`); continue; }
-    const lines = fs.readFileSync(abs, 'utf8').split('\n');
-    const keepLines = [];
+    const text = textOf(file);
+    if (text == null) { fail(`stale list: ${file} does not exist (lines has ${JSON.stringify(has)})`); continue; }
     let n = 0;
-    for (const l of lines) {
-      if (l.includes(has)) { n++; out(`  removed from ${file}: ${l.trim().slice(0, 160)}`); } else keepLines.push(l);
+    let pos = 0;
+    for (const l of text.split('\n')) {
+      const end = pos + l.length;
+      if (l.includes(has)) { add(file, { start: pos, end: Math.min(end + 1, text.length) }, `line ${JSON.stringify(has)}`); n++; }
+      pos = end + 1;
     }
     if (!n) fail(`stale list: no line of ${file} contains ${JSON.stringify(has)}`);
-    else fs.writeFileSync(abs, keepLines.join('\n'));
   }
+  const edited = [];
+  for (const [file, list] of edits) {
+    const text = texts.get(file);
+    list.sort((x, y) => x.start - y.start || y.end - x.end);
+    const cuts = [];
+    for (const e of list) {
+      const outer = cuts.find((c) => e.start >= c.start && e.end <= c.end);
+      const span = `${file}:${lineOf(text, e.start)}-${lineOf(text, Math.max(e.start, e.end - 1))}`;
+      out(`  deleted ${e.label}: ${span}${outer ? ` (inside ${outer.label})` : ''}`);
+      if (!outer) cuts.push(e);
+    }
+    let next = text;
+    for (const c of [...cuts].reverse()) {
+      let end = c.end;
+      // a blank line left on both sides of the cut: drop one
+      if (next.slice(0, c.start).endsWith('\n\n') && next[end] === '\n') end++;
+      next = next.slice(0, c.start) + next.slice(end);
+    }
+    fs.writeFileSync(path.join(copy, file), next);
+    edited.push(file);
+  }
+  return { ids, edited };
 }
 
 // ---- dangling references -----------------------------------------------------------------------------
@@ -188,17 +265,57 @@ function scan(files, copy, needles) {
   return hits;
 }
 
-function danglingCheck(copy, deleted) {
-  const needles = needlesOf(deleted);
+// The files the other methods own (their OWN.files, expanded in the copy): not scanned. Their identifiers live
+// in their own module scope, so a same-named function there (the new method has its own agyOrchestratorNote)
+// is not a reference to the deleted one.
+function otherMethodFiles(copy, OWN) {
+  const rels = [];
+  for (const d of DIRECTIONS.filter((x) => x !== direction)) {
+    for (const item of (OWN[d] && OWN[d].files) || []) for (const h of expand(copy, item)) rels.push({ rel: h.rel, dir: h.dir });
+  }
+  return (f) => { const r = rel(copy, f); return rels.some((x) => (x.dir ? r.startsWith(`${x.rel}/`) : r === x.rel)); };
+}
+
+function codeFiles(copy) {
   const code = [];
   for (const d of ['src', 'lib', 'public', 'platform/src', 'platform/public', 'bin']) {
     walk(path.join(copy, d), ['.js', '.html', '.css', '.json'], (p) => rel(copy, p) === 'public/vendor', code);
   }
   for (const f of ['server.js', 'package.json']) if (fs.existsSync(path.join(copy, f))) code.push(path.join(copy, f));
-  const files = code.filter((f) => rel(copy, f) !== 'src/session-methods.js');
-  out(`scanned ${files.length} files (src/session-methods.js, node_modules, public/vendor excluded)`);
+  return code.filter((f) => rel(copy, f) !== 'src/session-methods.js');
+}
+
+// A deleted identifier (a block name, a function name) still named in the masked code (comments, strings and
+// template text blanked) of the shared files: a reference that now dangles.
+function identifierCheck(copy, files, ids) {
+  const re = new RegExp(`(?<![\\w$])(${ids.map((i) => i.replace(/[$]/g, '\\$&')).join('|')})(?![\\w$])`);
+  const hits = [];
+  for (const f of files) {
+    let text;
+    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const lines = (f.endsWith('.js') ? mask(text) : text).split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const m = re.exec(lines[i]);
+      if (m) hits.push({ file: rel(copy, f), line: i + 1, name: m[1] });
+    }
+  }
+  return hits;
+}
+
+function danglingCheck(copy, deleted, ids, isOther) {
+  const all = codeFiles(copy);
+  const files = all.filter((f) => !isOther(f));
+  out(`scanned ${files.length} files (src/session-methods.js, node_modules, public/vendor and the files of the other methods excluded: ${all.length - files.length})`);
+  if (ids.length) {
+    out(`  identifiers: ${ids.join(', ')} (masked code: comments and strings do not count)`);
+    const ih = identifierCheck(copy, files, ids);
+    if (!ih.length) out('  no dangling identifier');
+    for (const h of ih) fail(`${h.file}:${h.line}: names ${h.name}`);
+  }
+  if (!deleted.length) return;
+  const needles = needlesOf(deleted);
   const hits = scan(files, copy, needles);
-  if (!hits.length) out('  no dangling reference');
+  if (!hits.length) out('  no dangling reference to a deleted path');
   for (const h of hits) fail(`${h.file}:${h.line}: names ${h.name}`);
 
   const docs = [];
@@ -214,6 +331,16 @@ function danglingCheck(copy, deleted) {
     for (const h of dh.slice(cap)) per[h.file] = (per[h.file] || 0) + 1;
     out(`  ... ${dh.length - cap} more: ${Object.entries(per).map(([f, n]) => `${f} x${n}`).join(', ')}`);
   }
+}
+
+function syntaxCheck(copy, files) {
+  let ok = true;
+  for (const f of files.filter((x) => x.endsWith('.js'))) {
+    const r = spawnSync(process.execPath, ['--check', f], { cwd: copy, encoding: 'utf8' });
+    if (r.status === 0) out(`  node --check ${f}: ok`);
+    else { ok = false; fail(`node --check ${f}: ${(r.stderr || '').trim().split('\n').filter(Boolean).slice(0, 4).join(' | ')}`); }
+  }
+  return ok;
 }
 
 // ---- running node --test -------------------------------------------------------------------------------
@@ -278,9 +405,14 @@ function parseTap(file, copy) {
       const f = loc[1].replace(/:\d+:\d+$/, '');
       failedFiles.add(path.isAbsolute(f) ? rel(copy, f) : f);
     }
+    if (cur.scalar) { // the lines of `error: |-`: the first one that is not blank
+      if (/^ {4,}\S/.test(l)) { cur.error = l.trim().slice(0, 200); cur.scalar = false; continue; }
+      if (!/^\s*$/.test(l)) cur.scalar = false; // another key: the error text was all blank
+    }
     const er = l.match(/^\s+error: (.*)$/);
-    if (er) cur.error = er[1].slice(0, 200);
-    else if (cur.error === '|-' || cur.error === '|') cur.error = l.trim().slice(0, 200); // a block scalar: its first line
+    if (er) {
+      if (/^\|[-+]?$/.test(er[1])) { cur.error = ''; cur.scalar = true; } else cur.error = er[1].replace(/^'(.*)'$/, '$1').slice(0, 200);
+    }
   }
   return { sum, skips, failedTests, failedFiles: [...failedFiles].sort() };
 }
@@ -290,7 +422,9 @@ function tail(file, n) {
 }
 
 // One `node --test` run in the copy, with its reports, the skip rule and the re-run of failing files.
-async function testRun({ name, argv, copy, tmp, env, n, minPassed = 0 }) {
+// info: the run is reported but its failures do not count and failing files are not re-run.
+// removed: the method that is gone; needs()-skips may name only it, and only the others may be registered.
+async function testRun({ name, argv, copy, tmp, env, n, minPassed = 0, info = false, removed = null }) {
   const specLog = path.join(tmp, `r${n}.spec.log`);
   const tapFile = path.join(tmp, `r${n}.tap`);
   out('');
@@ -327,13 +461,18 @@ async function testRun({ name, argv, copy, tmp, env, n, minPassed = 0 }) {
   out(`skipped by needs(): ${byMethod.size ? [...byMethod].map(([m, c]) => `${m} x${c}`).join(', ') : '(none)'}`);
   for (const [m, c] of byMethod) {
     if (present.includes(m)) runFailures.push(`run ${n}: ${c} test(s) skipped as "needs method ${m}" although ${m} is registered`);
+    if (removed && m !== removed) runFailures.push(`run ${n}: ${c} test(s) skipped as "needs method ${m}"; only the removed method ${removed} may be named`);
+  }
+  if (removed) {
+    const want = DIRECTIONS.filter((d) => d !== removed);
+    if (JSON.stringify([...present].sort()) !== JSON.stringify(want)) runFailures.push(`run ${n}: registered methods are ${JSON.stringify(present)}, expected ${JSON.stringify(want)}`);
   }
 
   // Failing files are re-run once alone: a pass is a timing flake, not a failure.
   let flakes = 0;
   const stillFailing = [];
   if (tap.failedFiles.length) out(`failing test files: ${tap.failedFiles.join(', ')}`);
-  for (const f of tap.failedFiles) {
+  for (const f of info ? [] : tap.failedFiles) {
     const re = spawnSync(process.execPath, ['--test', f], { cwd: copy, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (re.status === 0) { out(`re-run alone: ${f}: passed (counted as a flake)`); flakes++; } else {
       out(`re-run alone: ${f}: failed again (a failure)`);
@@ -341,7 +480,8 @@ async function testRun({ name, argv, copy, tmp, env, n, minPassed = 0 }) {
       stillFailing.push(f);
     }
   }
-  if (!tap.failedFiles.length) out('re-runs: none needed');
+  if (info) out('re-runs: none (information run)');
+  else if (!tap.failedFiles.length) out('re-runs: none needed');
   for (const f of stillFailing) runFailures.push(`run ${n}: ${f} fails (and failed again alone)`);
 
   const failedUnattributed = (sum.fail || 0) > 0 && !tap.failedFiles.length;
@@ -353,8 +493,13 @@ async function testRun({ name, argv, copy, tmp, env, n, minPassed = 0 }) {
     runFailures.push(`run ${n}: node exited ${r.code} with no failing test reported${r.stderr ? ` (${r.stderr.trim().split('\n').slice(-1)[0]})` : ''}`);
   }
   if (flakes) out(`${flakes} file(s) failed only under load (flake): the suite counts as passed for them`);
+  if (info) {
+    out(`run ${n}: information only (the exit code is not affected)${runFailures.length ? `; its problems: ${runFailures.join('; ')}` : ''}`);
+    return tap;
+  }
   out(runFailures.length ? `run ${n}: FAIL` : `run ${n}: ok`);
   for (const f of runFailures) failures.push(f);
+  return tap;
 }
 
 function testScriptArgs(copy) {
@@ -385,39 +530,57 @@ async function main() {
     for (const f of info.copied) out(`  working tree: ${f}`);
 
     const { OWN } = require(path.join(copy, 'src', 'session-methods.js'));
-    const own = OWN[direction];
 
-    if (direction === 'new') {
-      out('');
-      out('deleted paths:');
-      const deleted = deleteOwn(copy, own);
-      out('removed lines:');
-      if (!own.lines.length) out('  (none listed)');
-      removeLines(copy, own);
-      out('');
-      out('dangling references:');
-      danglingCheck(copy, deleted);
-      const argv = testScriptArgs(copy);
-      if (argv) await testRun({ name: 'the whole suite, method new removed', argv, copy, tmp, env: envFor({}), n: 1, minPassed: 1 });
-    } else {
-      out('');
-      out('env for run 1: VISTACLAIR_METHODS=new (only the new method registers)');
+    const own = { files: [], tests: [], lines: [], block: null, functions: [], ...OWN[direction] };
+    let n = 0;
+
+    if (own.functions.length) {
       await testRun({
-        name: 'conformance, present, method-new tests; only new registered',
-        argv: ['--test', 'test/session-methods-conformance.test.js', 'test/session-methods-present.test.js', 'test/method-new-*.test.js'],
-        copy, tmp, env: envFor({ VISTACLAIR_METHODS: 'new' }), n: 1, minPassed: 1,
-      });
-      await testRun({
-        name: 'boundary check (e): functions of the current method alone',
+        name: `boundary check (e) before the deletion: the functions of ${direction} alone`,
         argv: ['--test', '--test-name-pattern=\\(e\\)', 'test/session-methods-boundary.test.js'],
-        copy, tmp, env: envFor({}), n: 2, minPassed: 1,
+        copy, tmp, env: envFor({}), n: ++n, minPassed: 1,
       });
+    }
+
+    out('');
+    out('deleted paths:');
+    const deleted = deleteOwn(copy, own);
+    if (!deleted.length) out('  (none listed)');
+    out('deleted code and lines:');
+    if (!own.functions.length && !own.block && !own.lines.length) out('  (none listed)');
+    const { ids, edited } = deleteCode(copy, own);
+    out('');
+    out('dangling references:');
+    danglingCheck(copy, deleted, ids, otherMethodFiles(copy, OWN));
+    out('');
+    out('syntax of the edited files:');
+    if (!edited.length) out('  (no file edited)');
+    const syntaxOk = syntaxCheck(copy, edited);
+
+    if (!syntaxOk) out('the tests are not run: an edited file does not parse');
+    else if (direction === 'new') {
+      const argv = testScriptArgs(copy);
+      if (argv) await testRun({ name: 'the whole suite, method new removed', argv, copy, tmp, env: envFor({}), n: ++n, minPassed: 1, removed: 'new' });
+    } else {
+      await testRun({
+        name: `conformance, present, method-new tests; ${direction} removed, VISTACLAIR_METHODS unset`,
+        argv: ['--test', 'test/session-methods-conformance.test.js', 'test/session-methods-present.test.js', 'test/method-new-*.test.js'],
+        copy, tmp, env: envFor({}), n: ++n, minPassed: 1, removed: direction,
+      });
+      if (full) {
+        const argv = testScriptArgs(copy);
+        if (argv) {
+          const tap = await testRun({ name: `the whole suite, method ${direction} removed (information)`, argv, copy, tmp, env: envFor({}), n: ++n, info: true });
+          out('');
+          out(`the test port: ${tap.sum.fail || 0} failing tests in ${tap.failedFiles.length} files (of ${tap.sum.tests ?? '?'} tests, ${tap.sum.pass ?? '?'} pass, ${tap.sum.cancelled || 0} cancelled)`);
+          for (const f of tap.failedFiles) out(`  ${f}`);
+        }
+      }
       out('');
       out('NOT exercised by this rehearsal:');
-      out(`  - the functions of OWN.current.functions are not deleted: ${own.functions.join(', ')}`);
-      out('    and neither is the CURRENT block of src/orchestration.js; check (e) proves that no reference to them');
-      out('    stands outside it, not that the tree runs without them.');
-      out('  - pre-build tests that drive the current method (e.g. test/orchestration.test.js) are not run.');
+      out(`  - the pre-build tests that drive the ${direction} method (e.g. test/orchestration.test.js) are not run:`);
+      out('    in a real removal they are ported to the remaining method first (--full sizes that port).');
+      out('  - the per-method settings of src/session-prefs.js still name both methods.');
     }
   } catch (e) {
     fail(`rehearsal aborted: ${e && e.stack ? e.stack.split('\n').slice(0, 4).join(' | ') : e}`);
