@@ -162,9 +162,12 @@ function handleMessage(ws, msg, bc) {
       try {
         const prefs = sessionPrefs();
         prefs.set(msg.key, msg.method ?? null, msg.value);
-        bc.broadcast({ type: 'prefs:sessions', ...prefs.all() });
+        // A reqId (the Setup pane) is echoed as `ack`, like app:settings:set.
+        const ack = msg.reqId ? { ack: { reqId: msg.reqId, key: msg.key } } : {};
+        bc.broadcast({ type: 'prefs:sessions', ...prefs.all(), ...ack });
       } catch (e) {
-        send({ type: 'chat:error', text: e.message });
+        if (msg.reqId) send({ type: 'prefs:sessions:error', reqId: msg.reqId, error: e.message });
+        else send({ type: 'chat:error', text: e.message });
       }
       break;
     }

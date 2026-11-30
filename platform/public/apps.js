@@ -4144,6 +4144,7 @@
         <div class="setup-nav-group-label">AI</div>
         <button class="setup-nav-item" data-tab="ai-config"><span class="setup-nav-ico">&#10022;</span><span class="setup-nav-label">AI Config</span><span class="setup-nav-status" data-status-tab="ai-config"></span></button>
         <button class="setup-nav-item" data-tab="memory"><span class="setup-nav-ico">&#9106;</span><span class="setup-nav-label">Memory</span><span class="setup-nav-status" data-status-tab="memory"></span></button>
+        <button class="setup-nav-item" data-tab="sessions"><span class="setup-nav-ico">&#9638;</span><span class="setup-nav-label">Sessions</span></button>
       </nav>
       <div class="setup-main">
       <div id="setupChecklist" class="setup-checklist" style="display:none;"></div>
@@ -4786,6 +4787,19 @@
           </div>
         </div>
 
+        <!-- SESSIONS TAB -->
+        <div class="setup-pane" id="setupPane-sessions">
+          <div class="setup-pane-intro">
+            <h3>Sessions</h3>
+            <p>Settings of the CLI and Agent SDK sessions. A setting that differs per session method has one column per method; the rest apply to every method. A change applies at once.</p>
+          </div>
+          <div class="setup-section">
+            <div class="setup-section-title">Session settings</div>
+            <div id="sessionsPaneBody" class="sp-body"><div class="setup-hint">Loading&hellip;</div></div>
+            <div id="sessionsPaneStatus" class="setup-status"></div>
+          </div>
+        </div>
+
         <!-- MEMORY TAB -->
         <div class="setup-pane" id="setupPane-memory">
           <div class="setup-pane-intro">
@@ -4871,6 +4885,7 @@
         if (tab.dataset.tab === 'tools-access') { renderToolsAccessSummary(); renderAppDeps(); sendWs({ type: 'app:deps:get' }); }
         if (tab.dataset.tab === 'ai-config') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:media:catalog:get' }); sendWs({ type: 'app:translateKey:get' }); sendWs({ type: 'app:mapsKey:get' }); sendWs({ type: 'app:braveKey:get' }); sendWs({ type: 'app:elevenlabsKey:get' }); }
         if (tab.dataset.tab === 'memory') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:memory:status' }); }
+        if (tab.dataset.tab === 'sessions') openSessionsPane();
       }
     });
 
@@ -6104,6 +6119,50 @@
     if (input) input.value = '';
     const text = msg.configured ? label + ' key saved' : label + ' key cleared';
     if (!setupGroupOk(name, text)) setupFeedback(name + 'Status', 'saved', text);
+  }
+
+  // --- Setup → Sessions (sessions-pane.js, loaded on first use) ---
+  // prefs:sessions:set carries a reqId; the server echoes it as `ack` on its
+  // prefs:sessions broadcast, or answers prefs:sessions:error { reqId, error }.
+  let sessionsPaneLoad = null;
+  let sessionsAnswer = null;
+  function loadSessionsPane() {
+    if (window.sessionsPane) return Promise.resolve(window.sessionsPane);
+    if (!sessionsPaneLoad) {
+      sessionsPaneLoad = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = '/pro/sessions-pane.js';
+        el.onload = () => resolve(window.sessionsPane);
+        el.onerror = () => { sessionsPaneLoad = null; reject(new Error('could not load the Sessions pane')); };
+        document.head.appendChild(el);
+      });
+    }
+    return sessionsPaneLoad;
+  }
+  function renderSessionsPane() {
+    const body = document.getElementById('sessionsPaneBody');
+    if (!body || !sessionsAnswer) return;
+    loadSessionsPane().then((sp) => {
+      sp.render(body, sessionsAnswer, {
+        sendWs, escHtml,
+        newReq: setupNewReq, feedback: setupFeedback, fbSpan: setupFbSpan, fbRestore: setupFbRestore,
+        syncControl: setupSyncControl, revertControl: setupRevertControl,
+      });
+    }, (err) => setupFeedback('sessionsPaneStatus', 'error', err.message));
+  }
+  function openSessionsPane() {
+    renderSessionsPane();
+    sendWs({ type: 'prefs:sessions:get' });
+  }
+  function onSessionsMessage(msg) {
+    if (msg.type === 'prefs:sessions:error') {
+      if (!setupReqFail(msg.reqId, msg.error)) setupFeedback('sessionsPaneStatus', 'error', msg.error || 'Not saved');
+      return;
+    }
+    if (msg.type !== 'prefs:sessions') return;
+    sessionsAnswer = msg;
+    renderSessionsPane();
+    if (msg.ack && msg.ack.reqId) setupReqOk(msg.ack.reqId);
   }
 
   function handleMessage(msg) {
@@ -8775,6 +8834,7 @@
   // Register with vistaclair's generic extension API
   const { registerModule, registerView } = window.dashboard;
   registerModule('app:', handleMessage);
+  registerModule('prefs:sessions', onSessionsMessage);
   registerView('apps', render);
   // The host exists from the start, so a Desks window of an app tab has its
   // Reopen even before the Apps view was opened.
