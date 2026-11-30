@@ -156,6 +156,8 @@ const { LATE_RE } = require('./ask-lifecycle');
 const agyConfig = require('./agy-worker-config');
 const agyAuth = require('./agy-auth');
 const { createMethods } = require('./session-methods');
+const { createSessionPrefs } = require('./session-prefs');
+const { launchDirOf } = require('./launch-dir');
 const { resolveAgyModel, isAgyModelName, agyNamesText, NEON_MODEL } = require('./agy-session');
 
 // How many workers of a run may run at once: run.maxWorkers, set by the owner
@@ -583,7 +585,9 @@ function agyOrchestratorNote(run) {
   ].join('\n');
 }
 
-function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dataHome, control = null, credentials = null, models = null, fallbackEngine = null, pushDebounceMs = PUSH_DEBOUNCE_MS, relayFallbackMs = RELAY_FALLBACK_MS, overlapCheckMs = OVERLAP_CHECK_MS, watchCheckMs = WATCH_CHECK_MS, waitPeerMs = WAIT_PEER_MS, ownerUnansweredMs = OWNER_UNANSWERED_MS, watchRepeatMs = WATCH_REPEAT_MS, quietValveMs = QUIET_VALVE_MS, refreshTimeoutMs = REFRESH_TIMEOUT_MS, agyAuthStatus = null }) {
+function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dataHome, control = null, credentials = null, models = null, fallbackEngine = null, pushDebounceMs = PUSH_DEBOUNCE_MS, relayFallbackMs = RELAY_FALLBACK_MS, overlapCheckMs = OVERLAP_CHECK_MS, watchCheckMs = WATCH_CHECK_MS, waitPeerMs = WAIT_PEER_MS, ownerUnansweredMs = OWNER_UNANSWERED_MS, watchRepeatMs = WATCH_REPEAT_MS, quietValveMs = QUIET_VALVE_MS, refreshTimeoutMs = REFRESH_TIMEOUT_MS, agyAuthStatus = null, sessionPrefs = null }) {
+  // Session settings (src/session-prefs.js), per method; read per use.
+  const prefs = sessionPrefs || createSessionPrefs(dataHome);
   // Which Claude credentials exist: { apiKey, subscription }. Read per ask.
   const claudeCredentials = credentials || (() => require('./capabilities').claudeCredentials(dataHome));
   // The engine of a new session nobody named one for: 'sdk' | 'terminal'
@@ -593,7 +597,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const modelCatalog = models || (() => require('./capabilities').listModelsWithAvailability(dataHome));
   // --- Session methods (src/session-methods.js; docs/session-methods.md) ---
   // The current method, registered in place: its members are today's code.
-  const CURRENT = { name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false };
+  const CURRENT = { name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current' };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
   methods.loadOwn({ dataHome, coreRoot });
@@ -729,7 +733,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // Resolves { mode, engine, auth, model, modelMap } (the asked ones filled in;
   // auth null for a CLI terminal; model only for an orchestrator), plus
   // `method` when `askMethod` offered it, or null when cancelled.
-  async function askMode({ cwd, title, mode = null, engine, auth = null, askMethod = false, method = null }) {
+  async function askMode({ cwd, title, mode = null, engine, auth = null, askMethod = false, method = null, askSecond = false }) {
     const questions = [];
     let description = null;
     let onlyAuth = null;
@@ -777,6 +781,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const offerAgy = mode !== 'simple' && !!agy && agy !== 'not-installed';
     // Nothing to ask: the mode was given, a terminal or one credential.
     if (!questions.length && !offerAgy && !offerMethod) return { mode, engine, auth: auth || onlyAuth, model: null, modelMap: null };
+    // A manual start in a directory that already has a running session also
+    // offers it (`newCli.running`); only a form drawn anyway gets it.
+    const running = askSecond ? runningInDir(cwd) : [];
     const targets = remapTargets();
     let defaultModel = 'opus';
     try { defaultModel = require('./capabilities').getCliModelPref(dataHome) || 'opus'; } catch { /* the fallback */ }
@@ -795,6 +802,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       remapTargets: targets,
       labels: { engine: ENGINE_LABELS, auth: AUTH_LABELS, mode: { simple: 'Simple CLI', orchestrator: 'Orchestrator CLI' } },
       ...(offerMethod ? { methods: methods.list().map(({ name, label, detail, oneSessionKind }) => ({ name, label, detail, oneSessionKind })), method } : {}),
+      ...(running.length ? { running } : {}),
     };
     let answer;
     try {
@@ -806,6 +814,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       });
     } catch { return null; }
     if (!Array.isArray(answer) || answer.some(a => a?.id === '_cancelled')) return null;
+    // The second start: a running session of the list is opened instead (the other answers do not matter); 'separate' starts a new one.
+    const second = answer.find(a => a?.id === 'second')?.answer;
+    if (typeof second === 'string' && running.some(r => r.tabId === second) && mgr.sessions.get(second)?.running) return { open: second };
+    const separate = second === 'separate';
     // B1: the picked method; one that has a single session kind needs no mode answer.
     let chosen = null;
     if (offerMethod) {
@@ -829,7 +841,26 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const picked = String(answer.find(a => a?.id === 'model')?.answer || '');
     const model = mode === 'orchestrator' && (ORCHESTRATOR_MODELS.some(m => m.value === picked) || picked === AGY_ORCHESTRATOR.value) ? picked : null;
     const modelMap = parseModelMap(answer.find(a => a?.id === 'modelMap')?.answer, targets);
-    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap, ...(offerMethod && chosen ? { method: chosen.name } : {}) };
+    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap, ...(offerMethod && chosen ? { method: chosen.name } : {}), ...(separate ? { separate: true } : {}) };
+  }
+
+  // The running sessions of the launch directory of `cwd` that a second start
+  // may open instead: not hidden, not a worker, not an add-on tab.
+  // The same defaults as createMethods uses for the launch directory.
+  const launchDirOpts = { appsDir: process.env.VISTACLAIR_APPS_DIR || path.join(coreRoot, 'vistaclair-apps'), worktreesDir: path.join(dataHome, 'data', 'worktrees'), coreRoot };
+  function runningInDir(cwd) {
+    const dir = launchDirOf(cwd, launchDirOpts);
+    if (!dir) return [];
+    const out = [];
+    for (const [tabId, s] of mgr.sessions) {
+      if (!s?.running || s.hidden || s.external) continue;
+      const stamp = stampOf(s);
+      if (stamp?.role === 'worker') continue;
+      const there = launchDirOf(s.cwd, launchDirOpts);
+      if (!there || there !== dir) continue;
+      out.push({ tabId, title: s.title || tabId, kind: stamp?.role === 'orchestrator' ? 'orchestrator' : 'simple', engine: s.getSettings?.().engine || 'cli' });
+    }
+    return out;
   }
 
   // --- Runs ---
@@ -1070,23 +1101,29 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // Change): the role starts a fresh transcript, so the resume is dropped;
     // an explicit 'simple' keeps it.
     if (!mode && engine === 'sdk') mode = 'orchestrator';
+    // A manual start (askMethod) in a directory with a running session asks whether to open that one (setting secondStartAsk).
+    const askSecond = opts.askMethod === true && prefs.get('secondStartAsk') === true;
+    let separate = false;
     if (!mode || (engine === 'sdk' && !auth) || askMethod) {
       // One pending question per target: a double click joins the open ask.
       const key = opts.tabId || `cwd:${opts.cwd}`;
       if (!pendingAsks.has(key)) {
-        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth, askMethod, method }).finally(() => pendingAsks.delete(key)));
+        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth, askMethod, method, askSecond }).finally(() => pendingAsks.delete(key)));
       } else {
         return { cancelled: true, duplicate: true };
       }
       const picked = await pendingAsks.get(key);
       if (!picked) return { cancelled: true };
+      if (picked.open) return { tabId: picked.open, existing: true };   // nothing launched, remembered or resized
+      separate = picked.separate === true;
       ({ mode, auth } = picked);
       model = picked.model || model;
       modelMap = picked.modelMap || null;
       if (askMethod && picked.method) { method = picked.method; methods.remember(opts.cwd, method); }
     }
     if (engine !== 'sdk') auth = null;
-    const tabId = opts.tabId || mgr.nextTabId();
+    // 'Separate': the fixed tab is a running session, so this start gets a fresh tab.
+    const tabId = (separate && opts.tabId && mgr.sessions.get(opts.tabId)?.running) ? mgr.nextTabId() : opts.tabId || mgr.nextTabId();
     const { auth: _a, ...callerSettings } = opts.settings || {};
     // The dialog's picks: the routing covers the session, and a run's members
     // through the stamps; the model is the orchestrator's alone (prepareRun
@@ -2256,13 +2293,41 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   }
 
   // An agy member's API-equivalent cost (its billed cost is 0): the higher of the
-  // live session's and its folder's transcript total, so a closed member keeps it;
+  // live session's and its folder's transcript total and the stored one
+  // (persistFolderTotals: the folder may be deleted), so a closed member keeps it;
   // {} when there is none.
-  function apiCostOf(session, dir, key = 'apiCost') {
+  function apiCostOf(session, dir, key = 'apiCost', stored = 0) {
     const live = Number.isFinite(session?.apiUsd) ? session.apiUsd : 0;
     const folder = dir ? transcriptTotals(dir).apiUsd || 0 : 0;
-    const usd = Math.max(live, folder);
+    const kept = Number.isFinite(stored) ? stored : 0;
+    const usd = Math.max(live, folder, kept);
     return usd > 0 ? { [key]: usd } : {};
+  }
+
+  // Before a member's folder is deleted: keeps the folder's transcript totals in
+  // run.json (the higher of stored and folder). { runId, member, costUsd, apiUsd },
+  // or null when no run member owns the folder.
+  function persistFolderTotals(sessionDir) {
+    if (!sessionDir) return null;
+    const target = path.resolve(sessionDir);
+    for (const { runId } of listRuns()) {
+      const run = getRun(runId);
+      if (!run) continue;
+      const w = run.workers.find(x => x.sessionDir && path.resolve(x.sessionDir) === target);
+      const orch = !w && path.resolve(orchestratorDir(run)) === target;
+      if (!w && !orch) continue;
+      const t = transcriptTotals(target);
+      const costUsd = Number.isFinite(t.costUsd) ? t.costUsd : 0;
+      const apiUsd = Number.isFinite(t.apiUsd) ? t.apiUsd : 0;
+      const holder = w || run;
+      const [costKey, apiKey] = w ? ['costUsd', 'apiUsd'] : ['orchestratorCost', 'orchestratorApiUsd'];
+      let rose = false;
+      if (costUsd > (holder[costKey] || 0)) { holder[costKey] = costUsd; rose = true; }
+      if (apiUsd > (holder[apiKey] || 0)) { holder[apiKey] = apiUsd; rose = true; }
+      if (rose) saveRun(run);
+      return { runId, member: w ? w.name : 'orchestrator', costUsd: holder[costKey] || 0, apiUsd: holder[apiKey] || 0 };
+    }
+    return null;
   }
 
   // The method a start in `cwd` takes without the modal (its launch directory's).
@@ -2298,7 +2363,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       orchestratorTabId: orch?.tabId || null,
       orchestratorState: memberState(orch?.session, null),
       orchestratorCost: costOf(orch?.session, run.orchestratorCost, run.engine === 'sdk' ? orchestratorDir(run) : null),
-      ...apiCostOf(orch?.session, run.orchestratorEngine === 'agy' || run.engine === 'sdk' ? orchestratorDir(run) : null, 'orchestratorApiCost'),
+      ...apiCostOf(orch?.session, run.orchestratorEngine === 'agy' || run.engine === 'sdk' ? orchestratorDir(run) : null, 'orchestratorApiCost', run.orchestratorApiUsd),
       // An orchestrator on agy (neon): its engine, a blocked state, a turn-cap hold.
       ...(run.orchestratorEngine === 'agy' ? { orchestratorEngine: 'agy', orchestratorBlocked: run.orchestratorBlocked || null, orchestratorHeld: !!run.agyTurns?.held } : {}),
       compactions: run.compactions || 0,
@@ -2328,7 +2393,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           model: w.model || live?.session.getSettings().model || null,
           state: memberState(live?.session, w),
           cost: costOf(live?.session, w.costUsd, run.engine === 'sdk' ? w.sessionDir : null),
-          ...apiCostOf(live?.session, w.sessionDir || null),
+          ...apiCostOf(live?.session, w.sessionDir || null, 'apiCost', w.apiUsd),
           cwd: w.cwd, branch: w.branch, launchedAt: w.launchedAt, exitedAt: w.exitedAt, lastReport: reportView(w, live),
           landing: landingOfWorker(run, w),
           paused: !!w.paused, abandoned: !!w.abandoned,
@@ -4600,6 +4665,11 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const { session, stamp, run } = callerRun(instanceId, 'worker');
     const w = run.workers.find(x => x.id === stamp.workerId);
     if (!w) throw new Error('worker not found in run');
+    // B20: a method that wants it refuses a done without verified, before anything is stored.
+    const method = methodOf(run);
+    if (status === 'done' && !String(verified ?? '').trim() && method && prefs.get('doneNeedsVerified', method.prefs) === true) {
+      throw new Error('done needs "verified": the command you ran and its result, or "none: <why>"');
+    }
     w.lastReport = { status: status || 'update', summary: summary || '', filesChanged: filesChanged || [], verified: verified || '', open: open || '', at: new Date().toISOString() };
     // Every report's `open`, for the seed of the next refresh.
     if (w.lastReport.open) w.opens = [...(w.opens || []), { at: w.lastReport.at, status: w.lastReport.status, open: clip(w.lastReport.open, 4000) }].slice(-20);
@@ -5638,7 +5708,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, registerHostProvider, hostList, openMirrorRun,
-    writeSeed, dropRetiredEntries, methodFor,
+    writeSeed, dropRetiredEntries, methodFor, persistFolderTotals,
     MAX_WORKERS, DEFAULT_MAX_WORKERS, MIN_WORKER_LIMIT, MAX_WORKER_LIMIT, MAX_SUBAGENTS, WORKER_AGENTS,
   };
 }

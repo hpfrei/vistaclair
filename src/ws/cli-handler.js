@@ -99,6 +99,7 @@ function handleMessage(ws, msg, bc) {
       const cols = msg.cols || 80;
       const rows = msg.rows || 24;
       const reply = (data) => { if (ws.readyState === WebSocket.OPEN) send({ type: 'cli:opened', reqId: msg.reqId || null, ...data }); };
+      // The result is spread into cli:opened: opening the running session of a second start is { tabId, existing: true }.
       bc.orchestration.openCli({
         cwd: msg.cwd, cols, rows, autoMemory: msg.autoMemory === true,
         ...(msg.engine === 'cli' || msg.engine === 'sdk' ? { engine: msg.engine } : {}),

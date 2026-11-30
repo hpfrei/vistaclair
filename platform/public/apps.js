@@ -6249,6 +6249,9 @@
         _handleAppMdResponse(msg);
         break;
       case 'app:cliSpawned':
+        // The server names the tab it opened; for a running one (existing) or a
+        // separate start under a fresh id, show that tab, not a guessed one.
+        if (msg.tabId && window.cliModule?.tabs?.has(msg.tabId)) window.cliModule.switchTab(msg.tabId);
         if (typeof switchView === 'function') switchView('claude');
         break;
       case 'app:media:catalog': {

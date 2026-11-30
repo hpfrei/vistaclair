@@ -8,9 +8,12 @@ const { launchDirOf } = require('./launch-dir');
 const META = ['name', 'label', 'detail'];
 
 // The "which method?" points: member name -> the boundary-table id and the
-// functions of src/orchestration.js that ask it. Later packages add members here.
+// functions of src/orchestration.js that ask it. Later packages add members here;
+// a later member may carry `fill` (its value for a method object that omits it).
 const POINTS = {
   oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode'], type: 'boolean' },
+  // The name the method's per-method settings (src/session-prefs.js) are stored under.
+  prefs: { id: 'B20', askedIn: ['report'], type: 'string', fill: (m) => m.name },
 };
 
 // What belongs to one method alone (the removal recipe's lists).
@@ -43,8 +46,13 @@ function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env 
     fs.renameSync(tmp, file);
   }
 
-  function register(method) {
-    if (!method || typeof method !== 'object' || Array.isArray(method)) throw new Error('method must be an object');
+  function register(given) {
+    if (!given || typeof given !== 'object' || Array.isArray(given)) throw new Error('method must be an object');
+    // A member that is missing and has a `fill` is filled on a copy; the registered object is the copy.
+    const method = { ...given };
+    for (const [k, p] of Object.entries(POINTS)) {
+      if (!(k in method) && typeof p.fill === 'function') method[k] = p.fill(method);
+    }
     const want = [...META, ...Object.keys(POINTS)];
     const have = Object.keys(method);
     const missing = want.filter((k) => !have.includes(k));

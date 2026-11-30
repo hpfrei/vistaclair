@@ -23,7 +23,13 @@
  *
  *   window.newCliDialog.render(newCli, { uid, onSubmit(answer), onCancel() })
  *     -> { el, focus() }
- *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, answerOf, NEON }  (pure)
+ *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, answerOf, NEON }  (pure)
+ *
+ * newCli.running (a manual start in a directory that already has running
+ * sessions: [{ tabId, title, kind, engine }]) adds a first block, "Already
+ * running here": open a running one or start a separate one. The choice is
+ * answered as { id: 'second', answer: <tabId> | 'separate' } and nothing is
+ * preselected; an "open" answer launches nothing (the server returns the tab).
  */
 (function () {
   'use strict';
@@ -83,6 +89,19 @@
     return !!(m && m.oneSessionKind);
   }
 
+  // The choices of the "Already running here" block: one per running session
+  // (value = its tabId), then 'separate'; [] when nothing runs there.
+  function secondOptions(nc) {
+    const list = nc && nc.running;
+    if (!Array.isArray(list) || !list.length) return [];
+    const kindOf = (r) => `${r.kind === 'orchestrator' ? 'orchestrator' : 'simple'}, ${r.engine === 'sdk' ? 'Agent SDK' : 'terminal'}`;
+    const opts = list.length === 1
+      ? [{ value: list[0].tabId, label: 'Open the running one', detail: `${list[0].title || list[0].tabId} (${kindOf(list[0])})` }]
+      : list.map(r => ({ value: r.tabId, label: `Open \u201c${r.title || r.tabId}\u201d (${kindOf(r)})` }));
+    opts.push({ value: 'separate', label: 'Start a separate one' });
+    return opts;
+  }
+
   // The form's answer from the dialog's state (labels: newCli.labels).
   function answerOf(state, labels) {
     const answer = [{ id: 'mode', question: 'Session type', answer: labels.mode[state.mode] }];
@@ -91,6 +110,7 @@
     const modelMap = {};
     for (const f of FAMILIES) if (state.map && state.map[f]) modelMap[f] = state.map[f];
     if (Object.keys(modelMap).length) answer.push({ id: 'modelMap', question: 'Model routing', answer: modelMap });
+    if (state.second) answer.push({ id: 'second', question: 'Second start', answer: state.second });
     if (state.method) answer.push({ id: 'method', question: 'Method', answer: state.method });
     return answer;
   }
@@ -114,6 +134,7 @@
       auth: given.auth || (bothCreds ? 'subscription' : nc.onlyAuth || null),
       model: nc.orchestratorModel || orchModels[0]?.value || null,
       method: methodState(nc),
+      second: null,
       remapOpen: false,
       map: { fable: '', opus: '', sonnet: '', haiku: '' },
     };
@@ -160,7 +181,13 @@
         }).join('')}
       </optgroup>`).join('');
 
+    const secondOpts = secondOptions(nc);
     el.innerHTML = `
+      ${secondOpts.length ? `
+      <div class="ncd-section" data-section="second">
+        <div class="ncd-label">Already running here</div>
+        ${seg('second', secondOpts, state.second)}
+      </div>` : ''}
       ${state.method ? `
       <div class="ncd-section" data-section="method">
         <div class="ncd-label">Method</div>
@@ -265,6 +292,12 @@
     const blocked = () => (neon() ? agyBlock(agyState()) : null);
 
     function update() {
+      // Opening a running session launches nothing: the rest of the form is moot.
+      const opening = !!state.second && state.second !== 'separate';
+      for (const sel of ['.ncd-rows', '.ncd-remap', '[data-section="mode"]', '[data-section="method"]']) {
+        const n = $(sel);
+        if (n) n.style.opacity = opening ? '0.45' : '';
+      }
       const isOrch = state.mode === 'orchestrator';
       const modeSection = $('[data-section="mode"]');
       if (modeSection) modeSection.hidden = !!state.method && oneKind(nc, state.method);
@@ -333,7 +366,8 @@
 
     el.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.name === `${uid}-method`) {
+      if (t.name === `${uid}-second`) state.second = t.value;
+      else if (t.name === `${uid}-method`) {
         state.method = t.value;
         if (oneKind(nc, t.value)) {
           state.mode = 'orchestrator';
@@ -384,5 +418,5 @@
     return { el, focus: () => $('.ncd-open').focus() };
   }
 
-  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, answerOf, NEON };
+  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, answerOf, NEON };
 })();
