@@ -14,6 +14,10 @@ const POINTS = {
   oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode'], type: 'boolean' },
   // The name the method's per-method settings (src/session-prefs.js) are stored under.
   prefs: { id: 'B20', askedIn: ['report', 'geminiSetting', 'workerRestartSetting'], type: 'string', fill: (m) => m.name },
+  // The method's own MCP tools: tools(run, role) -> [{ name, description, inputSchema }].
+  tools: { id: 'B2', askedIn: ['toolParams', 'methodTool'], type: 'function', fill: () => () => [] },
+  // callTool(run, { role, worker }, name, args, api) -> the tool's JSON answer ({ error } on a refusal).
+  callTool: { id: 'B2', askedIn: ['methodTool'], type: 'function', fill: () => (run, caller, name) => ({ error: `no such tool: ${name}` }) },
 };
 
 // What belongs to one method alone (the removal recipe's lists).

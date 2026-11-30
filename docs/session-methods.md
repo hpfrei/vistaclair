@@ -2,7 +2,7 @@
 
 A session method is how an orchestration run works. Two are registered: `current` and `new`.
 The owner picks one in the start modal; the run records it; the launch directory remembers it.
-`new` differs from `current` in two points: it never asks Simple or Orchestrator (every start is a run), and its per-method settings have their own values (`docs/session-limits.md`).
+`new` differs from `current` in three points: it never asks Simple or Orchestrator (every start is a run), its per-method settings have their own values (`docs/session-limits.md`), and its sessions have the `board` tool (`docs/session-records.md`).
 
 ## The registry (`src/session-methods.js`)
 
@@ -27,9 +27,11 @@ The owner picks one in the start modal; the run records it; the launch directory
 | id | member / place | asked in | current | new |
 |---|---|---|---|---|
 | B1 | `oneSessionKind` | `openCli()`, `askMode()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
+| B2 | `tools`, `callTool` | `toolParams()`, `methodTool()` | no tools; "no such tool" | the `board` tool (`docs/session-records.md`) |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
+| B21 | the extra tools passed through | `lib/orchestrator-mcp.js` (tools/list, tools/call) | none listed | `board` listed; called through `method-tool` |
 
 ## The choice
 
