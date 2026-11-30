@@ -155,6 +155,7 @@ const { transcriptTotals, MODEL_RE } = require('./sdk-session');
 const { LATE_RE } = require('./ask-lifecycle');
 const agyConfig = require('./agy-worker-config');
 const agyAuth = require('./agy-auth');
+const { createMethods } = require('./session-methods');
 const { resolveAgyModel, isAgyModelName, agyNamesText, NEON_MODEL } = require('./agy-session');
 
 // How many workers of a run may run at once: run.maxWorkers, set by the owner
@@ -590,6 +591,13 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const newSessionEngine = fallbackEngine || (() => require('./capabilities').getFallbackEnginePref(dataHome));
   // The model catalog with availability (capabilities.listModelsWithAvailability).
   const modelCatalog = models || (() => require('./capabilities').listModelsWithAvailability(dataHome));
+  // --- Session methods (src/session-methods.js; docs/session-methods.md) ---
+  // The current method, registered in place: its members are today's code.
+  const CURRENT = { name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false };
+  const methods = createMethods({ dataHome, coreRoot });
+  methods.register(CURRENT);
+  methods.loadOwn({ dataHome, coreRoot });
+  const methodOf = (runOrName) => methods.of(runOrName);
   const HOOK_SCRIPT = path.join(coreRoot, 'lib', 'orchestration-hook.js');
   const runDirs = new Map();       // runId -> runDir (rebuilt from stamps on miss)
   const volatile = new Map();      // session name -> { agents, reported, nudged, nudges, left (0 | 1 blocked | 2 told), stopping }
@@ -719,9 +727,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // routing of model families for the whole session or run; the questions are
   // the generic form's fallback.
   // Resolves { mode, engine, auth, model, modelMap } (the asked ones filled in;
-  // auth null for a CLI terminal; model only for an orchestrator), or null
-  // when cancelled.
-  async function askMode({ cwd, title, mode = null, engine, auth = null }) {
+  // auth null for a CLI terminal; model only for an orchestrator), plus
+  // `method` when `askMethod` offered it, or null when cancelled.
+  async function askMode({ cwd, title, mode = null, engine, auth = null, askMethod = false, method = null }) {
     const questions = [];
     let description = null;
     let onlyAuth = null;
@@ -747,6 +755,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         description = `Agent SDK panel, ${billing}.`;
       }
     }
+    // The method is offered by the start modal only (openCli's askMethod) and
+    // only where more than one is registered.
+    const offerMethod = askMethod && methods.list().length > 1;
     if (!mode) {
       questions.push({
         id: 'mode', type: 'select', header: 'Session type',
@@ -765,7 +776,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const agy = agyState();
     const offerAgy = mode !== 'simple' && !!agy && agy !== 'not-installed';
     // Nothing to ask: the mode was given, a terminal or one credential.
-    if (!questions.length && !offerAgy) return { mode, engine, auth: auth || onlyAuth, model: null, modelMap: null };
+    if (!questions.length && !offerAgy && !offerMethod) return { mode, engine, auth: auth || onlyAuth, model: null, modelMap: null };
     const targets = remapTargets();
     let defaultModel = 'opus';
     try { defaultModel = require('./capabilities').getCliModelPref(dataHome) || 'opus'; } catch { /* the fallback */ }
@@ -783,6 +794,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       families: MODEL_FAMILIES,
       remapTargets: targets,
       labels: { engine: ENGINE_LABELS, auth: AUTH_LABELS, mode: { simple: 'Simple CLI', orchestrator: 'Orchestrator CLI' } },
+      ...(offerMethod ? { methods: methods.list().map(({ name, label, detail, oneSessionKind }) => ({ name, label, detail, oneSessionKind })), method } : {}),
     };
     let answer;
     try {
@@ -794,6 +806,13 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       });
     } catch { return null; }
     if (!Array.isArray(answer) || answer.some(a => a?.id === '_cancelled')) return null;
+    // B1: the picked method; one that has a single session kind needs no mode answer.
+    let chosen = null;
+    if (offerMethod) {
+      const picked = answer.find(a => a?.id === 'method')?.answer;
+      chosen = (picked && methodOf(picked)) || methodOf(method);
+      if (chosen?.oneSessionKind) mode = 'orchestrator';
+    }
     if (!mode) {
       const value = String(answer.find(a => a?.id === 'mode')?.answer || '');
       if (/orchestrat/i.test(value)) mode = 'orchestrator';
@@ -810,7 +829,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const picked = String(answer.find(a => a?.id === 'model')?.answer || '');
     const model = mode === 'orchestrator' && (ORCHESTRATOR_MODELS.some(m => m.value === picked) || picked === AGY_ORCHESTRATOR.value) ? picked : null;
     const modelMap = parseModelMap(answer.find(a => a?.id === 'modelMap')?.answer, targets);
-    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap };
+    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap, ...(offerMethod && chosen ? { method: chosen.name } : {}) };
   }
 
   // --- Runs ---
@@ -937,7 +956,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // Create a run and return the settings that make a launch its orchestrator.
   // `settings` is the caller's own launch settings: its system prompt, settings
   // file and stamps become the base every worker inherits.
-  function prepareRun({ cwd, runsDir, isolation, maxBudgetUsd, engine, auth, orchestratorEngine = null, settings = {} }) {
+  function prepareRun({ cwd, runsDir, isolation, maxBudgetUsd, engine, auth, orchestratorEngine = null, settings = {}, method = null }) {
     const root = realpathOr(cwd);
     const runId = crypto.randomBytes(3).toString('hex');
     const dir = realpathOr(runsDir || path.join(root, '.orchestrator'));
@@ -964,6 +983,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       orchestratorModel: settings.model || null,
       // 'agy': the orchestrator runs on agy (neon); run.engine stays its workers' engine.
       ...(orchestratorEngine === 'agy' ? { orchestratorEngine: 'agy' } : {}),
+      // The session method (absent = current).
+      ...(method && method !== CURRENT.name ? { method } : {}),
       maxBudgetUsd: maxBudgetUsd || null,
       base: { appendSystemPrompt: appendSystemPrompt || '', ...(typeof workerAppendSystemPrompt === 'string' && workerAppendSystemPrompt ? { workerAppendSystemPrompt } : {}), settingsFile: settingsFile || null, stamps },
       createdAt: new Date().toISOString(),
@@ -1039,16 +1060,21 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // A caller may name the orchestrator's model neon (agy) without the dialog.
     let model = opts.model === AGY_ORCHESTRATOR.value ? opts.model : null;
     let modelMap = null;
+    // B1: this start's method — named by the caller, else the one remembered for its directory.
+    let method = (opts.method && methodOf(opts.method) ? opts.method : null) || methods.remembered(opts.cwd);
+    // The start modal offers the method (callers that pass askMethod: cli:open, an app's Change); an explicit simple session has no run.
+    const askMethod = opts.askMethod === true && mode !== 'simple' && methods.list().length > 1;
+    if (!mode && !askMethod && methodOf(method)?.oneSessionKind) mode = 'orchestrator';
     // An Agent SDK session is an orchestrator: only a terminal asks Simple /
     // Orchestrator. That holds for a caller asking a resume too (Pro's app
     // Change): the role starts a fresh transcript, so the resume is dropped;
     // an explicit 'simple' keeps it.
     if (!mode && engine === 'sdk') mode = 'orchestrator';
-    if (!mode || (engine === 'sdk' && !auth)) {
+    if (!mode || (engine === 'sdk' && !auth) || askMethod) {
       // One pending question per target: a double click joins the open ask.
       const key = opts.tabId || `cwd:${opts.cwd}`;
       if (!pendingAsks.has(key)) {
-        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth }).finally(() => pendingAsks.delete(key)));
+        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth, askMethod, method }).finally(() => pendingAsks.delete(key)));
       } else {
         return { cancelled: true, duplicate: true };
       }
@@ -1057,6 +1083,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ({ mode, auth } = picked);
       model = picked.model || model;
       modelMap = picked.modelMap || null;
+      if (askMethod && picked.method) { method = picked.method; methods.remember(opts.cwd, method); }
     }
     if (engine !== 'sdk') auth = null;
     const tabId = opts.tabId || mgr.nextTabId();
@@ -1083,7 +1110,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       launch.settings = prepareRun({
         cwd: opts.cwd, runsDir: opts.runsDir, isolation: opts.isolation,
         maxBudgetUsd: opts.maxBudgetUsd, engine, auth, settings: callerSettings,
-        orchestratorEngine: agyOrch ? 'agy' : null,
+        orchestratorEngine: agyOrch ? 'agy' : null, method,
       });
       if (agyOrch) launch.cwd = launch.settings.sessionDir;
       launch.spawnOpts = {};   // a fresh transcript: never resume a plain session into the role
@@ -1091,7 +1118,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     }
     if (opts.beforeLaunch) opts.beforeLaunch(tabId);
     mgr.launchSession(tabId, launch);
-    return { tabId, mode, engine, auth, ...(model ? { model } : {}), ...(agyOrch ? { orchestratorEngine: 'agy' } : {}), ...(modelMap ? { modelMap } : {}) };
+    return { tabId, mode, engine, auth, ...(mode === 'orchestrator' ? { method } : {}), ...(model ? { model } : {}), ...(agyOrch ? { orchestratorEngine: 'agy' } : {}), ...(modelMap ? { modelMap } : {}) };
   }
 
   // --- Workers ---
@@ -2238,6 +2265,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return usd > 0 ? { [key]: usd } : {};
   }
 
+  // The method a start in `cwd` takes without the modal (its launch directory's).
+  function methodFor(cwd) { return methods.remembered(cwd); }
+
   function describeRun(run) {
     const orch = orchestratorSession(run);
     const saved = savedEntries();
@@ -2250,6 +2280,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return {
       runId: run.runId,
       orchestrator: run.orchestrator,
+      ...(run.method ? { method: run.method } : {}),
       engine: run.engine || 'cli',
       root: run.root,
       isolation: run.isolation,
@@ -5607,7 +5638,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, registerHostProvider, hostList, openMirrorRun,
-    writeSeed, dropRetiredEntries,
+    writeSeed, dropRetiredEntries, methodFor,
     MAX_WORKERS, DEFAULT_MAX_WORKERS, MIN_WORKER_LIMIT, MAX_WORKER_LIMIT, MAX_SUBAGENTS, WORKER_AGENTS,
   };
 }

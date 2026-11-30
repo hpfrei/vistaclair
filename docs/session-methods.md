@@ -1,0 +1,74 @@
+# Session methods
+
+A session method is how an orchestration run works. Two are registered: `current` and `new`.
+The owner picks one in the start modal; the run records it; the launch directory remembers it.
+`new` differs from `current` in one point only: it never asks Simple or Orchestrator (every start is a run).
+
+## The registry (`src/session-methods.js`)
+
+| Name | What |
+|---|---|
+| `META` | `name`, `label`, `detail`: what every method states about itself |
+| `POINTS` | the "which method?" members: member → `{ id, askedIn, type }`; `askedIn` names the functions of `src/orchestration.js` that ask it |
+| `OWN` | what belongs to one method alone: `OWN.current.functions`, `OWN.new.files` (the removal lists) |
+| `createMethods({ dataHome, coreRoot })` | → `register`, `of`, `list`, `remembered`, `remember`, `loadOwn` |
+
+- `register(method)` refuses an object whose keys are not exactly `META` ∪ `POINTS`, a wrong member type, a duplicate name.
+  With `VISTACLAIR_METHODS` set (comma list), a method not named there is skipped (`false`).
+- `of(runOrName)`: a name, or a run's `run.method`; absent → the default (the first registered, `current`); unknown → null.
+- `loadOwn(api)` requires `src/method-new/` tolerantly: a missing directory is no error. No other file requires it.
+- `current` is registered in place: the `CURRENT` block inside `createOrchestration()`; its members are the code that is there.
+  Shared code reaches a member only through `methodOf(runOrName)` in the functions `POINTS` names.
+
+## The points
+
+| id | member / place | asked in | current | new |
+|---|---|---|---|---|
+| B1 | `oneSessionKind` | `openCli()`, `askMode()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
+| B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
+| B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
+
+## The choice
+
+- `openCli({ askMethod: true })` (a start the owner made by hand) draws the form with `newCli.methods`
+  (`[{ name, label, detail, oneSessionKind }]`) and `newCli.method` (the preselected, remembered one), when two methods
+  are registered and the mode is not an explicit `'simple'`.
+- The modal (`public/new-cli.js`) shows a Method radio pair; the Session type cards hide for a `oneSessionKind` method.
+  `answerOf()` adds `{ id: 'method' }` only when the form offered the method.
+- `askMode()` reads the answer `method`; a `oneSessionKind` method makes the start an orchestrator whatever the mode answer.
+  `openCli()` remembers the asked choice.
+- Any other start (mode and billing given: a change request, `cli.edit`, Telegram) takes `opts.method` or the
+  remembered one; a remembered `oneSessionKind` method makes a start without a mode an orchestrator. An explicit
+  `'simple'` stays simple (no run, no method).
+- `prepareRun()` stores `run.method` only for a method other than `current` (absent = current); `describeRun()` adds
+  `method` the same way; an orchestrator's `openCli()` result carries `method`. `methodFor(cwd)` (factory, and the
+  add-on ctx `orchestration.methodFor`) → the method a start in `cwd` takes without the modal.
+
+## The remembered file
+
+`data/launch-methods.json`: `{ "<launch dir>": "new" }`. Only a method other than the default is stored; picking
+`current` removes the entry. The launch directory is `launchDirOf(cwd, { appsDir, worktreesDir, coreRoot })`
+(`src/launch-dir.js`, also the rule of the recent-directories list without `coreRoot`):
+
+| cwd | launch dir |
+|---|---|
+| inside `data/worktrees` | none: nothing remembered, the default applies |
+| inside the apps directory | the app root (`vistaclair-apps/<app>`) |
+| inside the platform repo | the repo root |
+| elsewhere | the cwd |
+
+## The boundary test
+
+`test/session-methods-boundary.test.js` reads the shared files (`src/`, `lib/`, `public/`, `platform/src/`,
+`server.js`; not the registry, `src/method-new/`, `public/method-new-*.js`) as text and fails when:
+
+- (a) a `methodOf(` call sits in a function no `POINTS[k].askedIn` names, or a named one has none;
+- (b) a shared file contains `method-new`, `.cli_sessions`, `records.json` or `BOARD.md`;
+- (c) a shared file compares a method name to a literal (`method === 'new'`);
+- (d) the `CURRENT` block and the new method do not have the same members (`META` ∪ `POINTS`);
+- (e) a function of `OWN.current.functions` is referenced outside the `CURRENT` block and the other own functions.
+
+`bin/session-baseline.js` measures both methods and is not scanned.
+
+Tests: `test/session-methods.test.js` (registry, launch dir), `test/orchestration-method-choice.test.js`
+(the form, the run, the remembered choice, the modal's pure helpers).
