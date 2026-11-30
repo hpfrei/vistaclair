@@ -1080,8 +1080,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       orchestratorModel: settings.model || null,
       // 'agy': the orchestrator runs on agy (neon); run.engine stays its workers' engine.
       ...(orchestratorEngine === 'agy' ? { orchestratorEngine: 'agy' } : {}),
-      // The session method (absent = current).
-      ...(method && method !== CURRENT.name ? { method } : {}),
+      // The session method (absent = the method runs had before there were methods: methods.stampOf).
+      ...(methods.stampOf(method) ? { method } : {}),
       maxBudgetUsd: maxBudgetUsd || null,
       base: { appendSystemPrompt: appendSystemPrompt || '', ...(typeof workerAppendSystemPrompt === 'string' && workerAppendSystemPrompt ? { workerAppendSystemPrompt } : {}), settingsFile: settingsFile || null, stamps },
       createdAt: new Date().toISOString(),

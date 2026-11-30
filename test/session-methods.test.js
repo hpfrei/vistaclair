@@ -151,3 +151,26 @@ test('loadOwn: a function module receives api; other errors propagate', () => {
   fs.writeFileSync(path.join(bad, 'index.js'), 'throw new Error("boom");');
   assert.throws(() => make({ ownDir: bad }).loadOwn({}), /boom/);
 });
+
+test('stampOf: nothing for the method an absent run.method means, the name for any other', () => {
+  const { UNSTAMPED } = require('../src/session-methods');
+  assert.equal(UNSTAMPED, 'current');
+  const m = make({ env: { VISTACLAIR_METHODS: 'new' } });
+  for (const v of [UNSTAMPED, undefined, null, '']) assert.equal(m.stampOf(v), null, String(v));
+  assert.equal(m.stampOf('new'), 'new', 'also when the unstamped method is not registered');
+  assert.equal(make().stampOf('other'), 'other');
+});
+
+test('OWN: both methods list the same keys', () => {
+  const keys = ['files', 'tests', 'lines', 'block', 'functions'];
+  for (const name of ['current', 'new']) assert.deepEqual(Object.keys(OWN[name]).sort(), [...keys].sort(), name);
+});
+
+// A removed method's lists name what is gone: each part runs while its method is present.
+for (const name of ['current', 'new']) {
+  test(`OWN.${name}: its files exist and its lines are in their files`, { skip: needs(name) }, () => {
+    const root = path.join(__dirname, '..');
+    for (const p of OWN[name].files) assert.ok(fs.existsSync(path.join(root, p)), `${p} exists`);
+    for (const l of OWN[name].lines) assert.ok(fs.readFileSync(path.join(root, l.file), 'utf8').includes(l.has), `${l.file} has ${l.has}`);
+  });
+}
