@@ -440,6 +440,27 @@ dashboardApp.use('/api/cli-isolation', cliIsolation.router());
 dashboardApp.get('/api/sdk/upload', SdkSession.uploadRoute(cliSessionManager));
 
 // Mount REST API
+// Session folders by age (src/session-prune.js, docs/session-retention.md): off
+// while both ages are 0 (the sweep then reads two settings and deletes nothing).
+const sessionPrune = createSessionPrune({
+  roots: sessionRoots({ dataHome: DATA_HOME, orchestration }),
+  isLive: createIsLive({ mgr: cliSessionManager, orchestration, dataHome: DATA_HOME }),
+  beforeDelete: orchestration.persistFolderTotals,
+  prefs: createSessionPrefs(DATA_HOME),
+  now: Date.now,
+});
+const SESSION_PRUNE_SWEEP_MS = 24 * 60 * 60 * 1000;
+
+function sweepSessionFolders() {
+  try {
+    const r = sessionPrune.run();
+    if (r.images.folders || r.folders.folders) {
+      console.log(`  Session folders: ${r.images.files} image(s) in ${r.images.folders} folder(s) and ${r.folders.folders} folder(s) deleted, reclaimed ${((r.images.bytes + r.folders.bytes) / 1048576).toFixed(1)} MB`);
+    }
+    for (const e of r.errors) console.warn(`  Session folders: ${e.dir}: ${e.error}`);
+  } catch (e) { console.warn(`  Session folders: sweep failed — ${e.message}`); }
+}
+
 dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune }));
 
 function scheduleRestart() {
@@ -488,27 +509,6 @@ function sweepInteractions() {
   if (swept.length) {
     console.log(`  Interactions: swept ${swept.length} idle session dir(s), reclaimed ${(bytes / 1048576).toFixed(1)} MB`);
   }
-}
-
-// Session folders by age (src/session-prune.js, docs/session-retention.md): off
-// while both ages are 0 (the sweep then reads two settings and deletes nothing).
-const sessionPrune = createSessionPrune({
-  roots: sessionRoots({ dataHome: DATA_HOME, orchestration }),
-  isLive: createIsLive({ mgr: cliSessionManager, orchestration, dataHome: DATA_HOME }),
-  beforeDelete: orchestration.persistFolderTotals,
-  prefs: createSessionPrefs(DATA_HOME),
-  now: Date.now,
-});
-const SESSION_PRUNE_SWEEP_MS = 24 * 60 * 60 * 1000;
-
-function sweepSessionFolders() {
-  try {
-    const r = sessionPrune.run();
-    if (r.images.folders || r.folders.folders) {
-      console.log(`  Session folders: ${r.images.files} image(s) in ${r.images.folders} folder(s) and ${r.folders.folders} folder(s) deleted, reclaimed ${((r.images.bytes + r.folders.bytes) / 1048576).toFixed(1)} MB`);
-    }
-    for (const e of r.errors) console.warn(`  Session folders: ${e.dir}: ${e.error}`);
-  } catch (e) { console.warn(`  Session folders: sweep failed — ${e.message}`); }
 }
 
 // Broadcast relay for out-of-process addon hosts (Pro app-runners). Reachable
