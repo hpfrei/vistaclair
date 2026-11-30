@@ -455,18 +455,22 @@ function request({ instanceId, to, prompt, interface: iface, capability: wantedC
 // Is the app's directory on a session method with one session kind (every start
 // is a run)? The only place the method is read: core answers with its neutral
 // traits (ctx.orchestration.methodTraits); this never names a method.
-function oneSessionKindAt(dir) {
+function oneSessionKindAt(app) {
   const f = deps.orchestration && deps.orchestration.methodTraits;
-  if (typeof f !== 'function') return false;
-  try { return f(dir)?.oneSessionKind === true; } catch { return false; }
+  const appsDir = deps.appManager && deps.appManager.APPS_DIR;
+  if (typeof f !== 'function' || !appsDir) return false;
+  try { return f(path.join(appsDir, app))?.oneSessionKind === true; } catch { return false; }
 }
 
-// cli.edit from an app's own code. On such a method the edit is not a launch but a request the owner approves on the app's card (it
-// then opens an ordinary change session, or is written into the open one);
-// elsewhere `launch` (the caller's launcher) runs exactly as before.
-async function editDoor(app, params, launch) {
-  const dir = path.join(deps.appManager.APPS_DIR, app);
-  if (!oneSessionKindAt(dir)) return launch(app, params);
+// cli.edit from an app's own code. On such a method the edit is not a launch but
+// a request the owner approves on the app's card (it then opens an ordinary
+// change session, or is written into the open one); elsewhere it returns
+// `launch(app, params)` itself, the caller's launcher, exactly as before.
+function editDoor(app, params, launch) {
+  return oneSessionKindAt(app) ? fileEdit(app, params || {}) : launch(app, params);
+}
+
+async function fileEdit(app, params) {
   if (!installed(app)) throw new Error(`no app named "${app}" is installed here`);
   const prompt = params && typeof params.prompt === 'string' ? params.prompt.trim() : '';
   if (!prompt || prompt.length > PROMPT_MAX) {
