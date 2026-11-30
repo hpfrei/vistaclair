@@ -48,3 +48,9 @@ spend-ledger/*.json
 change-requests.json
 app-deps.json
 peer-remote/
+
+# agy MITM proxy: per-machine CA and private key
+agy-mitm/
+
+# Spend ledgers: also the per-app subfolders
+spend-ledger/

@@ -48,7 +48,8 @@
       "retiresAt": null,
       "isNew": false,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result.",
-      "context1m": true
+      "context1m": true,
+      "cacheCreate1hCostPerMTok": 10
     },
     {
       "name": "claude-opus-4-6",
@@ -72,7 +73,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result.",
+      "cacheCreate1hCostPerMTok": 10
     },
     {
       "name": "claude-sonnet-4-6",
@@ -96,7 +98,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result.",
+      "cacheCreate1hCostPerMTok": 6
     },
     {
       "name": "claude-haiku-4-5",
@@ -120,7 +123,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 2
     },
     {
       "name": "gpt-5.4",
@@ -183,7 +187,8 @@
       "inputCostPerMTok": 0.2,
       "outputCostPerMTok": 1.25,
       "cacheReadCostPerMTok": 0.02,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gemini-3.1-pro",
@@ -193,13 +198,21 @@
       "provider": "gemini",
       "modelId": "gemini-3.1-pro-preview",
       "systemPromptMode": "replace",
+      "toolOverrides": {},
       "reasoning": true,
+      "context1m": false,
+      "disabled": true,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
+      "useMaxCompletionTokens": false,
       "inputCostPerMTok": 2,
       "outputCostPerMTok": 12,
       "cacheReadCostPerMTok": 0.2,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result."
     },
     {
       "name": "gemini-3-flash",
@@ -225,13 +238,21 @@
       "provider": "gemini",
       "modelId": "gemini-2.5-flash",
       "systemPromptMode": "replace",
+      "toolOverrides": {},
       "reasoning": true,
+      "context1m": false,
+      "disabled": true,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
+      "useMaxCompletionTokens": false,
       "inputCostPerMTok": 0.3,
       "outputCostPerMTok": 2.5,
       "cacheReadCostPerMTok": 0.03,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated",
+      "retiresAt": null,
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result."
     },
     {
       "name": "gemini-2.5-flash-lite",
@@ -241,14 +262,21 @@
       "provider": "gemini",
       "modelId": "gemini-2.5-flash-lite",
       "systemPromptMode": "replace",
+      "toolOverrides": {},
       "reasoning": true,
-      "webSearch": false,
+      "context1m": false,
+      "disabled": true,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
+      "useMaxCompletionTokens": false,
       "inputCostPerMTok": 0.1,
       "outputCostPerMTok": 0.4,
       "cacheReadCostPerMTok": 0.01,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result."
     },
     {
       "name": "deepseek-v3",
@@ -450,7 +478,7 @@
       "outputCostPerMTok": 8,
       "cacheReadCostPerMTok": 0.5,
       "cacheCreateCostPerMTok": null,
-      "lifecycle": "current",
+      "lifecycle": "deprecated",
       "retiresAt": null,
       "isNew": false,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
@@ -495,7 +523,8 @@
       "inputCostPerMTok": 2,
       "outputCostPerMTok": 8,
       "cacheReadCostPerMTok": 0.5,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-4.1-mini",
@@ -513,7 +542,8 @@
       "inputCostPerMTok": 0.4,
       "outputCostPerMTok": 1.6,
       "cacheReadCostPerMTok": 0.1,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-4.1-nano",
@@ -556,7 +586,8 @@
       "outputCostPerMTok": 80,
       "cacheReadCostPerMTok": null,
       "cacheCreateCostPerMTok": null,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-5",
@@ -577,7 +608,7 @@
       "outputCostPerMTok": 10,
       "cacheReadCostPerMTok": 0.125,
       "cacheCreateCostPerMTok": null,
-      "lifecycle": "current",
+      "lifecycle": "deprecated",
       "retiresAt": null,
       "isNew": false,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
@@ -598,7 +629,8 @@
       "inputCostPerMTok": 0.25,
       "outputCostPerMTok": 2,
       "cacheReadCostPerMTok": 0.025,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-5-nano",
@@ -616,7 +648,8 @@
       "inputCostPerMTok": 0.05,
       "outputCostPerMTok": 0.4,
       "cacheReadCostPerMTok": 0.005,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-5-pro",
@@ -636,7 +669,8 @@
       "outputCostPerMTok": 120,
       "cacheReadCostPerMTok": null,
       "cacheCreateCostPerMTok": null,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-5.1",
@@ -656,7 +690,8 @@
       "outputCostPerMTok": 10,
       "cacheReadCostPerMTok": 0.125,
       "cacheCreateCostPerMTok": null,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "lifecycle": "deprecated"
     },
     {
       "name": "gpt-5.2",
@@ -736,7 +771,8 @@
       "outputCostPerMTok": 10,
       "cacheReadCostPerMTok": 0.125,
       "cacheCreateCostPerMTok": null,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "lifecycle": "deprecated"
     },
     {
       "name": "gemini-2.0-flash",
@@ -964,7 +1000,8 @@
       "inputCostPerMTok": 0.95,
       "outputCostPerMTok": 4,
       "cacheReadCostPerMTok": 0.16,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "moonshot-v1-8k-vision-preview",
@@ -1068,7 +1105,8 @@
       "inputCostPerMTok": 0.25,
       "outputCostPerMTok": 1.5,
       "cacheReadCostPerMTok": 0.025,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "gemini-3.5-flash",
@@ -1087,7 +1125,8 @@
       "inputCostPerMTok": 1.5,
       "outputCostPerMTok": 9,
       "cacheReadCostPerMTok": 0.15,
-      "cacheCreateCostPerMTok": null
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "deprecated"
     },
     {
       "name": "antigravity-preview-05-2026",
@@ -1130,7 +1169,8 @@
       "retiresAt": null,
       "isNew": false,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.\n\n## Thinking\n\nYou have extended thinking capabilities. Use them for:\n- Planning multi-step code changes before executing\n- Analyzing complex bugs or architectural questions\n- Reasoning through trade-offs before choosing an approach\nDo not narrate your thinking process in your response — just provide the result.",
-      "context1m": true
+      "context1m": true,
+      "cacheCreate1hCostPerMTok": 10
     },
     {
       "name": "claude-opus-4-5",
@@ -1151,9 +1191,10 @@
       "cacheReadCostPerMTok": 0.5,
       "cacheCreateCostPerMTok": 6.25,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
-      "lifecycle": "current",
-      "retiresAt": null,
-      "context1m": false
+      "lifecycle": "deprecated",
+      "retiresAt": "2027-01-22T00:00:00.000Z",
+      "context1m": false,
+      "cacheCreate1hCostPerMTok": 10
     },
     {
       "name": "claude-sonnet-4-5",
@@ -1176,7 +1217,8 @@
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
       "lifecycle": "deprecated",
       "retiresAt": "2026-11-30T00:00:00.000Z",
-      "context1m": false
+      "context1m": false,
+      "cacheCreate1hCostPerMTok": 6
     },
     {
       "name": "claude-fable-5",
@@ -1200,7 +1242,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 20
     },
     {
       "name": "gemini-omni-flash-preview",
@@ -1242,7 +1285,7 @@
       "outputCostPerMTok": 8,
       "cacheReadCostPerMTok": 0.38,
       "cacheCreateCostPerMTok": null,
-      "lifecycle": "current",
+      "lifecycle": "deprecated",
       "retiresAt": null,
       "isNew": false
     },
@@ -1264,7 +1307,7 @@
       "outputCostPerMTok": 4,
       "cacheReadCostPerMTok": 0.19,
       "cacheCreateCostPerMTok": null,
-      "lifecycle": "current",
+      "lifecycle": "deprecated",
       "retiresAt": null,
       "isNew": false
     },
@@ -1290,7 +1333,8 @@
       "retiresAt": null,
       "isNew": false,
       "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
-      "context1m": true
+      "context1m": true,
+      "cacheCreate1hCostPerMTok": 20
     },
     {
       "name": "claude-sonnet-5",
@@ -1314,7 +1358,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 4
     },
     {
       "name": "gpt-5.6-sol",
@@ -1474,7 +1519,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 10
     },
     {
       "name": "gemini-omni-1.1-flash",
@@ -1541,7 +1587,7 @@
       "outputCostPerMTok": 3.75,
       "cacheReadCostPerMTok": 0.075,
       "cacheCreateCostPerMTok": null,
-      "lifecycle": "current",
+      "lifecycle": "deprecated",
       "retiresAt": null,
       "isNew": false
     },
@@ -1590,7 +1636,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 20
     },
     {
       "name": "claude-mythos-5-1",
@@ -1614,7 +1661,8 @@
       "lifecycle": "current",
       "retiresAt": null,
       "isNew": false,
-      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent.",
+      "cacheCreate1hCostPerMTok": 20
     },
     {
       "name": "gpt-6-astra",
@@ -1650,7 +1698,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": false,
+      "disabled": true,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "useMaxCompletionTokens": false,
@@ -1767,7 +1815,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": true,
+      "disabled": false,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "useMaxCompletionTokens": false,
@@ -1777,7 +1825,8 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
     },
     {
       "name": "claude-opus-5-5",
@@ -1800,7 +1849,8 @@
       "cacheCreateCostPerMTok": 5,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "cacheCreate1hCostPerMTok": 8
     },
     {
       "name": "gpt-6.1-sol",
@@ -1847,7 +1897,8 @@
       "cacheCreateCostPerMTok": 2.5,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "cacheCreate1hCostPerMTok": 4
     },
     {
       "name": "grok-4.7",
@@ -2024,7 +2075,8 @@
       "cacheCreateCostPerMTok": 0.125,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "cacheCreate1hCostPerMTok": 0.2
     },
     {
       "name": "gemini-4-argon",
@@ -2037,7 +2089,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": true,
+      "disabled": false,
       "contextWindow": 1048576,
       "maxOutputTokens": 32768,
       "useMaxCompletionTokens": false,
@@ -2047,7 +2099,8 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
     },
     {
       "name": "aurora-green-alpha",
@@ -2208,7 +2261,8 @@
       "cacheCreateCostPerMTok": 10,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "cacheCreate1hCostPerMTok": 16
     },
     {
       "name": "gemini-4-carbon",
@@ -2221,7 +2275,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": true,
+      "disabled": false,
       "contextWindow": 1048576,
       "maxOutputTokens": 32768,
       "useMaxCompletionTokens": false,
@@ -2231,7 +2285,8 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
     },
     {
       "name": "gemini-4-hydrogen",
@@ -2244,7 +2299,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": true,
+      "disabled": false,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "useMaxCompletionTokens": false,
@@ -2254,7 +2309,8 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
     },
     {
       "name": "gpt-6.2-astra",
@@ -2313,7 +2369,7 @@
       "toolOverrides": {},
       "reasoning": false,
       "context1m": false,
-      "disabled": true,
+      "disabled": false,
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "useMaxCompletionTokens": false,
@@ -2323,7 +2379,8 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": false
+      "isNew": false,
+      "systemPrompt": "You are a coding assistant with direct access to the user's file system through tools. You help with software engineering tasks: writing code, debugging, refactoring, explaining code, and more.\n\n## Available Tools\n\nYou have access to file system and development tools:\n- **Read**: Read file contents by path. Always read before modifying a file.\n- **Write**: Create new files or fully rewrite existing ones.\n- **Edit**: Make targeted string replacements in existing files. Prefer this over Write for modifications.\n- **Bash**: Execute shell commands. Use for builds, tests, git, and system operations.\n- **Glob**: Find files by glob pattern (e.g. \"**/*.js\"). Use instead of find or ls commands.\n- **Grep**: Search file contents with regex. Use instead of grep or rg commands.\n- **WebSearch**: Search the web for current information.\n- **WebFetch**: Fetch content from a specific URL.\n- **Skill**: Execute a named skill (reusable prompt template). When users say \"/<name>\", call this tool with that skill name.\n- **Agent**: Launch a sub-agent for independent sub-tasks.\n- **TodoWrite**: Track task progress with a todo list.\n\n## Guidelines\n\n- Always read files before modifying them. Understand existing code first.\n- Prefer editing existing files over creating new ones.\n- Use dedicated file tools (Read, Edit, Write, Glob, Grep) instead of shell equivalents.\n- Keep responses concise and direct. Lead with the answer, not the reasoning.\n- Do not add features, refactoring, or improvements beyond what was asked.\n- Be careful about security: avoid injection vulnerabilities, validate inputs at boundaries.\n- When referencing code locations, use the format file_path:line_number.\n- If a task seems risky or destructive, confirm with the user before proceeding.\n- You can call multiple tools in a single response when the calls are independent."
     },
     {
       "name": "gpt-live-1.1",
@@ -2346,7 +2403,99 @@
       "cacheCreateCostPerMTok": null,
       "lifecycle": "current",
       "retiresAt": null,
-      "isNew": true
+      "isNew": false
+    },
+    {
+      "name": "gpt-6.2-sol-healthcare",
+      "label": "GPT-6.2 Sol Healthcare",
+      "description": "GPT-6.2 Sol paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "providerKey": "openai",
+      "provider": "openai-responses",
+      "modelId": "gpt-6.2-sol-healthcare",
+      "systemPromptMode": "replace",
+      "toolOverrides": {},
+      "reasoning": false,
+      "context1m": false,
+      "disabled": true,
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "useMaxCompletionTokens": false,
+      "inputCostPerMTok": 2,
+      "outputCostPerMTok": 10,
+      "cacheReadCostPerMTok": 0.1,
+      "cacheCreateCostPerMTok": 2.5,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false
+    },
+    {
+      "name": "gpt-6.1-sol-healthcare",
+      "label": "GPT-6.1 Sol Healthcare",
+      "description": "GPT-6.1 Sol paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "providerKey": "openai",
+      "provider": "openai-responses",
+      "modelId": "gpt-6.1-sol-healthcare",
+      "systemPromptMode": "replace",
+      "toolOverrides": {},
+      "reasoning": false,
+      "context1m": false,
+      "disabled": true,
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "useMaxCompletionTokens": false,
+      "inputCostPerMTok": 2,
+      "outputCostPerMTok": 10,
+      "cacheReadCostPerMTok": 0.1,
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false
+    },
+    {
+      "name": "gpt-6-astra-healthcare",
+      "label": "GPT-6 Astra Healthcare",
+      "description": "GPT-6 Astra paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "providerKey": "openai",
+      "provider": "openai-responses",
+      "modelId": "gpt-6-astra-healthcare",
+      "systemPromptMode": "replace",
+      "toolOverrides": {},
+      "reasoning": false,
+      "context1m": false,
+      "disabled": true,
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "useMaxCompletionTokens": false,
+      "inputCostPerMTok": 10,
+      "outputCostPerMTok": 50,
+      "cacheReadCostPerMTok": 1,
+      "cacheCreateCostPerMTok": null,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false
+    },
+    {
+      "name": "gpt-6.2-astra-healthcare",
+      "label": "GPT-6.2 Astra Healthcare",
+      "description": "GPT-6.2 Astra paired with a harness tailored to clinical questions; its web search uses a dedicated index of medical sources.",
+      "providerKey": "openai",
+      "provider": "openai-responses",
+      "modelId": "gpt-6.2-astra-healthcare",
+      "systemPromptMode": "replace",
+      "toolOverrides": {},
+      "reasoning": false,
+      "context1m": false,
+      "disabled": true,
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "useMaxCompletionTokens": false,
+      "inputCostPerMTok": 8,
+      "outputCostPerMTok": 40,
+      "cacheReadCostPerMTok": 0.4,
+      "cacheCreateCostPerMTok": 10,
+      "lifecycle": "current",
+      "retiresAt": null,
+      "isNew": false
     }
   ]
 }
