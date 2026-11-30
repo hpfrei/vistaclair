@@ -1864,6 +1864,7 @@ async function handleMessage(ws, msg, bc) {
             engine: askable ? msg.engine : (msg.engine || 'cli'),
             runsDir: path.join(appDir, '.vistaclair', 'orchestrator'),
             isolation: 'none',
+            ...(askable ? { askMethod: true } : {}),
           });
           if (res.cancelled) {
             send({ type: 'app:cliCancelled', appName, tabId });

@@ -9,7 +9,9 @@
  * to the whole session or run). The engine is never asked: the server decides
  * it (given.engine — the Agent SDK panel, or a terminal by the fallback pref).
  * It answers with the same ids the generic form uses — mode, auth — plus
- * model and modelMap.
+ * model and modelMap, and method when the server offers the session method
+ * (newCli.methods, newCli.method preselected): a method with oneSessionKind is
+ * always an orchestrator, so the Session type section is hidden for it.
  *
  * newCli.agyOrchestrator (when the server offers it) adds "neon" to the
  * orchestrator models: the orchestrator runs on agy (Antigravity) on the
@@ -21,7 +23,7 @@
  *
  *   window.newCliDialog.render(newCli, { uid, onSubmit(answer), onCancel() })
  *     -> { el, focus() }
- *   window.newCliDialog.{ orchestratorOptions, agyBlock, answerOf, NEON }  (pure)
+ *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, answerOf, NEON }  (pure)
  */
 (function () {
   'use strict';
@@ -68,6 +70,19 @@
     }
   }
 
+  // The session method the dialog starts on: newCli.method if it names an offered
+  // one, else the first; null when the server offers none (fewer than two).
+  function methodState(nc) {
+    const list = (nc && nc.methods) || [];
+    if (!Array.isArray(list) || list.length < 2) return null;
+    return list.some(m => m.name === nc.method) ? nc.method : list[0].name;
+  }
+  // Whether the named method is always an orchestrator.
+  function oneKind(nc, name) {
+    const m = ((nc && nc.methods) || []).find(x => x.name === name);
+    return !!(m && m.oneSessionKind);
+  }
+
   // The form's answer from the dialog's state (labels: newCli.labels).
   function answerOf(state, labels) {
     const answer = [{ id: 'mode', question: 'Session type', answer: labels.mode[state.mode] }];
@@ -76,6 +91,7 @@
     const modelMap = {};
     for (const f of FAMILIES) if (state.map && state.map[f]) modelMap[f] = state.map[f];
     if (Object.keys(modelMap).length) answer.push({ id: 'modelMap', question: 'Model routing', answer: modelMap });
+    if (state.method) answer.push({ id: 'method', question: 'Method', answer: state.method });
     return answer;
   }
 
@@ -97,6 +113,7 @@
       engine: given.engine || 'sdk',
       auth: given.auth || (bothCreds ? 'subscription' : nc.onlyAuth || null),
       model: nc.orchestratorModel || orchModels[0]?.value || null,
+      method: methodState(nc),
       remapOpen: false,
       map: { fable: '', opus: '', sonnet: '', haiku: '' },
     };
@@ -144,8 +161,13 @@
       </optgroup>`).join('');
 
     el.innerHTML = `
+      ${state.method ? `
+      <div class="ncd-section" data-section="method">
+        <div class="ncd-label">Method</div>
+        ${seg('method', nc.methods.map(m => ({ value: m.name, label: m.label || m.name, title: m.detail })), state.method)}
+      </div>` : ''}
       ${given.mode ? '' : `
-      <div class="ncd-section">
+      <div class="ncd-section" data-section="mode">
         <div class="ncd-label">Session type</div>
         <div class="ncd-cards">
           ${card('orchestrator', 'Orchestrator', `Plans, delegates to workers (up to ${nc.maxWorkers || 5} at once; adjustable in its header), tracks a TODO. Never codes itself.`, '◇')}
@@ -244,6 +266,8 @@
 
     function update() {
       const isOrch = state.mode === 'orchestrator';
+      const modeSection = $('[data-section="mode"]');
+      if (modeSection) modeSection.hidden = !!state.method && oneKind(nc, state.method);
       $('[data-row="auth"]').hidden = state.engine !== 'sdk';
       $('[data-row="model"]').hidden = !isOrch;
       // With neon the billing is the Claude workers' and subagents' only.
@@ -309,7 +333,14 @@
 
     el.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.name === `${uid}-mode`) state.mode = t.value;
+      if (t.name === `${uid}-method`) {
+        state.method = t.value;
+        if (oneKind(nc, t.value)) {
+          state.mode = 'orchestrator';
+          const orch = $(`input[name="${uid}-mode"][value="orchestrator"]`);
+          if (orch) orch.checked = true;
+        }
+      } else if (t.name === `${uid}-mode`) state.mode = t.value;
       else if (t.name === `${uid}-auth`) state.auth = t.value;
       else if (t.name === `${uid}-model`) state.model = t.value;
       else if (t.dataset.map) state.map[t.dataset.map] = t.value;
@@ -353,5 +384,5 @@
     return { el, focus: () => $('.ncd-open').focus() };
   }
 
-  window.newCliDialog = { render, orchestratorOptions, agyBlock, answerOf, NEON };
+  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, answerOf, NEON };
 })();

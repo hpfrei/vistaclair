@@ -11,6 +11,7 @@ const folders = require('./session-folders');
 const { summarizeRuns, costOf, tailOf, rowsOf } = require('./run-summary');
 const { readJSON, writeJSON, tryRm, DATA_HOME, PACKAGE_ROOT } = require('./utils');
 const blobs = require('./history-blobs');
+const { launchDirOf } = require('./launch-dir');
 
 const HISTORY_FILE = path.join(DATA_HOME, 'data', 'cli-history.json');
 // The large settings of the history entries (see history-blobs.js).
@@ -28,21 +29,10 @@ const MAX_RECENT_DIRS = 12;
 const APPS_DIR = process.env.VISTACLAIR_APPS_DIR || path.join(PACKAGE_ROOT, 'vistaclair-apps');
 const WORKTREES_DIR = path.join(DATA_HOME, 'data', 'worktrees');
 
-function _isInside(dir, root) {
-  const rel = path.relative(root, dir);
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
-}
-
 // How `cwd` shows in the recent list: a directory inside an app as the app
 // (vistaclair-apps/<app>), a run's worktree not at all (null), others as is.
 function _recentDirOf(cwd) {
-  if (!cwd) return null;
-  if (_isInside(cwd, WORKTREES_DIR)) return null;
-  if (_isInside(cwd, APPS_DIR)) {
-    const app = path.relative(APPS_DIR, cwd).split(path.sep)[0];
-    return app ? path.join(APPS_DIR, app) : APPS_DIR;
-  }
-  return cwd;
+  return launchDirOf(cwd, { appsDir: APPS_DIR, worktreesDir: WORKTREES_DIR });
 }
 
 // Claude Code's own config root; every spawn reads and writes it (core never
