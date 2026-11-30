@@ -44,6 +44,36 @@ field of the call. The orchestrator may do anything. A worker is `{ domain, row 
 decisions; domains, owner items and the "to look at" list are the orchestrator's. A worker without `worker.method`
 reads and writes decisions only.
 
+## A worker on a domain (`src/method-new/launch.js`, `prompt.js`)
+
+`launch_cli` of a `new` run takes four more parameters (`launchParams`, B6; listed in its schema through tool-params,
+accepted by `checkParams(tool, args, more)`):
+
+| Parameter | What |
+|---|---|
+| `domain` | required: a domain on the board; missing or unknown → refused, naming the domains and the `board` call that adds one |
+| `row` | an existing row key (its title and task are the launch's; given `title` / `task` / `check` / `touches` patch it), or a new key; left out: the next free `r<n>` |
+| `check` | a new row: required with `title` and `task` |
+| `touches` | the other domains the row touches |
+
+`launchFields(run, args, api)` checks them and the sizes (task over 4,000 characters: refused) before anything is
+written; `launchWorker()` calls its `commit()` after `launchSpec()` passed: the row is written as the orchestrator
+(state `doing`, records.json and BOARD.md) and the worker is kept with `worker.method = { domain, row, touches? }`.
+`closeWhenDone` defaults to on (not with `host`). A refusal after the commit (tool packs, git) leaves the row open.
+
+The worker's first message (`workerPrompt`, B7, in `startWorker()` and a fresh `bringBack()`, also a context
+restart): its row (key, title, domain, touches, check), the task text, its domain rendered (area, files, entries,
+`[check me]`), the decisions in force; at a restart a `[vistaclair resume]` line and the row's note. A row no longer
+on the board: the launch's task text and "ask the orchestrator".
+
+## The cards (`src/method-new/cards.js`)
+
+| Card | Member | What |
+|---|---|---|
+| orchestrator | `orchestratorCard` (B3) | State (the board first, write through the tool, replace by key), a request (do a small task itself, reading to a read-only subagent, rows, domains, one worker per row), workers (Claude models only; a Gemini worker only when the owner asked), done, the owner; about 38 lines |
+| worker | `workerCard` (B5) | its row only, the board tool, run the check once and close the row, report, subagents (at most 3), the lock, the resume note as the row's note |
+| agy note | `agyOrchestrator` (B4) | the run tools under agy's names; `board` is reached through `call_mcp_tool` (not preloaded); the write fence of `current` |
+
 ## Limits (`LIMITS` in `records.js`)
 
 | What | Max |
@@ -75,4 +105,4 @@ resolved, is not offered again.
 
 `methodApi` = `{ launchDirOf, excludeFromGit, addOwnerItems }` (the last saves the run). A `current` run answers
 `{ tools: [] }` and "no such tool". Tests: `test/method-new-tool.test.js`, `test/method-new-records.test.js`,
-`test/method-new-render.test.js`.
+`test/method-new-render.test.js`, `test/method-new-cards.test.js`, `test/method-new-launch.test.js`.

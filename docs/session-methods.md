@@ -2,7 +2,7 @@
 
 A session method is how an orchestration run works. Two are registered: `current` and `new`.
 The owner picks one in the start modal; the run records it; the launch directory remembers it.
-`new` differs from `current` in three points: it never asks Simple or Orchestrator (every start is a run), its per-method settings have their own values (`docs/session-limits.md`), and its sessions have the `board` tool (`docs/session-records.md`).
+`new` differs from `current` in these points: it never asks Simple or Orchestrator (every start is a run), its per-method settings have their own values (`docs/session-limits.md`), its sessions have the `board` tool, its own cards, and a worker is launched on a row of a domain and starts from the task text and the domain's entries (`docs/session-records.md`).
 
 ## The registry (`src/session-methods.js`)
 
@@ -15,10 +15,14 @@ The owner picks one in the start modal; the run records it; the launch directory
 
 - `register(method)` refuses an object whose keys are not exactly `META` ∪ `POINTS`, a wrong member type, a duplicate name.
   A member the object omits is first filled by its point's `fill(method)`, if it has one: a filled member behaves like the
-  current method (`prefs` fills with the method's own name). Both real methods (`CURRENT`, `src/method-new/`) list every member.
+  current method (`prefs` fills with the method's own name; the cards call the exported `orchestratorCard()` /
+  `workerCard()`), except `agyOrchestrator` (no note) and `workerPrompt` (the brief, also at a restart): the current
+  method's own functions are not reachable from the registry. Both real methods (`CURRENT`, `src/method-new/`) list every member.
   With `VISTACLAIR_METHODS` set (comma list), a method not named there is skipped (`false`).
 - `of(runOrName)`: a name, or a run's `run.method`; absent → the default (the first registered, `current`); unknown → null.
 - `loadOwn(api)` requires `src/method-new/` tolerantly: a missing directory is no error. No other file requires it.
+- `OWN.current.functions`: `agyOrchestratorNote`, `workerFreshText`. `orchestratorCard` and `workerCard` stay
+  exported for their tests, so they are not listed (check (e) would flag `module.exports`).
 - `current` is registered in place: the `CURRENT` block inside `createOrchestration()`; its members are the code that is there.
   Shared code reaches a member only through `methodOf(runOrName)` in the functions `POINTS` names.
 
@@ -28,6 +32,11 @@ The owner picks one in the start modal; the run records it; the launch directory
 |---|---|---|---|---|
 | B1 | `oneSessionKind` | `openCli()`, `askMode()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
 | B2 | `tools`, `callTool` | `toolParams()`, `methodTool()` | no tools; "no such tool" | the `board` tool (`docs/session-records.md`) |
+| B3 | `orchestratorCard` | `prepareRun()`, `agyOrchestratorOf()`, `orchestratorSettings()` | `orchestratorCard()` | the short card (`src/method-new/cards.js`) |
+| B4 | `agyOrchestrator` | `agyOrchestratorOf()` | `agyOrchestratorNote()` | its own note; the write fence (`agyOrchestratorPolicy()`) is shared |
+| B5 | `workerCard` | `workerSettings()` | `workerCard()` | its own card |
+| B6 | `launchParams`, `launchFields` | `toolParams()`, `launchParamsOf()`; `launchWorker()` | `{}`; null | `domain`, `row`, `check`, `touches`; writes the row, `worker.method` |
+| B7 | `workerPrompt` | `startWorker()`, `bringBack()` (fresh) | the brief; `workerFreshText()` | the row, its task text, the domain's entries (+ the row's note) |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |

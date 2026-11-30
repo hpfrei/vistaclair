@@ -18,11 +18,23 @@ const POINTS = {
   tools: { id: 'B2', askedIn: ['toolParams', 'methodTool'], type: 'function', fill: () => () => [] },
   // callTool(run, { role, worker }, name, args, api) -> the tool's JSON answer ({ error } on a refusal).
   callTool: { id: 'B2', askedIn: ['methodTool'], type: 'function', fill: () => (run, caller, name) => ({ error: `no such tool: ${name}` }) },
+  // The orchestrator's card: orchestratorCard(run, { hosts, agyModels, maxWorkers, workerModels }) -> text.
+  orchestratorCard: { id: 'B3', askedIn: ['prepareRun', 'agyOrchestratorOf', 'orchestratorSettings'], type: 'function', fill: () => (...a) => require('./orchestration').orchestratorCard(...a) },
+  // What an agy orchestrator's card adds: agyOrchestrator(run) -> text (the note; the write fence is shared).
+  agyOrchestrator: { id: 'B4', askedIn: ['agyOrchestratorOf'], type: 'function', fill: () => () => '' },
+  // A worker's card: workerCard(run, worker) -> text.
+  workerCard: { id: 'B5', askedIn: ['workerSettings'], type: 'function', fill: () => (...a) => require('./orchestration').workerCard(...a) },
+  // launch_cli's extra parameters: { name: JSON-schema property }.
+  launchParams: { id: 'B6', askedIn: ['toolParams', 'launchParamsOf'], type: 'object', fill: () => ({}) },
+  // launchFields(run, args, api) -> null, or { args, commit() } (commit() -> the worker's `method` record).
+  launchFields: { id: 'B6', askedIn: ['launchWorker'], type: 'function', fill: () => () => null },
+  // A worker's first message: workerPrompt(run, worker, { restart, lost, message }, api) -> text.
+  workerPrompt: { id: 'B7', askedIn: ['startWorker', 'bringBack'], type: 'function', fill: () => (run, worker) => worker.task },
 };
 
 // What belongs to one method alone (the removal recipe's lists).
 const OWN = {
-  current: { functions: [] },
+  current: { functions: ['agyOrchestratorNote', 'workerFreshText'] },
   new: { files: ['src/method-new/', 'test/method-new-*.test.js'] },
 };
 
