@@ -2,18 +2,20 @@
 
 A session method is how an orchestration run works. Two are registered: `current` and `new`.
 The owner picks one in the start modal; the run records it; the launch directory remembers it.
-`new` differs from `current` in one point only: it never asks Simple or Orchestrator (every start is a run).
+`new` differs from `current` in two points: it never asks Simple or Orchestrator (every start is a run), and its per-method settings have their own values (`docs/session-limits.md`).
 
 ## The registry (`src/session-methods.js`)
 
 | Name | What |
 |---|---|
 | `META` | `name`, `label`, `detail`: what every method states about itself |
-| `POINTS` | the "which method?" members: member → `{ id, askedIn, type }`; `askedIn` names the functions of `src/orchestration.js` that ask it |
+| `POINTS` | the "which method?" members: member → `{ id, askedIn, type, fill? }`; `askedIn` names the functions of `src/orchestration.js` that ask it |
 | `OWN` | what belongs to one method alone: `OWN.current.functions`, `OWN.new.files` (the removal lists) |
 | `createMethods({ dataHome, coreRoot })` | → `register`, `of`, `list`, `remembered`, `remember`, `loadOwn` |
 
 - `register(method)` refuses an object whose keys are not exactly `META` ∪ `POINTS`, a wrong member type, a duplicate name.
+  A member the object omits is first filled by its point's `fill(method)`, if it has one: a filled member behaves like the
+  current method (`prefs` fills with the method's own name). Both real methods (`CURRENT`, `src/method-new/`) list every member.
   With `VISTACLAIR_METHODS` set (comma list), a method not named there is skipped (`false`).
 - `of(runOrName)`: a name, or a run's `run.method`; absent → the default (the first registered, `current`); unknown → null.
 - `loadOwn(api)` requires `src/method-new/` tolerantly: a missing directory is no error. No other file requires it.
@@ -25,6 +27,7 @@ The owner picks one in the start modal; the run records it; the launch directory
 | id | member / place | asked in | current | new |
 |---|---|---|---|---|
 | B1 | `oneSessionKind` | `openCli()`, `askMode()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
+| B20 | `prefs` | `report()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B19 | `askMethod: true` | `src/ws/cli-handler.js` (`cli:open`), `platform/src/apps/index.js` (`app:spawnCli`, not for a tools edit or an APP.md recreate) | – | – |
 

@@ -1848,6 +1848,7 @@ async function handleMessage(ws, msg, bc) {
         };
         let engine = 'cli';
         let auth = null;
+        let openedTab = tabId;
         if (openCli) {
           // The user picks Simple or Orchestrator and the engine (CLI terminal
           // or Agent SDK panel), and an SDK session's billing; what msg leaves
@@ -1870,6 +1871,13 @@ async function handleMessage(ws, msg, bc) {
             send({ type: 'app:cliCancelled', appName, tabId });
             break;
           }
+          // The owner may have answered "open the running one" (res.existing) or
+          // started a separate session under a fresh tab id: use the tab core names.
+          openedTab = res.tabId || tabId;
+          if (res.existing) {
+            send({ type: 'app:cliSpawned', appName, tabId: openedTab, existing: true });
+            break;
+          }
           engine = res.engine;
           auth = res.auth || null;
           if (workerPrompt && res.mode === 'orchestrator') promptBuilder.markWorkerProfile(appDir);
@@ -1878,7 +1886,7 @@ async function handleMessage(ws, msg, bc) {
           cliSessionManager.launchSession(tabId, launch);
         }
 
-        registerAppMdCheck(tabId, appName, action, engine, auth);
+        registerAppMdCheck(openedTab, appName, action, engine, auth);
 
         // Signal pending restart if editing tools on a running app
         if (action === 'build-tools') {
@@ -1888,7 +1896,7 @@ async function handleMessage(ws, msg, bc) {
           }
         }
 
-        send({ type: 'app:cliSpawned', appName, tabId });
+        send({ type: 'app:cliSpawned', appName, tabId: openedTab });
         break;
       }
 

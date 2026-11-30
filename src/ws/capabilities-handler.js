@@ -7,6 +7,9 @@ const { buildClaudeArgs, spawnClaude, describeClaudeError, killGracefully, DATA_
 
 const PROJECT_ROOT = DATA_HOME;
 
+// Created per call: requiring this module has no side effect.
+const sessionPrefs = () => require('../session-prefs').createSessionPrefs(PROJECT_ROOT);
+
 const PREFIXES = ['skill:', 'agent:', 'hook:', 'model:', 'provider:', 'prefs:'];
 
 function handleMessage(ws, msg, bc) {
@@ -150,6 +153,19 @@ function handleMessage(ws, msg, bc) {
         break;
       }
       bc.broadcast({ type: 'prefs:cliModel', ...cliModelState() });
+      break;
+    }
+    case 'prefs:sessions:get':
+      send({ type: 'prefs:sessions', ...sessionPrefs().all() });
+      break;
+    case 'prefs:sessions:set': {
+      try {
+        const prefs = sessionPrefs();
+        prefs.set(msg.key, msg.method ?? null, msg.value);
+        bc.broadcast({ type: 'prefs:sessions', ...prefs.all() });
+      } catch (e) {
+        send({ type: 'chat:error', text: e.message });
+      }
       break;
     }
     case 'prefs:claudeAuth:set': {
