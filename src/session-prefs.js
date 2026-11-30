@@ -11,6 +11,8 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isNum(v) && v >= 0 && v < 1, rule: 'a number from 0 up to (not including) 1' },
   doneNeedsVerified: { perMethod: true, type: 'boolean', defaults: { current: false, new: true },
     valid: isBool, rule: 'a boolean' },
+  geminiWorkers: { perMethod: true, type: 'boolean', defaults: { current: true, new: false },
+    valid: isBool, rule: 'a boolean' },
   secondStartAsk: { perMethod: false, type: 'boolean', default: true,
     valid: isBool, rule: 'a boolean' },
   pruneImagesDays: { perMethod: false, type: 'number', default: 0,
@@ -22,14 +24,6 @@ const SESSION_PREF_KEYS = {
   agyWorkerRestartTurns: { perMethod: false, type: 'number', default: 30,
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
 };
-
-// Read and set like the others, but not part of SESSION_PREF_KEYS or all(): the shape of both is
-// fixed by test/session-prefs.test.js.
-const UNLISTED_KEYS = {
-  geminiWorkers: { perMethod: true, type: 'boolean', defaults: { current: true, new: false },
-    valid: isBool, rule: 'a boolean' },
-};
-const SPECS = { ...SESSION_PREF_KEYS, ...UNLISTED_KEYS };
 
 const METHODS = ['current', 'new'];
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -45,14 +39,14 @@ function createSessionPrefs(dataHome) {
   }
 
   function spec(key) {
-    if (!has(SPECS, key)) throw new Error(`unknown session setting: ${key}`);
-    return SPECS[key];
+    if (!has(SESSION_PREF_KEYS, key)) throw new Error(`unknown session setting: ${key}`);
+    return SESSION_PREF_KEYS[key];
   }
 
   const knownMethod = (spec_, method) => has(spec_.defaults, method);
 
   function read(key, s, method) {
-    const sp = SPECS[key];
+    const sp = SESSION_PREF_KEYS[key];
     const dflt = sp.perMethod ? sp.defaults[method] : sp.default;
     const v = sp.perMethod ? (isObj(s[key]) && has(s[key], method) ? s[key][method] : undefined) : s[key];
     return v !== undefined && sp.valid(v) ? v : dflt;

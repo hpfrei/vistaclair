@@ -13,7 +13,7 @@ a missing or invalid stored value reads as the default.
 |---|---|---|---|
 | `workerRestartAt` | per method | current `0`, new `0.8` | fraction of the context window at which a worker is restarted; `0` = off (`0 ≤ v < 1`) |
 | `doneNeedsVerified` | per method | current `false`, new `true` | a worker's done report needs `verified` (below) |
-| `geminiWorkers` | per method | current `true`, new `false` | a launch of a Gemini (agy) worker is allowed (below); not part of `all()`, read and set with `get()` / `set()` and `prefs:sessions:set` |
+| `geminiWorkers` | per method | current `true`, new `false` | a launch of a Gemini (agy) worker is allowed (below) |
 | `secondStartAsk` | global | `true` | a manual start in a directory with a running session asks (below) |
 | `pruneImagesDays` | global | `0` (off) | age in days after which a session folder loses its images (integer ≥ 0) |
 | `pruneFolderDays` | global | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |

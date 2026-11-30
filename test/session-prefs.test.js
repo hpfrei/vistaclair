@@ -20,12 +20,14 @@ test('defaults per method and global', (t) => {
   assert.strictEqual(p.get('workerRestartAt', 'new'), 0.8);
   assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
   assert.strictEqual(p.get('doneNeedsVerified', 'new'), true);
+  assert.strictEqual(p.get('geminiWorkers', 'current'), true);
+  assert.strictEqual(p.get('geminiWorkers', 'new'), false);
   assert.strictEqual(p.get('secondStartAsk'), true);
   assert.strictEqual(p.get('pruneImagesDays'), 0);
   assert.strictEqual(p.get('pruneFolderDays'), 0);
   assert.strictEqual(p.get('agyWorkerContext'), 200000);
   assert.strictEqual(p.get('agyWorkerRestartTurns'), 30);
-  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 7);
+  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 8);
 });
 
 test('get: unknown key throws, unknown method returns null', (t) => {
@@ -147,6 +149,7 @@ test('all() has the exact shape', (t) => {
     perMethod: {
       workerRestartAt: { current: 0, new: 0.8 },
       doneNeedsVerified: { current: false, new: true },
+      geminiWorkers: { current: true, new: false },
     },
     global: { secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30 },
   });
