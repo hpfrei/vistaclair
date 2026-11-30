@@ -463,6 +463,7 @@
             <span class="sdk-area-cost"></span>
             <button type="button" class="sdk-fresh hidden">↻ Fresh</button>
             <button type="button" class="sdk-fresh sdk-auto hidden" aria-pressed="true">Auto</button>
+            <button type="button" class="sdk-fresh sdk-gemini hidden" aria-pressed="false">Gemini workers</button>
           </div>
           <div class="sdk-cap-right">
             <button type="button" class="sdk-shelve" title="Put it back on the shelf">◂ Shelf</button>
@@ -512,8 +513,9 @@
       this.stopBtn = q('.sdk-stop');
       this.reportEl = q('.sdk-area-report');
       this.costEl = q('.sdk-area-cost');
-      this.freshBtn = q('.sdk-fresh:not(.sdk-auto)');
+      this.freshBtn = q('.sdk-fresh:not(.sdk-auto):not(.sdk-gemini)');
       this.autoBtn = q('.sdk-auto');
+      this.geminiBtn = q('.sdk-gemini');
       this.ctxEl = q('.sdk-ctx');
       this.ctxFill = q('.sdk-ctx-bar > i');
       this.ctxTxt = q('.sdk-ctx-txt');
@@ -548,6 +550,7 @@
       this.stopBtn.addEventListener('click', () => this.stop());
       this.freshBtn.addEventListener('click', () => this.panel.refresh());
       this.autoBtn.addEventListener('click', () => this.panel.toggleAutoRefresh());
+      this.geminiBtn.addEventListener('click', () => this.panel.toggleGeminiWorkers());
       q('.sdk-shelve').addEventListener('click', () => this.panel.openShelved(this.sessId, false));
       q('.sdk-insp').addEventListener('click', () => {
         // Straight to this session's tab, opened (and loaded) if need be.
@@ -2998,6 +3001,7 @@
       const a = this.main.autoBtn;
       const show = isRun && !!run && !run.mirror;
       a.classList.toggle('hidden', !show);
+      this.main.geminiBtn.classList.toggle('hidden', !show);
       if (!show) return;
       const on = run.autoRefresh !== false;
       a.setAttribute('aria-pressed', String(on));
@@ -3006,12 +3010,26 @@
       a.title = on
         ? 'Automatic refresh is on: before the orchestrator would compact (its context at about 80% of the threshold, when idle), or right after a compaction, a fresh orchestrator takes over from complete notes. No worker report or message is lost. Click to turn it off.'
         : 'Automatic refresh is off: the orchestrator compacts as usual. Click to turn it on.';
+      const g = this.main.geminiBtn;
+      const gem = run.geminiWorkers === true;
+      g.setAttribute('aria-pressed', String(gem));
+      g.classList.toggle('suggested', gem);
+      g.textContent = gem ? 'Gemini workers ✓' : 'Gemini workers ✗';
+      g.title = gem
+        ? 'Gemini workers are allowed: the orchestrator may launch workers on Gemini (agy). Click to switch them off. A Gemini worker that already runs is not stopped.'
+        : 'Gemini workers are off: a launch on Gemini (neon, argon, hydrogen, flash, engine agy) is refused. Only you switch them on. Click to allow them.';
     }
 
     toggleAutoRefresh() {
       const run = this.run?.runId === this.runId ? this.run : null;
       if (!run) return;
       sendWs({ type: 'cli:runAutoRefresh', runId: this.runId, autoRefresh: run.autoRefresh === false });
+    }
+
+    toggleGeminiWorkers() {
+      const run = this.run?.runId === this.runId ? this.run : null;
+      if (!run) return;
+      sendWs({ type: 'cli:runGeminiWorkers', runId: this.runId, geminiWorkers: run.geminiWorkers !== true });
     }
 
     // This tab as add-on tab actions see it (public/tab-hooks.js).

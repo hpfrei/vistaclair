@@ -399,6 +399,10 @@ function handleMessage(ws, msg, bc) {
       // The orchestrator box's "Auto-refresh" toggle (orchestration.setRunAutoRefresh).
       actionResult(send, 'autoRefresh', msg, () => bc.orchestration.setRunAutoRefresh(String(msg.runId || ''), msg.autoRefresh === true));
       break;
+    case 'cli:runGeminiWorkers':
+      // The orchestrator box's "Gemini workers" switch (orchestration.setRunGeminiWorkers); the owner's alone.
+      actionResult(send, 'geminiWorkers', msg, () => bc.orchestration.setRunGeminiWorkers(String(msg.runId || ''), msg.geminiWorkers === true));
+      break;
     case 'cli:refreshOrchestrator':
       actionResult(send, 'refresh', msg, () => bc.orchestration.refreshOrchestrator(String(msg.runId || '')));
       break;

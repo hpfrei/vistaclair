@@ -1,4 +1,4 @@
-// Session settings (restart point, "done needs verified", image/folder pruning, agy limits).
+// Session settings (restart point, "done needs verified", Gemini workers, image/folder pruning, agy limits).
 // Stored under the key `sessions` of <dataHome>/data/app-prefs.json, only via
 // readAppPrefs / writeAppPrefs of capabilities.js. See docs/session-limits.md.
 
@@ -23,6 +23,14 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
 };
 
+// Read and set like the others, but not part of SESSION_PREF_KEYS or all(): the shape of both is
+// fixed by test/session-prefs.test.js.
+const UNLISTED_KEYS = {
+  geminiWorkers: { perMethod: true, type: 'boolean', defaults: { current: true, new: false },
+    valid: isBool, rule: 'a boolean' },
+};
+const SPECS = { ...SESSION_PREF_KEYS, ...UNLISTED_KEYS };
+
 const METHODS = ['current', 'new'];
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -37,14 +45,14 @@ function createSessionPrefs(dataHome) {
   }
 
   function spec(key) {
-    if (!has(SESSION_PREF_KEYS, key)) throw new Error(`unknown session setting: ${key}`);
-    return SESSION_PREF_KEYS[key];
+    if (!has(SPECS, key)) throw new Error(`unknown session setting: ${key}`);
+    return SPECS[key];
   }
 
   const knownMethod = (spec_, method) => has(spec_.defaults, method);
 
   function read(key, s, method) {
-    const sp = SESSION_PREF_KEYS[key];
+    const sp = SPECS[key];
     const dflt = sp.perMethod ? sp.defaults[method] : sp.default;
     const v = sp.perMethod ? (isObj(s[key]) && has(s[key], method) ? s[key][method] : undefined) : s[key];
     return v !== undefined && sp.valid(v) ? v : dflt;

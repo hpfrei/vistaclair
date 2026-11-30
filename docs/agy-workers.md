@@ -43,9 +43,9 @@ for a launch.
 
 Refused: `claude-*` / `gpt-*` agy ids, an effort a tier lacks, an engine other
 than `agy`, `host`, isolation `none` (also when it is the run's default), a repo
-that tracks `.agents/hooks.json` or `.agents/mcp_config.json`, and a machine
-without `agy`. `profile`, `connectors` and `skills` have no effect, and the
-launch result's `note` says so. The worker record gets `engine: 'agy'` and the
+that tracks `.agents/hooks.json` or `.agents/mcp_config.json`, a machine
+without `agy`, and a run whose "Gemini workers" switch is off (`docs/session-limits.md`).
+`profile`, `connectors` and `skills` have no effect; the launch result's `note` says so. The worker record gets `engine: 'agy'` and the
 model id. Its settings get `engine: 'agy'`. The rest of the launch path (queue,
 `after`, area, worktree, cap) is the Claude path. Both orchestrator cards (rule
 D; `workerModelsText`) and the `launch_cli` `model` / `engine` descriptions list

@@ -167,6 +167,7 @@ const DEFAULT_MAX_WORKERS = 5;
 const MAX_WORKERS = DEFAULT_MAX_WORKERS;   // the old name, kept for callers
 const MIN_WORKER_LIMIT = 1;
 const MAX_WORKER_LIMIT = 10;
+const GEMINI_OFF = 'Gemini workers are off for this session: the owner did not ask for one. Launch with a Claude model (sonnet, opus, haiku, fable). Only the owner switches them on ("Gemini workers" in the orchestrator\'s header).';
 // The model a worker may be launched on (launch_cli `model`), as Claude Code's
 // Agent tool takes it. Unset: the dashboard's default model for new tabs.
 const WORKER_MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
@@ -1243,6 +1244,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function launchSpec(run, { title, task, cwd, isolation, model, tools, area, after, host, app, closeWhenDone, profile, connectors, skills, engine } = {}) {
     title = cleanTitle(title);
     const agyModel = agyLaunchModel({ engine, model, host, isolation }, agyLiveIds());
+    if (agyModel && !geminiAllowed(run)) throw new Error(GEMINI_OFF);
     if (agyModel) model = agyModel;
     if (host !== undefined && host !== null && host !== '') return remoteSpec(run, { title, task, host, app, cwd, isolation, area, tools, model, after, closeWhenDone, profile, connectors, skills });
     if (app !== undefined && app !== null && app !== '') throw new Error('app is for a remote worker (with host)');
@@ -2371,6 +2373,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       // The orchestrator's automatic refresh (setRunAutoRefresh), the one in
       // progress, how many there were and the last.
       autoRefresh: autoRefreshOf(run),
+      // Gemini workers: whether a launch may use agy (the owner's switch, else the method's setting).
+      geminiWorkers: geminiAllowed(run),
       refreshing: run.refreshing ? { at: run.refreshing.at, reason: run.refreshing.reason, n: run.refreshing.n, ...(run.refreshing.pct != null ? { pct: run.refreshing.pct } : {}) } : null,
       refreshes: run.refreshes || 0,
       lastRefresh: run.lastRefresh || null,
@@ -3334,6 +3338,28 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       try { maybeAutoRefresh(s); } catch (e) { console.error('[orchestration] auto-refresh:', e.message); }
       return;
     }
+  }
+
+  // B20: the run's method's setting of "Gemini workers" (docs/session-limits.md);
+  // an unknown method (or none) allows, as before the setting existed.
+  function geminiSetting(run) {
+    const method = methodOf(run);
+    return !method || prefs.get('geminiWorkers', method.prefs) !== false;
+  }
+  // The owner's choice for this run (setRunGeminiWorkers), else the method's setting.
+  const geminiAllowed = (run) => (typeof run.geminiWorkers === 'boolean' ? run.geminiWorkers : geminiSetting(run));
+
+  // The orchestrator header's "Gemini workers" switch. Only the owner reaches it
+  // (cli:runGeminiWorkers): no orchestrator tool sets it.
+  function setRunGeminiWorkers(runId, on) {
+    if (typeof on !== 'boolean') throw new Error('geminiWorkers must be true or false');
+    const run = getRun(runId);
+    if (!run) throw new Error('run not found');
+    assertNotMirror(run);
+    if (geminiAllowed(run) === on) return { runId: run.runId, geminiWorkers: on, changed: false };
+    run.geminiWorkers = on;
+    addEvent(run, { worker: null, kind: 'owner', text: on ? 'The owner allowed Gemini workers for this session.' : 'The owner switched Gemini workers off for this session.', delivered: true });
+    return { runId: run.runId, geminiWorkers: on, changed: true };
   }
 
   // The run board's "Auto-refresh" toggle (default on).
@@ -5707,7 +5733,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams,
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
-    memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, registerHostProvider, hostList, openMirrorRun,
+    memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,
     writeSeed, dropRetiredEntries, methodFor, persistFolderTotals,
     MAX_WORKERS, DEFAULT_MAX_WORKERS, MIN_WORKER_LIMIT, MAX_WORKER_LIMIT, MAX_SUBAGENTS, WORKER_AGENTS,
   };

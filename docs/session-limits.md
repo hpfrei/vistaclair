@@ -13,6 +13,7 @@ a missing or invalid stored value reads as the default.
 |---|---|---|---|
 | `workerRestartAt` | per method | current `0`, new `0.8` | fraction of the context window at which a worker is restarted; `0` = off (`0 ≤ v < 1`) |
 | `doneNeedsVerified` | per method | current `false`, new `true` | a worker's done report needs `verified` (below) |
+| `geminiWorkers` | per method | current `true`, new `false` | a launch of a Gemini (agy) worker is allowed (below); not part of `all()`, read and set with `get()` / `set()` and `prefs:sessions:set` |
 | `secondStartAsk` | global | `true` | a manual start in a directory with a running session asks (below) |
 | `pruneImagesDays` | global | `0` (off) | age in days after which a session folder loses its images (integer ≥ 0) |
 | `pruneFolderDays` | global | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
@@ -38,6 +39,21 @@ The dashboard reaches it over the socket (`src/ws/capabilities-handler.js`):
 the tool error is `done needs "verified": the command you ran and its result, or "none: <why>"`.
 Nothing of the report is stored. Other statuses, and a run whose setting is off, are not checked.
 
+## Gemini workers
+
+`launchSpec()` (`src/orchestration.js`), right after `agyLaunchModel()` resolved an agy model (`model: "neon"`,
+`engine: "agy"`, a `gemini-…` id), refuses the launch when `geminiAllowed(run)` is false, before anything is
+created: `Gemini workers are off for this session: the owner did not ask for one. Launch with a Claude model
+(sonnet, opus, haiku, fable). Only the owner switches them on ("Gemini workers" in the orchestrator's header).`
+`geminiAllowed(run)` = `run.geminiWorkers` when the owner set it, else `geminiWorkers` of the run's method
+(`geminiSetting()`, point B20). Not checked: the session's own model, a Gemini worker that runs or is queued,
+`resumeWorker()`.
+
+`setRunGeminiWorkers(runId, on)` sets `run.geminiWorkers` and adds an owner event; the dashboard message
+`{ type: 'cli:runGeminiWorkers', runId, geminiWorkers }` (`src/ws/cli-handler.js`) is the only way in: no
+orchestrator tool. `describeRun()` carries `geminiWorkers` (the effective value); the orchestrator header
+(`public/sdk-panel.js`) has the "Gemini workers" switch beside "Auto".
+
 ## The choice at a second start
 
 A manual start (`openCli({ askMethod: true })`: `cli:open`, an app's `app:spawnCli`) whose form is drawn
@@ -60,4 +76,4 @@ member's folder in `run.json` (the higher of stored and folder: `w.costUsd`, `w.
 `run.orchestratorCost`, `run.orchestratorApiUsd`) before the folder is deleted; `describeRun()` counts the
 stored values. → `{ runId, member, costUsd, apiUsd }`, or `null` when no run member owns the folder.
 
-Tests: `test/session-prefs.test.js`, `test/orchestration-stage0.test.js`.
+Tests: `test/session-prefs.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`.
