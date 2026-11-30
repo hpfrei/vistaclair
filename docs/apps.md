@@ -110,6 +110,10 @@ fields from the code and `--check` reports what it would change. app-lint
 rule 17 makes an emitted-but-undeclared kind an error. App-facing detail:
 `_api-reference.md`, "The platform bus".
 
+app-lint rule `appdoc-size`: an `APP_<TOPIC>.md` in the app root over 50 KB
+is a warn, over 100 KB an error ("split it by topic"); `APP.md` has its own
+`appmd-budget`.
+
 An app's `ctx.aiPrompt` / `ai.prompt` call gets no tools unless it lists them in
 `allowedTools` (omitted = `[]`); see `docs/capabilities.md`.
 
