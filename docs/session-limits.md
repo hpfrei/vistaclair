@@ -29,7 +29,7 @@ The dashboard reaches it over the socket (`src/ws/capabilities-handler.js`):
 | Message | Reply |
 |---|---|
 | `{ type: 'prefs:sessions:get' }` | `{ type: 'prefs:sessions', ...all() }` to the sender |
-| `{ type: 'prefs:sessions:set', key, method?, value }` | `{ type: 'prefs:sessions', ...all() }` broadcast; an invalid one `{ type: 'chat:error', text }` |
+| `{ type: 'prefs:sessions:set', key, method?, value, reqId? }` | `{ type: 'prefs:sessions', ...all() }` broadcast (with `ack: { reqId, key }` when a `reqId` came); an invalid one `{ type: 'chat:error', text }`, or `{ type: 'prefs:sessions:error', reqId, error }` when a `reqId` came (the Setup pane) |
 
 ## Done needs "verified"
 

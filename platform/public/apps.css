@@ -3064,3 +3064,11 @@ header.slave-role-header {
   color: var(--vc-text-dim, #9aa4b2);
 }
 .app-cr-adds code { font-size: 11px; }
+
+/* Setup → Sessions (sessions-pane.js) */
+.sp-table { border-collapse: collapse; width: 100%; max-width: 760px; }
+.sp-table th, .sp-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.sp-table th { font-size: 12px; color: var(--text-dim, var(--text)); font-weight: 600; }
+.sp-table .sp-label .setup-hint { margin: 2px 0 0; font-size: 11px; }
+.sp-table .sp-none { color: var(--text-dim, var(--text)); }
+.sp-table .sp-num { width: 90px; padding: 4px 6px; font: inherit; font-size: 13px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); }
