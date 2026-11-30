@@ -30,7 +30,7 @@ The owner picks one in the start modal; the run records it; the launch directory
 
 | id | member / place | asked in | current | new |
 |---|---|---|---|---|
-| B1 | `oneSessionKind` | `openCli()`, `askMode()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
+| B1 | `oneSessionKind` | `openCli()`, `askMode()`, `methodTraitsFor()` | false: a terminal asks Simple or Orchestrator | true: always an orchestrator run |
 | B2 | `tools`, `callTool` | `toolParams()`, `methodTool()` | no tools; "no such tool" | the `board` tool (`docs/session-records.md`) |
 | B3 | `orchestratorCard` | `prepareRun()`, `agyOrchestratorOf()`, `orchestratorSettings()` | `orchestratorCard()` | the short card (`src/method-new/cards.js`) |
 | B4 | `agyOrchestrator` | `agyOrchestratorOf()` | `agyOrchestratorNote()` | its own note; the write fence (`agyOrchestratorPolicy()`) is shared |
@@ -82,7 +82,8 @@ directory (the run's own or a running session's) that holds `abs`. An agy orches
   `'simple'` stays simple (no run, no method).
 - `prepareRun()` stores `run.method` only for a method other than `current` (absent = current); `describeRun()` adds
   `method` the same way; an orchestrator's `openCli()` result carries `method`. `methodFor(cwd)` (factory, and the
-  add-on ctx `orchestration.methodFor`) → the method a start in `cwd` takes without the modal.
+  add-on ctx `orchestration.methodFor`) → the method a start in `cwd` takes without the modal; `methodTraitsFor(cwd)`
+  (add-on ctx `orchestration.methodTraits`) → `{ oneSessionKind }` of that method, no name.
 
 ## The remembered file
 

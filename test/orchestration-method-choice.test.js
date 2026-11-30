@@ -238,3 +238,15 @@ test('new-cli.js: methodState and oneKind', () => {
   assert.strictEqual(d.oneKind({ methods }, 'nope'), false);
   assert.strictEqual(d.oneKind({}, 'new'), false);
 });
+
+test('methodTraitsFor: the neutral traits of a directory\'s method, never its name', async () => {
+  const { orch, pendingQuestions } = setup();
+  const cwd = tmpDir();
+  assert.deepStrictEqual(orch.methodTraitsFor(cwd), { oneSessionKind: false });
+  const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
+  reply(pendingQuestions, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'method', answer: 'new' }]);
+  await p;
+  assert.strictEqual(orch.methodFor(cwd), 'new');
+  assert.deepStrictEqual(orch.methodTraitsFor(cwd), { oneSessionKind: true });
+  assert.deepStrictEqual(orch.methodTraitsFor(tmpDir()), { oneSessionKind: false });
+});

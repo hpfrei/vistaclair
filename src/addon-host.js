@@ -221,6 +221,7 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
       // every live member and the run (open the key again to reuse it).
       // methodFor(cwd) → the session method ('current' | 'new') a start in cwd
       // takes without the start modal (the one remembered for its launch directory).
+      // methodTraits(cwd) → { oneSessionKind } of that method, never its name.
       // Dashboard profile only.
       ...(orchestration ? {
         orchestration: Object.freeze({
@@ -236,6 +237,7 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
           ...(typeof orchestration.openMirrorRun === 'function'
             ? { openMirrorRun: (opts) => orchestration.openMirrorRun(opts) } : {}),
           ...(typeof orchestration.methodFor === 'function' ? { methodFor: (cwd) => orchestration.methodFor(String(cwd || '')) } : {}),
+          ...(typeof orchestration.methodTraitsFor === 'function' ? { methodTraits: (cwd) => orchestration.methodTraitsFor(String(cwd || '')) } : {}),
         }),
       } : {}),
       // Dashboard login (src/login.js), frozen. Dashboard profile only: the

@@ -11,7 +11,7 @@ const META = ['name', 'label', 'detail'];
 // functions of src/orchestration.js that ask it. Later packages add members here;
 // a later member may carry `fill` (its value for a method object that omits it).
 const POINTS = {
-  oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode'], type: 'boolean' },
+  oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode', 'methodTraitsFor'], type: 'boolean' },
   // The name the method's per-method settings (src/session-prefs.js) are stored under.
   prefs: { id: 'B20', askedIn: ['report', 'geminiSetting', 'workerRestartSetting'], type: 'string', fill: (m) => m.name },
   // The method's own MCP tools: tools(run, role) -> [{ name, description, inputSchema }].
