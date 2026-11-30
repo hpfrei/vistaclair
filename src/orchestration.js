@@ -572,6 +572,17 @@ function orchestratorFiles(run) {
 // An agy orchestrator's hook policy (lib/agy-hook.js), over AgySession's
 // defaults: no write root, only its three files; Vistaclair's replacements for
 // agy's own ask / schedule tools.
+// The current method's edit fence (B9): the orchestrator edits only its own
+// notes and the run directory; a worker is not fenced.
+function currentEditDecision(run, { role, abs }) {
+  if (role !== 'orchestrator') return null;
+  const own = orchestratorDir(run);
+  if (!isInside(abs, run.runDir) && !isInside(abs, own)) {
+    return `The orchestrator does not edit project files (${abs}). Delegate this change to a worker with launch_cli, or message the worker that owns it. You may only edit your TODO.md, NOTES.md and ARCHIVE.md under ${own}.`;
+  }
+  return null;
+}
+
 function agyOrchestratorPolicy(run) {
   const dir = orchestratorDir(run);
   return {
@@ -620,6 +631,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     tools: () => [], callTool: (run, caller, name) => ({ error: `no such tool: ${name}` }),
     orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null,
     workerPrompt: (run, w, opts = {}) => (opts.restart ? workerFreshText(run, w, opts) : w.task),
+    checkReport: () => null, editDecision: currentEditDecision,
   };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
@@ -885,6 +897,30 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       out.push({ tabId, title: s.title || tabId, kind: stamp?.role === 'orchestrator' ? 'orchestrator' : 'simple', engine: s.getSettings?.().engine || 'cli' });
     }
     return out;
+  }
+
+  // The launch directory `abs` lies in when it is not the run's own and a
+  // session of another run (or of none) runs there: { dir, sessions: [title] }, else null.
+  // Worktrees and the data directory belong to no launch directory. Inside the apps
+  // directory or the repo, abs's launch directory is launchDirOf(abs); elsewhere the
+  // deepest one (the run's own or a running session's) that holds it.
+  function busyLaunchDir(run, abs) {
+    if (isInside(abs, launchDirOpts.worktreesDir) || isInside(abs, path.join(dataHome, 'data'))) return null;
+    const own = launchDirOf(run.root, launchDirOpts);
+    const byDir = new Map();
+    for (const [tabId, s] of mgr.sessions) {
+      if (!s?.running || s.hidden || s.external) continue;
+      if (stampOf(s)?.runId === run.runId) continue;
+      const d = launchDirOf(s.cwd, launchDirOpts);
+      if (!d) continue;
+      if (!byDir.has(d)) byDir.set(d, []);
+      byDir.get(d).push(s.title || tabId);
+    }
+    const known = isInside(abs, launchDirOpts.appsDir) || isInside(abs, coreRoot);
+    const dir = known ? launchDirOf(abs, launchDirOpts)
+      : [own, ...byDir.keys()].filter(d => d && isInside(abs, d)).sort((a, b) => b.length - a.length)[0];
+    if (!dir || dir === own || !byDir.has(dir)) return null;
+    return { dir, sessions: byDir.get(dir) };
   }
 
   // --- Runs ---
@@ -2233,6 +2269,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const methodApi = Object.freeze({
     launchDirOf: (cwd) => launchDirOf(cwd, launchDirOpts),
     excludeFromGit,
+    orchestratorDir,
+    // The names of the run's workers whose session runs here.
+    runningWorkers: (run) => runningWorkers(run).map(w => w.name),
+    busyLaunchDir,
     // Adds or updates owner items of the run and saves it when one changed.
     addOwnerItems: (run, items) => {
       const r = addOwnerItems(run, items);
@@ -4945,6 +4985,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (status === 'done' && !String(verified ?? '').trim() && method && prefs.get('doneNeedsVerified', method.prefs) === true) {
       throw new Error('done needs "verified": the command you ran and its result, or "none: <why>"');
     }
+    // B8: the method's close rule, also before anything is stored.
+    const refused = method ? method.checkReport(run, w, { status, summary, filesChanged, verified, open }, methodApi) : null;
+    if (refused) throw new Error(refused);
     w.lastReport = { status: status || 'update', summary: summary || '', filesChanged: filesChanged || [], verified: verified || '', open: open || '', at: new Date().toISOString() };
     // Every report's `open`, for the seed of the next refresh.
     if (w.lastReport.open) w.opens = [...(w.opens || []), { at: w.lastReport.at, status: w.lastReport.status, open: clip(w.lastReport.open, 4000) }].slice(-20);
@@ -5753,13 +5796,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           v.agents++;
           return {};
         }
-        if (isOrch && EDIT_TOOLS.has(tool)) {
+        // B9: the run's method decides an edit (the current one: the orchestrator edits only its notes).
+        if (EDIT_TOOLS.has(tool)) {
           const target = input.tool_input?.file_path || input.tool_input?.notebook_path || '';
           const abs = path.resolve(input.cwd || run.root, target);
-          const own = orchestratorDir(run);
-          if (!isInside(abs, run.runDir) && !isInside(abs, own)) {
-            return deny(`The orchestrator does not edit project files (${abs}). Delegate this change to a worker with launch_cli, or message the worker that owns it. You may only edit your TODO.md, NOTES.md and ARCHIVE.md under ${own}.`);
-          }
+          const denied = methodOf(run)?.editDecision(run, { role: stamp.role, abs, tool }, methodApi);
+          if (denied) return deny(denied);
         }
         return {};
       }
