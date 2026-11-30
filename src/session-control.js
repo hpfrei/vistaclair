@@ -131,6 +131,8 @@ function createSessionControl({ mgr, broadcaster, finalizeDelayMs = FINALIZE_DEL
 
   // Did the session write a resume note since the pause began?
   function freshResume(session, since) {
+    // A session that keeps no folder notes: nothing in the folder to wait for; the pause's checkNote decides.
+    if (session.getSettings?.().folderNotes === false) return true;
     const dir = folderOf(session);
     if (!dir) return true;   // no folder: nothing to wait for
     const notes = path.join(dir, 'NOTES.md');
@@ -187,7 +189,7 @@ function createSessionControl({ mgr, broadcaster, finalizeDelayMs = FINALIZE_DEL
         }
         const out = [];
         const dir = folderOf(session);
-        if (dir && !sub) {
+        if (dir && !sub && session.getSettings?.().folderNotes !== false) {
           const m = mtimeOf(path.join(dir, 'TODO.md')) + mtimeOf(path.join(dir, 'ARCHIVE.md'));
           if (m !== st.todoMtime) {
             st.todoMtime = m;

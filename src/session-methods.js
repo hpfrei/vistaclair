@@ -35,11 +35,38 @@ const POINTS = {
   // The edit rule (PreToolUse of Edit, Write, MultiEdit, NotebookEdit): editDecision(run, { role, abs, tool }, api)
   // -> null (allowed), or the deny text. A method that omits it adds no rule (the current fence is the current method's own).
   editDecision: { id: 'B9', askedIn: ['decideHook'], type: 'function', fill: () => () => null },
+  // The handover texts (B10). handover.refresh(run, api) -> text typed at a refresh; gaps(run, api) -> text|null (what the
+  // resume note leaves out, asked once more); warmup(run, api) -> text of a continued resume; fresh(run, seed, { reason,
+  // refresh, unanswered }, api) -> a fresh orchestrator's first prompt; relay(run, names, api) / final(run, api) -> the
+  // orchestrator's pause texts; workerGap(run, w, since, api) -> text|null (a worker's note gap); carryOver(run, api) ->
+  // text|null (what a new orchestrator session is told at its start).
+  handover: {
+    id: 'B10', askedIn: ['startRefresh', 'pauseRun', 'onMemberFinalized', 'resumeRun', 'freshOrchestrator', 'openCli', 'startWorkerRestart'], type: 'object',
+    fill: () => ({
+      refresh: () => null, gaps: () => null, warmup: () => null,
+      fresh: (run, seed) => `[vistaclair resume] Read ${seed} first, then continue the run.`,
+      relay: () => null, final: () => null, workerGap: () => null, carryOver: () => null,
+    }),
+  },
+  // The state a seed (RESTART.md) reports: seedState(run, { dir, refresh }, api) -> { where, noteFresh, resume, noRequest,
+  // state(L) -> { title, text } | null, workerLine(w) -> string | null }.
+  seedState: {
+    id: 'B11', askedIn: ['seedParts'], type: 'function',
+    fill: () => (run, { dir }) => ({ where: `Your session folder is ${dir}.`, noteFresh: false, resume: null, noRequest: '(not recorded — see the owner messages below)', state: () => null, workerLine: () => null }),
+  },
+  // What a restored orchestrator's recap adds: recapState(run, d, api) -> lines (d = describeRun(run)).
+  recapState: { id: 'B12', askedIn: ['recap'], type: 'function', fill: () => () => [] },
+  // What the orchestrator is told to update when events arrive.
+  eventsHint: { id: 'B13', askedIn: ['takeEvents'], type: 'string', fill: () => 'update TODO.md' },
+  // A worker's pause text: workerPause(run, w, { why } = {}, api) -> text|null (`why`: a restart's reason).
+  workerPause: { id: 'B14', askedIn: ['pauseRun', 'relayFallback', 'startWorkerRestart'], type: 'function', fill: () => () => null },
+  // Launch-setting flags every session of a run carries (the plumbing reads them, never the method's name).
+  sessionFlags: { id: 'B15', askedIn: ['prepareRun', 'workerSettings', 'orchestratorSettings'], type: 'object', fill: () => ({}) },
 };
 
 // What belongs to one method alone (the removal recipe's lists).
 const OWN = {
-  current: { functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision'] },
+  current: { functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision', 'refreshText', 'resumeGaps', 'warmupText', 'freshPrompt', 'relayText', 'finalText', 'workerPauseText', 'workerRestartText', 'currentSeedState', 'currentRecapState'] },
   new: { files: ['src/method-new/', 'test/method-new-*.test.js'] },
 };
 

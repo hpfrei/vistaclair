@@ -630,8 +630,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current',
     tools: () => [], callTool: (run, caller, name) => ({ error: `no such tool: ${name}` }),
     orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null,
-    workerPrompt: (run, w, opts = {}) => (opts.restart ? workerFreshText(run, w, opts) : w.task),
+    workerPrompt: (run, w, opts = {}) => (opts.resume ? `${resumeText(w.sessionDir || '(your session folder)', { interrupted: !!opts.interrupted })}${opts.message ? `\n${opts.message}` : ''}` : opts.restart ? workerFreshText(run, w, opts) : w.task),
     checkReport: () => null, editDecision: currentEditDecision,
+    handover: { refresh: refreshText, gaps: (run) => resumeGaps(run.runId), warmup: warmupText, fresh: freshPrompt, relay: relayText, final: finalText, workerGap: () => null, carryOver: () => null },
+    seedState: currentSeedState, recapState: currentRecapState, eventsHint: 'update TODO.md',
+    workerPause: (run, w, o = {}) => (o.why ? workerRestartText(run, w, o.why) : workerPauseText(run, w)),
+    sessionFlags: {},
   };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
@@ -1091,7 +1095,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       delivered: 0,
     };
     if (run.engine === 'sdk') run.auth = auth || settings.auth || null;
-    folders.ensureFolder(run.orchestratorDir, `Orchestration run ${runId}`);
+    const flags = methodOf(run).sessionFlags;
+    if (flags.folderNotes === false) fs.mkdirSync(run.orchestratorDir, { recursive: true });
+    else folders.ensureFolder(run.orchestratorDir, `Orchestration run ${runId}`);
     saveRun(run);
     runDirs.set(runId, runDir);
 
@@ -1108,6 +1114,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       orchestration: { runId, role: 'orchestrator', runDir },
       appendSystemPrompt: appendSystemPrompt ? `${appendSystemPrompt}\n\n${card}` : card,
       settingsFile: writeSessionSettings(run, run.orchestrator, settingsFile),
+      ...flags,
       ...agyOrchestratorOf(run),
     };
   }
@@ -1215,6 +1222,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         maxBudgetUsd: opts.maxBudgetUsd, engine, auth, settings: callerSettings,
         orchestratorEngine: agyOrch ? 'agy' : null, method,
       });
+      const run = loadRun(launch.settings.orchestration.runDir);
+      const carry = run ? methodOf(run).handover.carryOver(run, methodApi) : null;
+      if (carry) {
+        if (!launch.prompt) launch.autoSubmit = true;
+        launch.prompt = launch.prompt ? `${carry}\n\n${launch.prompt}` : carry;
+      }
       if (agyOrch) launch.cwd = launch.settings.sessionDir;
       launch.spawnOpts = {};   // a fresh transcript: never resume a plain session into the role
       launch.hidden = false;
@@ -2192,6 +2205,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ...(worker.grants ? { grants: worker.grants } : {}),
       // A Gemini worker's context window, for its restart ratio (global setting).
       ...(agy && agyContextLimitOf() ? { agyContextLimit: agyContextLimitOf() } : {}),
+      ...methodOf(run).sessionFlags,
     };
   }
 
@@ -2279,6 +2293,26 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       if (r.added || r.updated) saveRun(run);
       return r;
     },
+    // The other runs in this run's runs directory that left a TODO.md or NOTES.md
+    // in their orchestrator folder, newest first.
+    earlierRuns: (run) => {
+      let names = [];
+      try { names = fs.readdirSync(path.dirname(run.runDir)); } catch { return []; }
+      const out = [];
+      for (const n of names) {
+        const r = readJsonOr(runFile(path.join(path.dirname(run.runDir), n)), null);
+        if (!r || typeof r.runId !== 'string' || r.runId === run.runId) continue;
+        const dir = orchestratorDir(r);
+        const f = folders.readFolder(dir);
+        if (!f) continue;
+        out.push({
+          runId: r.runId, createdAt: r.createdAt || null, method: r.method || null, orchestratorDir: dir,
+          todo: path.join(dir, 'TODO.md'), notes: path.join(dir, 'NOTES.md'),
+          open: f.items.filter(i => !folders.isDone(i.status)).length, resume: !!f.resume,
+        });
+      }
+      return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    },
   });
 
   // POST /method-tool: the run's method's own tools (B2). Without `name`, the
@@ -2304,10 +2338,14 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // A new session (fresh transcript) for a worker, with `prompt` auto-submitted.
   function spawnWorker(run, worker, prompt) {
     const tabId = mgr.nextTabId();
-    if (worker.sessionDir) folders.ensureFolder(worker.sessionDir, `${worker.title} (${worker.id})`);
+    const settings = workerSettings(run, worker);
+    if (worker.sessionDir) {
+      if (settings.folderNotes === false) fs.mkdirSync(worker.sessionDir, { recursive: true });
+      else folders.ensureFolder(worker.sessionDir, `${worker.title} (${worker.id})`);
+    }
     mgr.launchSession(tabId, {
       cwd: worker.cwd, cols: 120, rows: 32, title: `${worker.title} (${worker.id})`,
-      settings: workerSettings(run, worker), prompt, promptFrom: run.orchestrator, autoSubmit: true,
+      settings, prompt, promptFrom: run.orchestrator, autoSubmit: true,
       ...(run.engine === 'sdk' ? { hidden: true } : {}),
     });
     return tabId;
@@ -3238,6 +3276,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return `${pauseText(w.sessionDir || '(your session folder)')}\nBefore replying, report status "paused" with the \`report\` tool (summary: your resume note in two lines).`;
   }
 
+  function workerRestartText(run, w, why) {
+    return `${workerPauseText(run, w)}\n[vistaclair restart] ${why}: when you have written the note and reported, the server starts a fresh session of you (same address, folder and branch) that continues from your brief and notes. Nothing else changes for your orchestrator.`;
+  }
+
   function warmupText(run) {
     const paused = run.workers.filter(w => w.paused).map(w => `\`${w.name}\``);
     return [
@@ -3263,11 +3305,14 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (run.refreshing || (orch && control.isPausing(orch.session))) throw new Error('the orchestrator is being refreshed; pause the run once the fresh one is up');
     const orchRunning = !!orch?.session.running;
     const workers = runningWorkers(run);
+    const method = methodOf(run);
+    const h = method.handover;
+    const since = Date.now();
     run.pausing = { at: new Date().toISOString(), workers: workers.map(w => w.name), relayed: [], finalTyped: !workers.length };
     saveRun(run);
     for (const w of workers) {
       const ws = workerSession(run, w.id);
-      const text = workerPauseText(run, w);
+      const text = method.workerPause(run, w, {}, methodApi);
       // A worker being restarted pauses like the others: its handover becomes a pause.
       const entry = control.pauseEntry?.(ws.session);
       if (entry?.meta?.restart) {
@@ -3277,15 +3322,17 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       control.pause(ws.tabId, {
         type: !orchRunning, text, stopText: text,
         hookText: orchRunning ? `[vistaclair pause] The owner is pausing this run. Start no new work; your orchestrator \`${run.orchestrator}\` is sending you what to finish.` : null,
+        checkNote: () => { const r = getRun(runId); const x = r && r.workers.find(y => y.id === w.id); return x ? h.workerGap(r, x, since, methodApi) : null; },
         meta: { runId, role: 'worker', workerId: w.id },
       });
       if (orchRunning) relayTimers.set(w.name, setTimeout(() => relayFallback(runId, w.id), relayFallbackMs));
     }
     if (orchRunning) {
-      const text = workers.length ? relayText(run, workers.map(w => w.name)) : finalText(run);
+      const text = workers.length ? h.relay(run, workers.map(w => w.name), methodApi) : h.final(run, methodApi);
       control.pause(orch.tabId, {
-        text, hookText: text, stopText: finalText(run),
+        text, hookText: text, stopText: h.final(run, methodApi),
         holdUntil: () => workersStillPausing(runId),
+        checkNote: () => { const r = getRun(runId); return r ? h.gaps(r, methodApi) : null; },
         meta: { runId, role: 'orchestrator', mode: 'pause' },
       });
     } else if (!workers.length) {
@@ -3313,7 +3360,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     relayTimers.delete(w.name);
     if (run.pausing.relayed.includes(w.name)) return;
     const ws = workerSession(run, w.id);
-    if (ws && control.isPausing(ws.session)) control.deliver(ws.tabId, workerPauseText(run, w));
+    if (ws && control.isPausing(ws.session)) control.deliver(ws.tabId, methodOf(run).workerPause(run, w, {}, methodApi));
   }
 
   // A pausing member was saved and closed (session-control). Workers: mark
@@ -3344,7 +3391,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           if (!run.pausing.finalTyped) {
             run.pausing.finalTyped = true;
             saveRun(run);
-            control.deliver(orch.tabId, finalText(run));
+            control.deliver(orch.tabId, methodOf(run).handover.final(run, methodApi));
           }
         } else {
           run.paused = { at: new Date().toISOString(), workers: run.pausing.workers };
@@ -3393,6 +3440,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function startRefresh(run, { reason, pct = null }) {
     const orch = orchestratorSession(run);
     if (!orch?.session.running) throw new Error('the orchestrator is not running');
+    const h = methodOf(run).handover;
     run.refreshing = {
       at: new Date().toISOString(), cursor: run.delivered, reason, n: (run.refreshes || 0) + 1,
       ...(pct != null ? { pct } : {}), ...(reason === 'compaction' ? { afterCompaction: true } : {}),
@@ -3400,7 +3448,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     saveRun(run);
     try {
       control.pause(orch.tabId, {
-        text: refreshText(run), checkNote: () => resumeGaps(run.runId),
+        text: h.refresh(run, methodApi), checkNote: () => { const r = getRun(run.runId); return r ? h.gaps(r, methodApi) : null; },
         meta: { runId: run.runId, role: 'orchestrator', mode: 'refresh' },
       });
     } catch (e) {
@@ -3567,9 +3615,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const live = workerSession(run, w.id);
     if (!live?.session.running) throw new Error(`${w.name} is not running`);
     const why = reason === 'turns' ? `You have run ${turns} turns without a context count` : `Your context is at ${pct} % of its limit`;
-    const text = `${workerPauseText(run, w)}\n[vistaclair restart] ${why}: when you have written the note and reported, the server starts a fresh session of you (same address, folder and branch) that continues from your brief and notes. Nothing else changes for your orchestrator.`;
+    const method = methodOf(run);
+    const text = method.workerPause(run, w, { why }, methodApi);
+    const since = Date.now();
     control.pause(live.tabId, {
       text, stopText: text,
+      checkNote: () => { const r = getRun(run.runId); const x = r && r.workers.find(y => y.id === w.id); return x ? method.handover.workerGap(r, x, since, methodApi) : null; },
       meta: { runId: run.runId, role: 'worker', workerId: w.id, mode: 'refresh', restart: true, reason },
     });
     clearRestartTimer(run.runId, w.id);
@@ -3884,6 +3935,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       appendSystemPrompt: run.base.appendSystemPrompt ? `${run.base.appendSystemPrompt}\n\n${card}` : card,
       settingsFile: writeSessionSettings(run, run.orchestrator, run.base.settingsFile),
       ...(run.orchestratorModel ? { model: run.orchestratorModel } : {}),
+      ...methodOf(run).sessionFlags,
       ...agyOrchestratorOf(run),
     };
   }
@@ -4185,7 +4237,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   function seedParts(run, { reason = 'paused', refresh = null, previous = null, unanswered = null } = {}) {
     const now = new Date().toISOString();
     const dir = orchestratorDir(run);
-    const own = folders.readFolder(dir);
+    const st = methodOf(run).seedState(run, { dir, refresh }, methodApi);
     const last = run.lastRefresh || null;   // the previous refresh: { at, seq, n }
     const sinceWhat = last ? `the last refresh (#${last.n}, ${last.at})` : 'the run started';
     const open0 = unanswered || unansweredOwner(run, { previous, refresh });
@@ -4196,7 +4248,6 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const shared = (run.isolation === 'none' || snaps.some(s => !s.w.worktree && !s.w.remote)) ? treeStatus(run.root) : null;
     const trees = new Map(snaps.filter(s => (s.active || s.blocked) && !s.w.remote && s.w.worktree).map(s => [s.w.id, treeLine(treeStatus(s.w.cwd))]));
     const inbox = readJsonOr(inboxFile(run.runDir), {})[run.orchestrator] || [];
-    const todo = readTodo(run);
     const cursor = refresh ? refresh.cursor : run.delivered;
     const evs = run.events.filter(e => !last || e.seq > last.seq);
     const evLine = (e) => (e.quiet
@@ -4214,6 +4265,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       out.push('', `### \`${w.name}\` (${w.id}) — ${s.state}${flag}`, '');
       out.push(`- Title: ${w.title || '(none)'}; area: ${areaText(w.area)}`);
       out.push(`- Folder: ${w.remote ? `on ${w.host}` : w.sessionDir || '(none)'}${w.branch ? `; branch ${w.branch}` : ''}`);
+      const wl = st.workerLine(w);
+      if (wl != null) out.push(wl);
       if (f) out.push(`- TODO: ${f.progress.done}/${f.progress.total} done${f.progress.doing ? `, doing ${f.progress.doing.id}: ${clip(f.progress.doing.description, 160)}` : ''}; updated ${isoOf(f.todoUpdatedAt) || 'never'}${s.stale ? ` — NOTES STALE: unchanged for ${Math.round((Date.now() - f.todoUpdatedAt) / 60000)} min while busy` : ''}`);
       out.push(`- Last activity: ${isoOf(s.lastActivity) || 'unknown'}${s.ctx ? `; context ${s.ctx.percent ?? '?'}% of its window${s.ctx.compactAt ? ` (${Math.round((s.ctx.tokens / s.ctx.compactAt) * 100)}% of its compaction threshold)` : ''}` : ''}`);
       if (!w.remote) out.push(`- Working tree: ${w.worktree ? `${w.cwd}: ${trees.get(w.id)}` : 'the shared tree (above)'}`);
@@ -4242,9 +4295,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       lines.push(refresh
         ? `Written by Vistaclair at ${now}, at the swap of refresh #${refresh.n} (${refreshWhy(refresh)}; started ${refresh.at}).`
         : `Written by Vistaclair at ${now} (the previous orchestrator session was ${reason}).`);
-      lines.push(`Generated from the server's run record (${runFile(run.runDir)}), the owner log and the session folders — no model wrote it. Where your notes disagree with it, it wins. Your own TODO.md and NOTES.md are in ${dir}.`);
+      lines.push(`Generated from the server's run record (${runFile(run.runDir)}), the owner log and the session folders — no model wrote it. Where your notes disagree with it, it wins. ${st.where}`);
       if (refresh?.afterCompaction) lines.push('', '**Your predecessor wrote its notes after a compaction**: its memory of the run was already a summary. Check its notes against the records below.');
-      const noteFresh = !!own?.resume && (!refresh || (own.notesUpdatedAt || 0) >= Date.parse(refresh.at));
+      const noteFresh = st.noteFresh;
       if (refresh?.timedOut) lines.push('', `**The resume note is missing or partial**: your predecessor did not reply PAUSED within ${Math.round(refreshTimeoutMs / 60000)} min and was stopped. Rebuild the picture from the records below.`);
       else if (!noteFresh) lines.push('', '**No resume note was written for this restart**: the one below (if any) is older. Rebuild the picture from the records below.');
       const sidecarAt = lines.length;   // the sidecar list goes here once known
@@ -4263,7 +4316,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
 
       h('The original request');
       const req = run.request || '';
-      if (!req) lines.push('(not recorded — see the owner messages below, your TODO.md and NOTES.md)');
+      if (!req) lines.push(st.noRequest);
       else if (req.length > L.request) { spill.owner = true; lines.push(`${req.slice(0, L.request)}… [clipped: the full text is in ${side('owner')}]`); }
       else lines.push(req);
 
@@ -4298,7 +4351,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       for (const r of reps) lines.push(`### ${r.at || '(time unknown)'}`, '', clip(r.text, L.replyChars), '');
 
       h('Your predecessor\'s resume note');
-      lines.push(own?.resume || '(none written)');
+      lines.push(st.resume || '(none written)');
 
       h('Open owner items');
       const open = orderedOwnerItems(run);
@@ -4365,8 +4418,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       if (omitted) lines.push('', `(${omitted} more open item(s): ${side('workers')})`);
       if (!opens && !omitted) lines.push('(none)');
 
-      h('Your TODO.md');
-      lines.push(todo.length > L.todo ? `${todo.slice(0, L.todo)}\n… [clipped: read ${path.join(dir, 'TODO.md')}]` : todo);
+      const state = st.state(L);
+      if (state) { h(state.title); lines.push(state.text); }
 
       h(`Events since ${sinceWhat}`);
       const from = (last?.seq || 0) + 1;
@@ -4411,6 +4464,20 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       files[SEED_SIDECARS.workers[0]] = o.join('\n') + '\n';
     }
     return { main: built.main, files };
+  }
+
+  // The current method's seed state: its own TODO.md and NOTES.md in its session folder.
+  function currentSeedState(run, { dir, refresh }) {
+    const own = folders.readFolder(dir);
+    const todo = readTodo(run);
+    return {
+      where: `Your own TODO.md and NOTES.md are in ${dir}.`,
+      noteFresh: !!own?.resume && (!refresh || (own.notesUpdatedAt || 0) >= Date.parse(refresh.at)),
+      resume: own?.resume || null,
+      noRequest: '(not recorded — see the owner messages below, your TODO.md and NOTES.md)',
+      state: (L) => ({ title: 'Your TODO.md', text: todo.length > L.todo ? `${todo.slice(0, L.todo)}\n… [clipped: read ${path.join(dir, 'TODO.md')}]` : todo }),
+      workerLine: () => null,
+    };
   }
 
   function seedText(run, opts = {}) { return seedParts(run, opts).main; }
@@ -4461,7 +4528,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     assertNotMirror(run);
     const unanswered = unansweredOwner(run, { previous, refresh, carried });
     const seed = writeSeed(run, { reason, refresh, previous, unanswered });
-    const prompt = freshPrompt(run, seed, { reason, refresh, unanswered: unanswered.length });
+    const prompt = methodOf(run).handover.fresh(run, seed, { reason, refresh, unanswered: unanswered.length }, methodApi);
     const tabId = mgr.nextTabId();
     let failure = null;
     try {
@@ -4586,7 +4653,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     run.pausing = null;
     if (!run.workers.some(w => w.paused)) run.paused = null;
     saveRun(run);
-    const resumed = control.resumeSaved(entry.id, { message: warmupText(run), fallback: false });
+    const resumed = control.resumeSaved(entry.id, { message: methodOf(run).handover.warmup(run, methodApi), fallback: false });
     seedResumedCost(resumed.tabId, run.orchestratorCost);
     pumpQueue(run.runDir);
     return { runId, fresh: false, ...resumed };
@@ -4654,7 +4721,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       tabId = spawnWorker(run, w, prompt);
       if (old && typeof mgr.forgetSaved === 'function') mgr.forgetSaved(old.id);
     } else {
-      const text = `${resumeText(w.sessionDir || '(your session folder)', { interrupted: !!old.interrupted })}${from ? `\n${from}` : ''}`;
+      const text = methodOf(run).workerPrompt(run, w, { resume: true, interrupted: !!old.interrupted, message: from }, methodApi);
       // Its saved settings, with the run's grants (replaced or cleared).
       let settings;
       if (grants || old.settings?.grants) {
@@ -5528,9 +5595,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (run.handover && run.delivered >= run.handover.upTo) delete run.handover;
     saveRun(run);
     const lines = [...wake, ...shown, ...(more ? [`- +${more} more on the run board`] : [])];
+    const hint = methodOf(run).eventsHint;
     const text = handover
-      ? `[orchestration] ${taken.length} event(s) since your predecessor's notes — some may already be in them; act on those not yet handled and update TODO.md:\n${lines.join('\n')}`
-      : `[orchestration] ${taken.length} worker event(s) — act on them and update TODO.md:\n${lines.join('\n')}`;
+      ? `[orchestration] ${taken.length} event(s) since your predecessor's notes — some may already be in them; act on those not yet handled and ${hint}:\n${lines.join('\n')}`
+      : `[orchestration] ${taken.length} worker event(s) — act on them and ${hint}:\n${lines.join('\n')}`;
     // Hook context never shows in the SDK stream: the panel gets it as a notice.
     orchestratorSession(run)?.session.emitEvent?.({ platform: { kind: 'notice', text } });
     return text;
@@ -5659,12 +5727,11 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
 
   function recap(run, stamp) {
     if (stamp.role === 'orchestrator') {
-      const todo = readTodo(run);
       const d = describeRun(run);
       const workers = d.workers.map(workerLine).join('\n') || '- none launched yet';
       return [
         `[orchestration] Context restored. You are the ORCHESTRATOR \`${run.orchestrator}\` of run ${run.runId}; your role card in the system prompt still applies.`,
-        `TODO (${d.todo}):`, clip(todo, 5000),
+        ...methodOf(run).recapState(run, d, methodApi),
         'Workers:', workers,
       ].join('\n');
     }
@@ -5677,6 +5744,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ...(ups ? [ups] : []),
       w.lastReport ? `Your last report: ${w.lastReport.status}: ${clip(w.lastReport.summary, 500)}` : 'You have not reported yet.',
     ].join('\n');
+  }
+
+  function currentRecapState(run, d) {
+    return [`TODO (${d.todo}):`, clip(readTodo(run), 5000)];
   }
 
   function readTodo(run) {
