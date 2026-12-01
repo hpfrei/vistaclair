@@ -10,7 +10,8 @@
 //   checkMe(entry, launchDir, stat)             -> true when the entry's source file changed after the entry
 //
 // A table has a header line and its rows, no separator line, as in the design's samples.
-// An empty section reads "(none)". "check me" is appended to the entry's text.
+// An empty section reads "(none)"; the Tools sections appear only when there is a tool. "check me" is
+// appended to an entry's text, and to a script tool's text when its stored file is gone.
 
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +26,19 @@ const cell = (v) => {
 };
 const day = (iso) => (typeof iso === 'string' ? iso.slice(0, 10) : '-') || '-';
 const table = (head, rows) => (rows.length ? [`| ${head.join(' | ')} |`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n') : '(none)');
+
+// The Tools table of a list; a script whose stored file is missing reads [check me].
+function toolsTable(list, stat = fs.statSync) {
+  const missing = (t) => {
+    if (t.kind !== 'script') return false;
+    try { return !stat(t.where).isFile(); } catch { return true; }
+  };
+  const where = (t) => (t.kind === 'script' ? t.where : t.kind === 'app' ? `app tool ${t.where}` : 'repo command');
+  return table(
+    ['key', 'what it does', 'run', 'where', 'written'],
+    list.map((t) => [t.key, missing(t) ? `${t.what} [check me]` : t.what, t.run, where(t), day(t.at)]),
+  );
+}
 
 function renderBoard(records, opts = {}) {
   const name = opts.name || 'board';
@@ -50,6 +64,9 @@ function renderBoard(records, opts = {}) {
     '## Decisions in force', decisions, '',
     '## Owner items', items, '',
     '## To look at', look, '',
+    ...(records.tools && records.tools.length
+      ? [`## Orchestrator's tools (${records.tools.length} of ${LIMITS.toolsPerDomain})`, toolsTable(records.tools, opts.stat), '']
+      : []),
   ].join('\n');
 }
 
@@ -83,6 +100,7 @@ function renderDomain(records, domainName, opts = {}) {
   return [
     `# Domain: ${domainName} (rendered; write through the domain tool)`, '',
     '## Area', area.length ? area.join('\n') : '(none)', '',
+    ...(d.tools && d.tools.length ? [`## Tools (${d.tools.length} of ${LIMITS.toolsPerDomain})`, toolsTable(d.tools, opts.stat), ''] : []),
     `## Entries (${d.entries.length} of ${LIMITS.entriesPerDomain})`, entries, '',
   ].join('\n');
 }
@@ -105,7 +123,7 @@ function writeRendered(launchDir, opts = {}) {
   const removed = [];
   const rel = (f) => path.relative(launchDir, f);
   const board = path.join(dir, 'BOARD.md');
-  if (writeIfChanged(board, renderBoard(records, { name }))) written.push(rel(board));
+  if (writeIfChanged(board, renderBoard(records, { name, stat: opts.stat }))) written.push(rel(board));
   const domDir = path.join(dir, 'domains');
   for (const dn of Object.keys(records.domains)) {
     const f = path.join(domDir, `${dn}.md`);
