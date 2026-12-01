@@ -629,7 +629,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   const CURRENT = {
     name: 'current', label: 'Current', detail: 'A terminal asks Simple or Orchestrator.', oneSessionKind: false, prefs: 'current',
     tools: () => [], callTool: (run, caller, name) => ({ error: `no such tool: ${name}` }),
-    orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null,
+    orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null, launchState: () => {},
     workerPrompt: (run, w, opts = {}) => (opts.resume ? `${resumeText(w.sessionDir || '(your session folder)', { interrupted: !!opts.interrupted })}${opts.message ? `\n${opts.message}` : ''}` : opts.restart ? workerFreshText(run, w, opts) : w.task),
     checkReport: () => null, editDecision: currentEditDecision,
     handover: { refresh: refreshText, gaps: (run) => resumeGaps(run.runId), warmup: warmupText, fresh: freshPrompt, relay: relayText, final: finalText, workerGap: () => null, carryOffer: () => null, carryAnswer: () => null },
@@ -1316,7 +1316,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       throw new Error(`paused workers must be resumed (resume_worker) before new ones are launched: ${paused.map(w => w.name).join(', ')}`);
     }
     const spec = launchSpec(run, args);
-    if (fields) spec.method = fields.commit();
+    const queue = run.queue || [];
+    const startsNow = freeSlots(run) > 0 && depsMet(run, spec) && !queue.some(e => depsMet(run, e));
+    if (fields) spec.method = fields.commit({ queued: !startsNow, after: spec.after || [] });
     // No area: overlaps cannot be detected. It is launched, with a warning.
     const warn = (r) => {
       if (fields && fields.note) r = { ...r, note: r.note ? `${r.note} ${fields.note}` : fields.note };
@@ -1328,15 +1330,16 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       const w = 'no area given, so its overlaps with other workers cannot be detected: pass area (the files or globs it will change) at launch';
       return { ...r, note: r.note ? `${r.note} Also: ${w}.` : `${w}.` };
     };
-    const queue = run.queue || [];
-    if (freeSlots(run) > 0 && depsMet(run, spec) && !queue.some(e => depsMet(run, e))) return warn(startWorker(run, spec));
-    checkQueued(run, spec);
+    if (startsNow) {
+      try { return warn(startWorker(run, spec)); } catch (e) { launchDropped(run, spec); throw e; }
+    }
+    try { checkQueued(run, spec); } catch (e) { launchDropped(run, spec); throw e; }
     const entry = { id: `q${(run.queueSeq = (run.queueSeq || 0) + 1)}`, ...spec, at: new Date().toISOString() };
     run.queue = [...queue, entry];
     run.closed = false;    // an ended run is reopened by new work
     saveRun(run);
     const mine = pumpQueue(run.runDir, { silent: entry.id }).find(s => s.entry.id === entry.id);
-    if (mine?.error) throw mine.error;
+    if (mine?.error) { launchDropped(run, entry); throw mine.error; }
     if (mine) {
       return warn({
         ...mine.result,
@@ -1423,9 +1426,24 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     }))];
   }
 
+  // A launch with a method record that will not start (cancelled, dropped from
+  // the queue, or its start failed): the run's method hears it.
+  function launchDropped(run, spec) {
+    if (spec && spec.method) launchSaid(() => methodOf(run).launchState(run, spec.method, 'dropped', methodApi));
+  }
+
+  // A method's launchState never stops the launch path.
+  function launchSaid(fn) {
+    try { fn(); } catch (e) { console.error('[orchestration] launchState:', e.message); }
+  }
+
   // Start a worker from a checked launch (launchSpec). Persists it before the spawn.
   function startWorker(run, spec) {
-    if (spec.host) return startRemote(run, spec);
+    if (spec.host) {
+      const r = startRemote(run, spec);
+      if (spec.method) launchSaid(() => methodOf(run).launchState(run, spec.method, 'started', methodApi));
+      return r;
+    }
     const { title, task, cwd: target, isolation: mode, model, tools, area } = spec;
     const id = `w${++run.workerSeq}`;
     const name = `${run.orchestrator}-${id}-${slugify(title)}`;
@@ -1466,6 +1484,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     run.closed = false;    // an ended run is reopened by new work
     saveRun(run);
     const tabId = spawnWorker(run, worker, methodOf(run).workerPrompt(run, worker, {}, methodApi));
+    if (spec.method) launchSaid(() => methodOf(run).launchState(run, spec.method, 'started', methodApi));
     return {
       worker: name, tabId, cwd: worker.cwd, branch: worker.branch, folder: worker.sessionDir, model: mgr.sessions.get(tabId)?.getSettings().model || null,
       ...(overlaps.length ? {
@@ -2158,6 +2177,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       } catch (e) {
         // launch_cli's own entry: its caller gets the error.
         if (entry.id === silent) { out.push({ entry, error: e, autoClosed }); continue; }
+        launchDropped(run, entry);
         addEvent(loadRun(runDir), { worker: null, kind: 'queue', text: `queued launch ${entry.id} (${entry.title || 'untitled'}) could not start and was dropped: ${String(e.message).split('\n')[0]}. Launch it again with launch_cli once that is fixed` });
         continue;
       }
@@ -2179,6 +2199,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (!e) throw new Error(`no queued launch ${id || '(no id given)'} in this run${run.queue?.length ? `; queued: ${run.queue.map(x => x.id).join(', ')}` : ''}`);
     run.queue = run.queue.filter(x => x.id !== e.id);
     saveRun(run);
+    launchDropped(run, e);
     return { cancelled: e.id, title: e.title, queued: run.queue.length };
   }
 
@@ -2786,8 +2807,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (kept.length === 0) run.closed = true;
     // Queued launches go: an ended run starts nothing by itself.
     const dropped = (run.queue || []).map(e => ({ id: e.id, title: e.title }));
+    const droppedSpecs = run.queue || [];
     run.queue = [];
     saveRun(run);
+    for (const e of droppedSpecs) launchDropped(run, e);
     return {
       removed, kept, closed: run.closed,
       ...(remoteClosed.length ? { remoteClosed } : {}),

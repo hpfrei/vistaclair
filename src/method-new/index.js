@@ -2,7 +2,7 @@
 // (no shared file requires it).
 const { tools, callTool } = require('./tool');
 const cards = require('./cards');
-const { launchParams, launchFields } = require('./launch');
+const { launchParams, launchFields, launchState } = require('./launch');
 const { workerPrompt } = require('./prompt');
 const { checkReport, editDecision } = require('./rules');
 const { runView, ownerAction, stateRefs, panes } = require('./view');
@@ -21,6 +21,7 @@ module.exports = {
   workerCard: cards.workerCard,
   launchParams,
   launchFields,
+  launchState,
   workerPrompt,
   checkReport,
   editDecision,

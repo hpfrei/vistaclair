@@ -27,8 +27,11 @@ const POINTS = {
   workerCard: { id: 'B5', askedIn: ['workerSettings'], type: 'function', fill: () => (...a) => require('./orchestration').workerCard(...a) },
   // launch_cli's extra parameters: { name: JSON-schema property }.
   launchParams: { id: 'B6', askedIn: ['toolParams', 'launchParamsOf'], type: 'object', fill: () => ({}) },
-  // launchFields(run, args, api) -> null, or { args, commit() } (commit() -> the worker's `method` record).
+  // launchFields(run, args, api) -> null, or { args, commit({ queued, after }) } (commit() -> the worker's `method` record;
+  // queued: the launch waits in the queue, after: the ids it waits for).
   launchFields: { id: 'B6', askedIn: ['launchWorker'], type: 'function', fill: () => () => null },
+  // What became of a launch with a `method` record: launchState(run, method, 'started' | 'dropped', api) -> nothing.
+  launchState: { id: 'B6', askedIn: ['startWorker', 'launchDropped'], type: 'function', fill: () => () => {} },
   // A worker's first message: workerPrompt(run, worker, { restart, lost, message }, api) -> text.
   workerPrompt: { id: 'B7', askedIn: ['startWorker', 'bringBack'], type: 'function', fill: () => (run, worker) => worker.task },
   // The close rule: checkReport(run, worker, { status, summary, verified, ... }, api) -> null, or the refusal text.
