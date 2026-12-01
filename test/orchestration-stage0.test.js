@@ -129,54 +129,11 @@ test('a current-method run accepts done without verified', { skip: needs('curren
   assert.strictEqual(run().workers[0].lastReport.verified, '');
 });
 
-test('a new-method run refuses done without verified, and stores nothing', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { run, report, closeRow } = await runWithWorker(ctx, 'new');
-  assert.strictEqual(run().method, 'new');
-  const before = JSON.stringify({ w: run().workers[0], events: run().events });
-  for (const verified of [undefined, '', '   ', null]) {
-    assert.throws(() => report({ status: 'done', summary: 'finished', verified }), (e) => e.message === VERIFIED_REFUSAL);
-  }
-  assert.ok(!run().workers[0].lastReport, 'no lastReport');
-  assert.strictEqual(JSON.stringify({ w: run().workers[0], events: run().events }), before, 'nothing changed in run.json');
-  // With a verified entry (and the row closed) it goes through.
-  assert.strictEqual(closeRow().ok, true);
-  assert.strictEqual(report({ status: 'done', summary: 'finished', verified: 'none: no test suite' }).ok, true);
-  assert.strictEqual(run().workers[0].lastReport.verified, 'none: no test suite');
-});
-
-test('a new-method run still takes blocked and failed without verified', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { run, report } = await runWithWorker(ctx, 'new');
-  assert.strictEqual(report({ status: 'blocked', summary: 'waiting for the owner' }).ok, true);
-  assert.strictEqual(run().workers[0].lastReport.status, 'blocked');
-  assert.strictEqual(report({ status: 'failed', summary: 'tests red' }).ok, true);
-});
-
-test('the setting decides: on for current refuses, off for new accepts', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const neu = await runWithWorker(ctx, 'new');
-  ctx.prefs.set('doneNeedsVerified', 'new', false);
-  assert.strictEqual(neu.closeRow().ok, true);
-  assert.strictEqual(neu.report({ status: 'done', summary: 'finished' }).ok, true);
-});
-
 test('the setting decides: on for current refuses, off for new accepts (current part)', { skip: needs('current') }, async () => {
   const ctx = setup();
   const cur = await runWithWorker(ctx);
   ctx.prefs.set('doneNeedsVerified', 'current', true);
   assert.throws(() => cur.report({ status: 'done', summary: 'finished' }), (e) => e.message === VERIFIED_REFUSAL);
-});
-
-test('the router returns the refusal as the tool error', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { worker } = await runWithWorker(ctx, 'new');
-  const router = ctx.orch.router();
-  const layer = router.stack.find(l => l.route?.path === '/report');
-  const handler = layer.route.stack[0].handle;
-  const sent = [];
-  await handler({ body: { instanceId: worker.instanceId, status: 'done', summary: 'finished' } }, { json: (o) => sent.push(o) });
-  assert.deepStrictEqual(sent, [{ error: VERIFIED_REFUSAL }]);
 });
 
 // ---- The second start ----
@@ -348,10 +305,6 @@ test('the registry fills prefs with the method name; current and new carry their
   assert.strictEqual(orch.methodFor(tmpDir()), 'current');
   const src = fs.readFileSync(path.join(CORE, 'src', 'orchestration.js'), 'utf8');
   assert.match(src, /name: 'current'[^}]*prefs: 'current'/);
-});
-
-test('the registry fills prefs with the method name; current and new carry theirs (new part)', { skip: needs('new') }, () => {
-  assert.strictEqual(require('../src/method-new').prefs, 'new');
 });
 
 // --- public/new-cli.js (no DOM: its pure helpers) ---

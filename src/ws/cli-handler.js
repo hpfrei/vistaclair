@@ -518,13 +518,6 @@ function handleMessage(ws, msg, bc) {
     }
     case 'sdk:todo': {
       if (!UUID_RE.test(String(msg.sessId || ''))) break;
-      // A run's session whose method keeps no folder notes: the method's panes.
-      let panes = null;
-      try { panes = bc.orchestration?.sessionPanes?.(msg.sessId) || null; } catch (e) { console.error('[cli] session panes:', e.message); }
-      if (panes) {
-        send({ type: 'sdk:todo', sessId: msg.sessId, rows: panes.rows || [], notes: panes.notes || '', ...(panes.empty ? { empty: panes.empty } : {}) });
-        break;
-      }
       const dir = mgr.sessionDirOf(msg.sessId);
       const folder = dir ? folders.readFolder(dir) : null;
       let notes = '';

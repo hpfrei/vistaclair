@@ -7,11 +7,11 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isInt = (v) => Number.isInteger(v);
 
 const SESSION_PREF_KEYS = {
-  workerRestartAt: { perMethod: true, type: 'number', defaults: { current: 0, new: 0.8 },
+  workerRestartAt: { perMethod: true, type: 'number', defaults: { current: 0 },
     valid: (v) => isNum(v) && v >= 0 && v < 1, rule: 'a number from 0 up to (not including) 1' },
-  doneNeedsVerified: { perMethod: true, type: 'boolean', defaults: { current: false, new: true },
+  doneNeedsVerified: { perMethod: true, type: 'boolean', defaults: { current: false },
     valid: isBool, rule: 'a boolean' },
-  geminiWorkers: { perMethod: true, type: 'boolean', defaults: { current: true, new: false },
+  geminiWorkers: { perMethod: true, type: 'boolean', defaults: { current: true },
     valid: isBool, rule: 'a boolean' },
   secondStartAsk: { perMethod: false, type: 'boolean', default: true,
     valid: isBool, rule: 'a boolean' },
@@ -25,7 +25,7 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
 };
 
-const METHODS = ['current', 'new'];
+const METHODS = ['current'];
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 

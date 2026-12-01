@@ -96,40 +96,6 @@ const formOf = (broadcasts) => asks(broadcasts).at(-1).forms[0].formData;
 const runOf = (mgr, r) => JSON.parse(fs.readFileSync(path.join(mgr.sessions.get(r.tabId).settings.orchestration.runDir, 'run.json'), 'utf8'));
 const readStore = (store) => JSON.parse(fs.readFileSync(store, 'utf8'));
 
-test('askMethod: the form offers the registered methods, preselecting the remembered one', { skip: needs('current', 'new') }, async () => {
-  const { orch, broadcasts, pendingQuestions } = setup();
-  const cwd = tmpDir();
-  const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  const { newCli } = formOf(broadcasts);
-  assert.deepStrictEqual(newCli.methods.map(m => m.name), ['current', 'new']);
-  assert.deepStrictEqual(newCli.methods.map(m => m.oneSessionKind), [false, true]);
-  assert.strictEqual(newCli.method, 'current');
-  reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }]);
-  await p;
-});
-
-test('answering new: the run, the directory, describeRun and the result carry it', { skip: needs('current', 'new') }, async () => {
-  const { mgr, orch, broadcasts, pendingQuestions, store } = setup();
-  const cwd = tmpDir();
-  const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  assert.strictEqual(asks(broadcasts).length, 1);
-  reply(pendingQuestions, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'method', answer: 'new' }]);
-  const r = await p;
-  assert.strictEqual(r.mode, 'orchestrator');
-  assert.strictEqual(r.method, 'new');
-  const run = runOf(mgr, r);
-  assert.strictEqual(run.method, 'new');
-  assert.deepStrictEqual(readStore(store), { [cwd]: 'new' });
-  assert.strictEqual(orch.methodFor(cwd), 'new');
-  assert.strictEqual(orch.describeRunById(run.runId).method, 'new');
-
-  // c. The directory remembers it: a start naming everything asks nothing.
-  const before = asks(broadcasts).length;
-  const r2 = await orch.openCli({ cwd, mode: 'orchestrator', engine: 'sdk', auth: 'apikey' });
-  assert.strictEqual(asks(broadcasts).length, before, 'nothing asked');
-  assert.strictEqual(runOf(mgr, r2).method, 'new');
-});
-
 test('the default method leaves no trace', { skip: needs('current') }, async () => {
   const { mgr, orch, store } = setup();
   const cwd = tmpDir();
@@ -139,24 +105,6 @@ test('the default method leaves no trace', { skip: needs('current') }, async () 
   assert.ok(!('method' in orch.describeRunById(run.runId)));
   assert.strictEqual(orch.methodFor(cwd), 'current');
   assert.strictEqual(fs.existsSync(store), false);
-});
-
-test('a remembered one-session-kind method: a terminal never asks the session type', { skip: needs('current', 'new') }, async () => {
-  const { mgr, orch, broadcasts, pendingQuestions } = setup();
-  const cwd = tmpDir();
-  const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  // Only the method answered: no mode entry.
-  reply(pendingQuestions, [{ id: 'method', answer: 'new' }]);
-  const first = await p;
-  assert.strictEqual(first.mode, 'orchestrator');
-  assert.strictEqual(runOf(mgr, first).method, 'new');
-
-  const before = asks(broadcasts).length;
-  const r = await orch.openCli({ cwd, engine: 'cli' });
-  assert.strictEqual(asks(broadcasts).length, before, 'no form at all');
-  assert.strictEqual(r.mode, 'orchestrator');
-  assert.strictEqual(mgr.sessions.get(r.tabId).settings.orchestration.role, 'orchestrator');
-  assert.strictEqual(pendingQuestions.size, 0);
 });
 
 test('a start without askMethod: the form has no method keys', async () => {
@@ -176,23 +124,6 @@ test('askMethod with an explicit simple session: the method is not offered', asy
   assert.strictEqual(r.mode, 'simple');
   assert.ok(!('method' in r));
   assert.ok(asks(broadcasts).every(m => !m.forms[0].formData.newCli?.methods));
-});
-
-test('answering current after new removes the directory entry', { skip: needs('current', 'new') }, async () => {
-  const { orch, broadcasts, pendingQuestions, store } = setup();
-  const cwd = tmpDir();
-  let p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  reply(pendingQuestions, [{ id: 'method', answer: 'new' }]);
-  await p;
-  assert.strictEqual(orch.methodFor(cwd), 'new');
-
-  p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  assert.strictEqual(formOf(broadcasts).newCli.method, 'new', 'the remembered one is preselected');
-  reply(pendingQuestions, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'method', answer: 'current' }]);
-  const r = await p;
-  assert.strictEqual(r.method, 'current');
-  assert.deepStrictEqual(readStore(store), {});
-  assert.strictEqual(orch.methodFor(cwd), 'current');
 });
 
 // --- public/new-cli.js (no DOM: its pure helpers) ---
@@ -238,16 +169,4 @@ test('new-cli.js: methodState and oneKind', () => {
   assert.strictEqual(d.oneKind({ methods }, 'current'), false);
   assert.strictEqual(d.oneKind({ methods }, 'nope'), false);
   assert.strictEqual(d.oneKind({}, 'new'), false);
-});
-
-test('methodTraitsFor: the neutral traits of a directory\'s method, never its name', { skip: needs('current', 'new') }, async () => {
-  const { orch, pendingQuestions } = setup();
-  const cwd = tmpDir();
-  assert.deepStrictEqual(orch.methodTraitsFor(cwd), { oneSessionKind: false });
-  const p = orch.openCli({ cwd, engine: 'cli', askMethod: true });
-  reply(pendingQuestions, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'method', answer: 'new' }]);
-  await p;
-  assert.strictEqual(orch.methodFor(cwd), 'new');
-  assert.deepStrictEqual(orch.methodTraitsFor(cwd), { oneSessionKind: true });
-  assert.deepStrictEqual(orch.methodTraitsFor(tmpDir()), { oneSessionKind: false });
 });

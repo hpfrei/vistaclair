@@ -17,11 +17,8 @@ const write = (dir, text) => { fs.mkdirSync(path.join(dir, 'data'), { recursive:
 test('defaults per method and global', (t) => {
   const p = createSessionPrefs(tmp(t));
   assert.strictEqual(p.get('workerRestartAt', 'current'), 0);
-  assert.strictEqual(p.get('workerRestartAt', 'new'), 0.8);
   assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
-  assert.strictEqual(p.get('doneNeedsVerified', 'new'), true);
   assert.strictEqual(p.get('geminiWorkers', 'current'), true);
-  assert.strictEqual(p.get('geminiWorkers', 'new'), false);
   assert.strictEqual(p.get('secondStartAsk'), true);
   assert.strictEqual(p.get('pruneImagesDays'), 0);
   assert.strictEqual(p.get('pruneFolderDays'), 0);
@@ -34,25 +31,22 @@ test('get: unknown key throws, unknown method returns null', (t) => {
   const p = createSessionPrefs(tmp(t));
   assert.throws(() => p.get('nope', 'current'), /unknown session setting: nope/);
   assert.strictEqual(p.get('workerRestartAt', 'other'), null);
+  assert.strictEqual(p.get('workerRestartAt', 'new'), null);
   assert.strictEqual(p.get('workerRestartAt'), null);
   assert.strictEqual(p.get('workerRestartAt', 'toString'), null);
 });
 
-test('per-method set/get are independent', (t) => {
+test('per-method set/get; values stored under another name are kept and not read', (t) => {
   const dir = tmp(t);
+  write(dir, JSON.stringify({ sessions: { doneNeedsVerified: { new: false }, workerRestartAt: { new: 0.5 } } }));
   const p = createSessionPrefs(dir);
+  assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
   assert.strictEqual(p.set('doneNeedsVerified', 'current', true), true);
   assert.strictEqual(p.get('doneNeedsVerified', 'current'), true);
-  assert.strictEqual(p.get('doneNeedsVerified', 'new'), true);
-  p.set('workerRestartAt', 'new', 0.5);
   p.set('workerRestartAt', 'current', 0.25);
-  assert.strictEqual(p.get('workerRestartAt', 'new'), 0.5);
   assert.strictEqual(p.get('workerRestartAt', 'current'), 0.25);
-  p.set('doneNeedsVerified', 'new', false);
-  assert.strictEqual(p.get('doneNeedsVerified', 'current'), true);
-  assert.strictEqual(p.get('doneNeedsVerified', 'new'), false);
   assert.deepStrictEqual(readFile(dir).sessions, {
-    doneNeedsVerified: { current: true, new: false },
+    doneNeedsVerified: { new: false, current: true },
     workerRestartAt: { new: 0.5, current: 0.25 },
   });
   assert.strictEqual(p.set('workerRestartAt', 'current', 0), 0);
@@ -81,9 +75,9 @@ test('invalid sets throw and store nothing', (t) => {
   const dir = tmp(t);
   const p = createSessionPrefs(dir);
   const bad = [
-    ['workerRestartAt', 'new', 1], ['workerRestartAt', 'new', -0.1], ['workerRestartAt', 'new', '0.5'],
-    ['workerRestartAt', 'new', NaN], ['workerRestartAt', 'new', Infinity], ['workerRestartAt', 'new', null],
-    ['doneNeedsVerified', 'new', 'true'], ['doneNeedsVerified', 'new', 1],
+    ['workerRestartAt', 'current', 1], ['workerRestartAt', 'current', -0.1], ['workerRestartAt', 'current', '0.5'],
+    ['workerRestartAt', 'current', NaN], ['workerRestartAt', 'current', Infinity], ['workerRestartAt', 'current', null],
+    ['doneNeedsVerified', 'current', 'true'], ['doneNeedsVerified', 'current', 1], ['doneNeedsVerified', 'new', true],
     ['secondStartAsk', null, 'false'], ['secondStartAsk', null, 0],
     ['pruneImagesDays', null, -1], ['pruneImagesDays', null, 1.5], ['pruneImagesDays', null, '3'],
     ['pruneFolderDays', null, NaN],
@@ -105,11 +99,11 @@ test('other app-prefs keys stay unchanged', (t) => {
   const p = createSessionPrefs(dir);
   p.set('doneNeedsVerified', 'current', true);
   p.set('pruneImagesDays', null, 5);
-  p.set('workerRestartAt', 'new', 0.6);
+  p.set('workerRestartAt', 'current', 0.6);
   const after = readFile(dir);
   const { sessions, ...rest } = after;
   assert.deepStrictEqual(rest, original);
-  assert.deepStrictEqual(sessions, { doneNeedsVerified: { current: true }, pruneImagesDays: 5, workerRestartAt: { new: 0.6 } });
+  assert.deepStrictEqual(sessions, { doneNeedsVerified: { current: true }, pruneImagesDays: 5, workerRestartAt: { current: 0.6 } });
 });
 
 test('a stored invalid value reads as the default', (t) => {
@@ -120,7 +114,7 @@ test('a stored invalid value reads as the default', (t) => {
   } }));
   const p = createSessionPrefs(dir);
   assert.deepStrictEqual(p.all(), createSessionPrefs(tmp(t)).all());
-  assert.strictEqual(p.get('workerRestartAt', 'new'), 0.8);
+  assert.strictEqual(p.get('workerRestartAt', 'current'), 0);
   assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
 });
 
@@ -145,11 +139,11 @@ test('all() has the exact shape', (t) => {
   const dir = tmp(t);
   const p = createSessionPrefs(dir);
   assert.deepStrictEqual(p.all(), {
-    methods: ['current', 'new'],
+    methods: ['current'],
     perMethod: {
-      workerRestartAt: { current: 0, new: 0.8 },
-      doneNeedsVerified: { current: false, new: true },
-      geminiWorkers: { current: true, new: false },
+      workerRestartAt: { current: 0 },
+      doneNeedsVerified: { current: false },
+      geminiWorkers: { current: true },
     },
     global: { secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30 },
   });

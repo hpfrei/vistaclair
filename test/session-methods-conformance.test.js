@@ -74,18 +74,7 @@ function withPlant(plant, build) {
       }
       return real.register(given);
     };
-    // The real loadOwn registers through its own closure: do the same load here, through the wrapper.
-    const loadOwn = (api) => {
-      const dir = path.join(CORE, 'src', 'method-new');
-      let mod;
-      try { mod = require(dir); } catch (e) {
-        if (e && e.code === 'MODULE_NOT_FOUND' && !fs.existsSync(dir)) return null;
-        throw e;
-      }
-      const method = typeof mod === 'function' ? mod(api) : mod;
-      return register(method) ? real.of(method.name) : null;
-    };
-    return { ...real, register, loadOwn };
+    return { ...real, register };
   };
   delete require.cache[orchPath];
   try {
@@ -137,26 +126,6 @@ const DRIVERS = {
       NOTES_RESUME(session, `${text}${names}`);
     },
     readState: (c) => read(path.join(c.session.settings.sessionDir, 'TODO.md')),
-  },
-  // A worker is launched on a row of a domain; a done needs its row closed; a note is written with the board tool.
-  new: {
-    prepare(c) {
-      const r = c.orch.methodTool(c.iid, { name: 'board', args: { action: 'domain', domain: 'core', area: 'The core', files: ['src/core.js'] } });
-      assert.strictEqual(r.ok, true, JSON.stringify(r));
-    },
-    launchArgs: (args) => ({ domain: 'core', check: 'it works', ...args }),
-    closeForDone(c, w, ws) {
-      const row = c.run().workers.find((x) => x.name === w.worker)?.method?.row;
-      assert.ok(row, 'the worker has a row');
-      const r = c.orch.methodTool(ws.instanceId, { name: 'board', args: { action: 'close_row', key: row } });
-      assert.strictEqual(r.ok, true, JSON.stringify(r));
-    },
-    doneFields: { verified: 'ran the check: ok' },
-    writeNote(c, session, text) {
-      const r = c.orch.methodTool(session.instanceId, { name: 'board', args: { action: 'note', text } });
-      assert.strictEqual(r.ok, true, JSON.stringify(r));
-    },
-    readState: (c) => read(path.join(c.cwd, '.cli_sessions', 'BOARD.md')),
   },
 };
 

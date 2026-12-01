@@ -4,10 +4,6 @@
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
 // methods it dispatches (bridge). See src/apps/capabilities.js for the
 // contract and docs/capabilities.md.
-//
-// cli.edit is dispatched in index.js through app-change-requests.js editDoor():
-// on a session method with one session kind (ctx.orchestration.methodTraits) the
-// edit is filed as a change request for the owner instead of launched.
 
 module.exports = {
   key: 'cli',

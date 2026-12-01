@@ -233,31 +233,10 @@ test('(c) no shared file compares a method name to a literal', () => {
   fail(checkNameComparisons({ files, names: present }));
 });
 
-test('(c) the registered method names are current and new', { skip: needs('current', 'new') }, () => {
-  const names = realNames();
-  assert.deepStrictEqual(names.sort(), ['current', 'new'], 'registered method names');
-});
-
-test('(d) both methods have the members META + POINTS', { skip: needs('current', 'new') }, () => {
-  fail(checkSameMembers({ currentText: orchText, newText, meta: META, points: POINTS }));
-});
-
 test('(d) the registry accepts both methods as they are written', { skip: needs('current') }, () => {
   const cm = mask(orchText);
   const cur = keysOf(orchText, cm, currentBlock(orchText, cm));
   assert.deepStrictEqual(cur.sort(), [...META, ...Object.keys(POINTS)].sort());
-});
-
-test('(d) the registry accepts both methods as they are written (new part)', { skip: needs('new') }, () => {
-  const dataHome = fs.mkdtempSync(path.join(require('os').tmpdir(), 'methods-boundary-'));
-  try {
-    const methods = createMethods({ dataHome, coreRoot: ROOT, env: {} });
-    const mod = require('../src/method-new');
-    const neu = typeof mod === 'function' ? mod({ dataHome, coreRoot: ROOT }) : mod;
-    assert.ok(methods.register(neu));
-  } finally {
-    fs.rmSync(dataHome, { recursive: true, force: true });
-  }
 });
 
 test('(e) functions of the current method alone are used only inside it', () => {

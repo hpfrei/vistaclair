@@ -115,7 +115,7 @@ test('prefs:sessions:set echoes the reqId as ack, or answers prefs:sessions:erro
   assert.strictEqual(broadcast[0].perMethod.doneNeedsVerified.current, true);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'data', 'app-prefs.json'), 'utf8')).sessions.doneNeedsVerified.current, true);
 
-  handleMessage(ws, { type: 'prefs:sessions:set', key: 'workerRestartAt', method: 'new', value: 5, reqId: 'r2' }, bc);
+  handleMessage(ws, { type: 'prefs:sessions:set', key: 'workerRestartAt', method: 'current', value: 5, reqId: 'r2' }, bc);
   assert.strictEqual(broadcast.length, 1, 'a refused value broadcasts nothing');
   assert.strictEqual(sent.length, 1);
   assert.strictEqual(sent[0].type, 'prefs:sessions:error');
@@ -144,5 +144,5 @@ test('Gemini workers: a labelled on/off row with a cell per method, from the rea
   assert.strictEqual(g.label, 'Gemini workers');
   assert.strictEqual(g.scope, 'method');
   assert.strictEqual(g.type, 'boolean');
-  assert.deepStrictEqual(g.cells, [{ method: 'current', value: true }, { method: 'new', value: false }]);
+  assert.deepStrictEqual(g.cells, [{ method: 'current', value: true }]);
 });

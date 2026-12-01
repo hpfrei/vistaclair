@@ -99,7 +99,7 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   table). The modal is a form group (below).
 - **Sessions pane** (`#setupPane-sessions`, AI group): the session settings of
   `prefs:sessions:get` (`docs/session-limits.md`) as one table. A per-method key
-  is a row with one cell per method (`current`, `new`), a global key a row with
+  is a row with one cell per method (`current`), a global key a row with
   one cell; the rows come from the answer, not a key list, so a new key appears
   by itself (`sessions-pane.js`: `rowsOf`, with a label table that falls back to
   the key name; a boolean is a checkbox, a number a number input). Each control is

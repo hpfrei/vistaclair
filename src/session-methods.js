@@ -11,14 +11,9 @@ const META = ['name', 'label', 'detail'];
 // functions of src/orchestration.js that ask it. Later packages add members here;
 // a later member may carry `fill` (its value for a method object that omits it).
 const POINTS = {
-  oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode', 'methodTraitsFor'], type: 'boolean' },
+  oneSessionKind: { id: 'B1', askedIn: ['openCli', 'askMode'], type: 'boolean' },
   // The name the method's per-method settings (src/session-prefs.js) are stored under.
   prefs: { id: 'B20', askedIn: ['report', 'geminiSetting', 'workerRestartSetting'], type: 'string', fill: (m) => m.name },
-  // The method's own MCP tools: tools(run, role) -> [{ name, description, inputSchema }].
-  tools: { id: 'B2', askedIn: ['toolParams', 'methodTool'], type: 'function', fill: () => () => [] },
-  // callTool(run, { role, worker }, name, args, api) -> the tool's JSON answer ({ error } on a refusal). An answer that
-  // carries `rendered` (the files the call wrote) makes the run's sessions re-ask their panes (methodTool).
-  callTool: { id: 'B2', askedIn: ['methodTool'], type: 'function', fill: () => (run, caller, name) => ({ error: `no such tool: ${name}` }) },
   // The orchestrator's card: orchestratorCard(run, { hosts, agyModels, maxWorkers, workerModels }) -> text.
   orchestratorCard: { id: 'B3', askedIn: ['prepareRun', 'agyOrchestratorOf', 'orchestratorSettings'], type: 'function', fill: () => (...a) => require('./orchestration').orchestratorCard(...a) },
   // What an agy orchestrator's card adds: agyOrchestrator(run) -> text (the note; the write fence is shared).
@@ -42,15 +37,13 @@ const POINTS = {
   // The handover texts (B10). handover.refresh(run, api) -> text typed at a refresh; gaps(run, api) -> text|null (what the
   // resume note leaves out, asked once more); warmup(run, api) -> text of a continued resume; fresh(run, seed, { reason,
   // refresh, unanswered }, api) -> a fresh orchestrator's first prompt; relay(run, names, api) / final(run, api) -> the
-  // orchestrator's pause texts; workerGap(run, w, since, api) -> text|null (a worker's note gap); carryOffer(cwd, api) ->
-  // null | { from, open, startedAt, question } (an earlier run's open work the start modal may offer to carry over);
-  // carryAnswer(run, { from, answer, withPrompt }, api) -> text|null (the platform message of a yes, sent at the start).
+  // orchestrator's pause texts; workerGap(run, w, since, api) -> text|null (a worker's note gap).
   handover: {
-    id: 'B10', askedIn: ['startRefresh', 'pauseRun', 'onMemberFinalized', 'resumeRun', 'freshOrchestrator', 'openCli', 'askMode', 'startWorkerRestart'], type: 'object',
+    id: 'B10', askedIn: ['startRefresh', 'pauseRun', 'onMemberFinalized', 'resumeRun', 'freshOrchestrator', 'startWorkerRestart'], type: 'object',
     fill: () => ({
       refresh: () => null, gaps: () => null, warmup: () => null,
       fresh: (run, seed) => `[vistaclair resume] Read ${seed} first, then continue the run.`,
-      relay: () => null, final: () => null, workerGap: () => null, carryOffer: () => null, carryAnswer: () => null,
+      relay: () => null, final: () => null, workerGap: () => null,
     }),
   },
   // The state a seed (RESTART.md) reports: seedState(run, { dir, refresh }, api) -> { where, noteFresh, resume, noRequest,
@@ -74,17 +67,12 @@ const POINTS = {
       try { return { todoText: fs.readFileSync(path.join(run.orchestratorDir || run.runDir, 'TODO.md'), 'utf8') }; } catch { return { todoText: '(TODO.md missing)' }; }
     },
   },
-  // The owner's edit (POST /method-action): ownerAction(run, body, api) -> the answer ({ error } on a refusal).
-  ownerAction: { id: 'B16', askedIn: ['methodAction'], type: 'function', fill: () => () => ({ error: 'no such action' }) },
   // Where a run's and a worker's state is: run(run, api) / worker(run, w, api) -> null (the folder's TODO.md / NOTES.md
   // fields as they are) or the fields that take their place; listNote: null or list_workers' short-form note.
   stateRefs: {
     id: 'B16', askedIn: ['describeRun', 'describeRemote', 'listWorkers'], type: 'object',
     fill: () => ({ run: () => null, worker: () => null, listNote: null }),
   },
-  // The TODO and NOTES panes of a run's session (sdk:todo): panes(run, { role, worker }, api) -> null (the session
-  // folder's TODO.md / NOTES.md, as they are read) or { rows, notes, empty: { todo, notes } } (empty: the panes' empty texts).
-  panes: { id: 'B16', askedIn: ['sessionPanes'], type: 'function', fill: () => () => null },
 };
 
 // The method a run without `run.method` was made with (runs from before the methods existed). prepareRun()
@@ -105,22 +93,11 @@ const OWN = {
     block: 'CURRENT',
     functions: ['agyOrchestratorNote', 'workerFreshText', 'currentEditDecision', 'refreshText', 'resumeGaps', 'warmupText', 'freshPrompt', 'relayText', 'finalText', 'workerPauseText', 'workerRestartText', 'currentSeedState', 'currentRecapState'],
   },
-  new: {
-    files: ['src/method-new/', 'public/method-new-board.js', 'public/method-new-board.css', 'docs/session-records.md'],
-    tests: ['test/method-new-*.test.js', 'test/fixtures/method-new-*'],
-    lines: [
-      { file: 'public/index.html', has: 'method-new-board.' },
-      { file: 'CLAUDE.md', has: '| `docs/session-records.md` |' },
-    ],
-    block: null,
-    functions: [],
-  },
 };
 
-function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env = process.env } = {}) {
+function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, env = process.env } = {}) {
   appsDir = appsDir || env.VISTACLAIR_APPS_DIR || path.join(coreRoot, 'vistaclair-apps');
   worktreesDir = worktreesDir || path.join(dataHome, 'data', 'worktrees');
-  ownDir = ownDir || path.join(__dirname, 'method-new');
   const file = path.join(dataHome, 'data', 'launch-methods.json');
   const dirOpts = { appsDir, worktreesDir, coreRoot };
   const methods = new Map();
@@ -203,20 +180,7 @@ function createMethods({ dataHome, coreRoot, appsDir, worktreesDir, ownDir, env 
     return true;
   }
 
-  // The method of src/method-new/, if that directory exists.
-  function loadOwn(api) {
-    let mod;
-    try {
-      mod = require(ownDir);
-    } catch (e) {
-      if (e && e.code === 'MODULE_NOT_FOUND' && !fs.existsSync(ownDir)) return null;
-      throw e;
-    }
-    const method = typeof mod === 'function' ? mod(api) : mod;
-    return register(method) ? methods.get(method.name) : null;
-  }
-
-  return { register, of, list, remembered, remember, loadOwn, stampOf };
+  return { register, of, list, remembered, remember, stampOf };
 }
 
 module.exports = { META, POINTS, OWN, UNSTAMPED, createMethods };

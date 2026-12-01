@@ -110,8 +110,7 @@ function fixtureApp() {
       { cost: 30, launchedAt: '2026-01-02T01:00:00Z', exitedAt: '2026-01-03T00:00:00Z', transcript: w3 },
     ],
     orchTranscript: line('s1', result(5)) + line('s1', result(8)) + line('s1', compactBoundary) + line('s2', result(2)),
-    // BOARD.md is not read by the current method
-    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 200, 'TODO.md': 50, 'BOARD.md': 999 },
+    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 200, 'TODO.md': 50 },
     owner: [
       { at: '2026-01-01T05:00:00Z', kind: 'prompt', id: 'p1', text: "what's the status?" },
       { at: '2026-01-01T06:00:00Z', kind: 'prompt', id: 'p2', text: 'ok thanks, go on' },
@@ -128,8 +127,7 @@ function fixtureApp() {
     refreshes: 1,
     workers: [{ cost: 6, launchedAt: '2026-02-01T01:00:00Z', exitedAt: '2026-02-02T00:00:00Z', transcript: x1 }],
     orchTranscript: line('s9', result(4)),
-    // NOTES.md and TODO.md are not read by the new method
-    orchFiles: { 'RESTART.md': 100, 'BOARD.md': 40, 'domains/a.md': 10, 'domains/b.md': 20, 'NOTES.md': 5000, 'TODO.md': 77 },
+    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 40, 'TODO.md': 30 },
     owner: [{ at: '2026-02-01T05:00:00Z', kind: 'prompt', id: 'q1', text: 'carry on' }],
   });
   return { app, cur, neu };
@@ -191,7 +189,7 @@ test('--app --json: every number, per method', () => {
   assert.strictEqual(n.medianPeakContext, 2000);
   assert.strictEqual(n.p90PeakContext, 2000);
   assert.strictEqual(n.firstCallContext, 800);
-  assert.strictEqual(n.restartBytes, 170);                         // RESTART.md + BOARD.md + domains/*.md
+  assert.strictEqual(n.restartBytes, 170);                         // RESTART.md + NOTES.md + TODO.md
   assert.strictEqual(n.refreshes, 1);
   assert.strictEqual(n.doneReports, 1);
   assert.strictEqual(n.emptyVerified, 0);

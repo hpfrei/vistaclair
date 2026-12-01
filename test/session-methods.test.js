@@ -123,35 +123,6 @@ test('remember(): coreRoot dir, worktree, unknown name, bad file', () => {
   assert.equal(m.remembered(core), 'current');
 });
 
-test('loadOwn: missing dir gives null; real src/method-new registers new', () => {
-  const m = make();
-  assert.equal(m.loadOwn({}), null);
-});
-
-test('loadOwn: missing dir gives null; real src/method-new registers new (real part)', { skip: needs('new') }, () => {
-  const real = createMethods({ dataHome: tmp, coreRoot: core, env: {} });
-  real.register(cur);
-  const got = real.loadOwn({});
-  assert.equal(got.name, 'new');
-  assert.equal(got.oneSessionKind, true);
-  assert.equal(real.of('new'), got);
-});
-
-test('loadOwn: a function module receives api; other errors propagate', () => {
-  const dir = path.join(tmp, 'own-fn');
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'index.js'),
-    "module.exports = (api) => ({ name: api.name, label: 'L', detail: 'D', oneSessionKind: false });");
-  const m = make({ ownDir: dir });
-  const got = m.loadOwn({ name: 'viaapi' });
-  assert.equal(got.name, 'viaapi');
-  assert.equal(make({ ownDir: dir, env: { VISTACLAIR_METHODS: 'x' } }).loadOwn({ name: 'viaapi' }), null);
-  const bad = path.join(tmp, 'own-bad');
-  fs.mkdirSync(bad);
-  fs.writeFileSync(path.join(bad, 'index.js'), 'throw new Error("boom");');
-  assert.throws(() => make({ ownDir: bad }).loadOwn({}), /boom/);
-});
-
 test('stampOf: nothing for the method an absent run.method means, the name for any other', () => {
   const { UNSTAMPED } = require('../src/session-methods');
   assert.equal(UNSTAMPED, 'current');
@@ -161,13 +132,13 @@ test('stampOf: nothing for the method an absent run.method means, the name for a
   assert.equal(make().stampOf('other'), 'other');
 });
 
-test('OWN: both methods list the same keys', () => {
+test('OWN: each method lists the same keys', () => {
   const keys = ['files', 'tests', 'lines', 'block', 'functions'];
-  for (const name of ['current', 'new']) assert.deepEqual(Object.keys(OWN[name]).sort(), [...keys].sort(), name);
+  for (const name of Object.keys(OWN)) assert.deepEqual(Object.keys(OWN[name]).sort(), [...keys].sort(), name);
 });
 
 // A removed method's lists name what is gone: each part runs while its method is present.
-for (const name of ['current', 'new']) {
+for (const name of Object.keys(OWN)) {
   test(`OWN.${name}: its files exist and its lines are in their files`, { skip: needs(name) }, () => {
     const root = path.join(__dirname, '..');
     for (const p of OWN[name].files) assert.ok(fs.existsSync(path.join(root, p)), `${p} exists`);

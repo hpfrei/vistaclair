@@ -522,8 +522,6 @@ function init(options) {
       appManager,
       settings: platformSettings,
       addExitHook,
-      // Core's run board (dashboard profile): methodTraits decides cli.edit's door.
-      orchestration: options.orchestration || null,
     });
   } catch (err) { console.warn('[apps] change requests init failed:', err.message); }
 
@@ -1357,15 +1355,7 @@ async function handleMessage(ws, msg, bc) {
           }
           const appName = msg.name;
           try {
-            // On a method with one session kind the edit is filed as a change
-            // request for the owner (app-change-requests.js editDoor); else this
-            // is today's launchChangeSession call.
-            const res = await appChangeRequests.editDoor(appName, msg.params || {}, launchChangeSession);
-            if (res && res.filed) {
-              send({ type: 'app:bridge:response', appName, id: msg.id, result: res });
-              break;
-            }
-            const { tabId, hidden, cancelled } = res;
+            const { tabId, hidden, cancelled } = await launchChangeSession(appName, msg.params || {});
             if (cancelled) {
               send({ type: 'app:bridge:response', appName, id: msg.id, error: 'not opened: the owner declined to bill the session to the API key' });
               break;

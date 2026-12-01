@@ -324,7 +324,6 @@ From routes.js: `ctx.music.status()`, `ctx.music.generate(params)` (**direct pro
 <!-- API:SECTION key=cli -->
 ### CLI Sessions (Full Claude Code Agent)
 - `cli.edit({ action, prompt, autoSubmit?, hidden? })` — launch a full Claude Code session in the app directory. Action: `extend` (modify). Returns `{ tabId }`. It runs in the dashboard's Agent SDK panel as an orchestrator that delegates to workers (a hidden one as a single session), on the owner's Claude subscription; with only an API key the owner confirms the costs first, and a decline rejects the call.
-  When the app's directory is on a session method where every start is a run, the edit is not launched: it is filed as a change request the owner approves on the app's card, and the call returns `{ filed: true, id, state: 'pending', targetBusy, note }` instead of `{ tabId }` (`prompt` is required then; a second edit while one waits is rejected). Approved, it opens an ordinary change session, or is written into the app's open change session; the app is not told the outcome.
 
 Launch modes controlled by `autoSubmit` and `hidden`:
   - **Pre-populated (default)**: `prompt` text appears in the CLI input; user must press Enter to submit. `autoSubmit` defaults to `false`.

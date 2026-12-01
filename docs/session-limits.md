@@ -1,7 +1,7 @@
 # Session limits
 
-The session settings: one module, a value per session method (`current` / `new`, see
-`docs/session-methods.md`) where the methods differ, one value otherwise.
+The session settings: one module; a per-method key holds a value per registered session method
+(`current`, see `docs/session-methods.md`), a global key one value.
 
 ## The settings (`src/session-prefs.js`)
 
@@ -11,9 +11,9 @@ a missing or invalid stored value reads as the default.
 
 | Key | Scope | Default | What |
 |---|---|---|---|
-| `workerRestartAt` | per method | current `0`, new `0.8` | share of its compaction threshold at which a worker is restarted (below); `0` = off (`0 ≤ v < 1`) |
-| `doneNeedsVerified` | per method | current `false`, new `true` | a worker's done report needs `verified` (below) |
-| `geminiWorkers` | per method | current `true`, new `false` | a launch of a Gemini (agy) worker is allowed (below) |
+| `workerRestartAt` | per method | current `0` | share of its compaction threshold at which a worker is restarted (below); `0` = off (`0 ≤ v < 1`) |
+| `doneNeedsVerified` | per method | current `false` | a worker's done report needs `verified` (below) |
+| `geminiWorkers` | per method | current `true` | a launch of a Gemini (agy) worker is allowed (below) |
 | `secondStartAsk` | global | `true` | a manual start in a directory with a running session asks (below) |
 | `pruneImagesDays` | global | `0` (off) | age in days after which a session folder loses its images (integer ≥ 0) |
 | `pruneFolderDays` | global | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
@@ -23,7 +23,8 @@ a missing or invalid stored value reads as the default.
 `createSessionPrefs(dataHome)` → `get(key, method)`, `set(key, method, value)`, `all()`.
 `get` of a per-method key for an unknown method → `null`; a global key ignores the method.
 `set` throws on an unknown key, an unknown method of a per-method key, or a value of the wrong type
-or range (no coercion). `all()` → `{ methods, perMethod: { <key>: { current, new } }, global: { <key>: value } }`.
+or range (no coercion). `all()` → `{ methods: ['current'], perMethod: { <key>: { current } }, global: { <key>: value } }`.
+A stored value under another method's name (`sessions.<key>.new`) is kept as it is and not read.
 
 The dashboard reaches it over the socket (`src/ws/capabilities-handler.js`):
 

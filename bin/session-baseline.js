@@ -65,20 +65,13 @@ function readJsonl(file) {
   return out;
 }
 
-// A command that runs a file of the tools store (.cli_sessions/tools/<domain>/<key>);
-// a command that starts with a read or file-management tool only names one.
-const TOOL_PATH_RE = /\.cli_sessions\/tools\/[\w.-]/;
-const NOT_A_RUN_RE = /^\s*(cat|less|head|tail|sed|grep|ls|wc|stat|file|rm|cp|mv|chmod|diff|git)(\s|$)/;
-const isToolRun = (b) => b && b.type === 'tool_use' && b.name === 'Bash' && b.input && typeof b.input.command === 'string'
-  && TOOL_PATH_RE.test(b.input.command) && !NOT_A_RUN_RE.test(b.input.command);
-
 const ctxOf = (u) => (u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0);
 
 // One transcript: peak and first-call context of the session's own assistant
 // messages (a sub-agent's carry parent_tool_use_id), compactions, done reports.
 function scanTranscript(file) {
-  const r = { exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, toolRuns: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {} };
-  const seenReports = new Set(), seenToolRuns = new Set();
+  const r = { exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {} };
+  const seenReports = new Set();
   eachLine(file, (line) => {
     const isAsst = line.includes('"type":"assistant"');
     const isCompact = line.includes('compact_boundary');
@@ -96,7 +89,6 @@ function scanTranscript(file) {
     }
     if (s.type !== 'assistant' || !s.message) return;
     const content = Array.isArray(s.message.content) ? s.message.content : [];
-    for (const b of content) if (isToolRun(b) && !seenToolRuns.has(b.id)) { seenToolRuns.add(b.id); r.toolRuns++; }
     if (s.parent_tool_use_id) return;
     const c = ctxOf(s.message.usage);
     if (c > 0) { if (!r.first) r.first = c; if (c > r.peak) r.peak = c; }
@@ -125,13 +117,7 @@ function pct(a, p) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
 }
 
-function restartFiles(orchDir, method) {
-  if (method === 'new') {
-    const files = ['RESTART.md', 'BOARD.md'].map(f => path.join(orchDir, f));
-    const dd = path.join(orchDir, 'domains');
-    try { for (const f of fs.readdirSync(dd).sort()) if (f.endsWith('.md')) files.push(path.join(dd, f)); } catch { /* none */ }
-    return files;
-  }
+function restartFiles(orchDir) {
   return ['RESTART.md', 'NOTES.md', 'TODO.md'].map(f => path.join(orchDir, f));
 }
 
@@ -147,14 +133,14 @@ function measureRun(runDir, opts = {}) {
   const runFile = path.join(runDir, 'run.json');
   const run = readJson(runFile);
   if (!run) throw new Error(`cannot read ${runFile}`);
-  const method = run.method === 'new' ? 'new' : (run.method || 'current');
+  const method = run.method || 'current';
   const sessionsRoot = run.sessionsRoot || path.join(path.dirname(path.dirname(path.dirname(runDir))), 'sessions');
   const orchDir = run.orchestratorDir || path.join(sessionsRoot, run.orchestrator || '');
   const workers = Array.isArray(run.workers) ? run.workers : [];
 
   // transcripts
   const peaks = [], firsts = [];
-  let workerCost = 0, workerCompactions = 0, toolRuns = 0, doneReports = 0, emptyVerified = 0, transcripts = 0;
+  let workerCost = 0, workerCompactions = 0, doneReports = 0, emptyVerified = 0, transcripts = 0;
   const dailyCost = {};
   const stamps = [Date.parse(run.createdAt), Date.parse(run.refreshedAt)];
   for (const w of workers) {
@@ -164,7 +150,6 @@ function measureRun(runDir, opts = {}) {
     if (t.peak) peaks.push(t.peak);
     if (t.first) firsts.push(t.first);
     workerCompactions += t.compactions;
-    toolRuns += t.toolRuns;
     doneReports += t.doneReports;
     emptyVerified += t.emptyVerified;
     const cost = typeof w.costUsd === 'number' ? w.costUsd : t.cost;
@@ -191,7 +176,7 @@ function measureRun(runDir, opts = {}) {
     .filter(m => m.kind === 'prompt' && typeof m.text === 'string' && m.text.length <= STATUS_MAX_CHARS && STATUS_RE.test(m.text))
     .map(m => ({ at: m.at, id: m.id, text: m.text.replace(/\s+/g, ' ').slice(0, 160) }));
 
-  const restartBytes = restartFiles(orchDir, method).reduce((a, f) => a + fileSize(f), 0);
+  const restartBytes = restartFiles(orchDir).reduce((a, f) => a + fileSize(f), 0);
   const events = Array.isArray(run.events) ? run.events : [];
   const workerRestarts = workers.reduce((a, w) => a + (Array.isArray(w.restarts) ? w.restarts.length : (Number(w.restarts) || 0)), 0)
     + events.filter(e => e && e.kind === 'worker-restart').length;
@@ -213,7 +198,6 @@ function measureRun(runDir, opts = {}) {
     refreshes: Number(run.refreshes) || 0,
     workerRestarts,
     compactions: workerCompactions + (orch.exists ? orch.compactions : (Number(run.compactions) || 0)),
-    toolRuns: toolRuns + orch.toolRuns,
     doneReports,
     emptyVerified,
     ownerMessages: messages.filter(m => m.kind === 'prompt').length,
@@ -250,8 +234,6 @@ function aggregate(runs) {
     refreshes: sum('refreshes'),
     workerRestarts: sum('workerRestarts'),
     compactions: sum('compactions'),
-    toolRuns: sum('toolRuns'),
-    toolRunsPerRun: runs.length ? sum('toolRuns') / runs.length : 0,
     doneReports: done,
     emptyVerified: empty,
     statusMessages: runs.flatMap(r => r.statusMessages),
@@ -306,7 +288,6 @@ function renderGroup(method, g) {
   row('refreshes', fmtNum(g.refreshes));
   row('worker restarts', fmtNum(g.workerRestarts));
   row('compactions', fmtNum(g.compactions));
-  row('tool runs', `${fmtNum(g.toolRuns)} (${fmtNum(g.toolRunsPerRun)} per run)`);
   row('done reports with an empty "verified"', `${g.emptyVerified} of ${g.doneReports}`);
   row('owner messages asking for status', String(g.statusMessages.length));
   for (const m of g.statusMessages) L.push(`      ${String(m.at || '').slice(0, 16)}  ${m.text}`);
