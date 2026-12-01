@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { openRecords, RECORDS_DIR } = require('./records');
+const { openRecords, RECORDS_DIR, noteFromText } = require('./records');
 const { renderBoard, writeRendered, checkMe } = require('./render');
 
 const NO_DIR = 'the board needs a launch directory; this run\'s root has none (a worktree)';
@@ -27,6 +27,7 @@ const OWNER_ACTIONS = Object.freeze({
   remove_decision: Object.freeze(['key']),
   remove_entry: Object.freeze(['domain', 'key']),
   remove_tool: Object.freeze(['domain', 'key']),
+  remove_domain_note: Object.freeze(['domain', 'key']),
   looked: Object.freeze(['key']),
 });
 
@@ -72,6 +73,9 @@ function runView(run, api) {
       name, area: str(d.area), files: list(d.files), usedAt: str(d.usedAt),
       file: path.join(launchDir, RECORDS_DIR, 'domains', `${name}.md`),
       tools: list(d.tools).map(toolView),
+      notes: list(d.notes).map((n) => ({
+        key: n.key, text: str(n.text), from: noteFromText(n.from), fromDomain: str(n.from && n.from.domain), fromRow: str(n.from && n.from.row), at: str(n.at),
+      })),
       entries: list(d.entries).map((e) => ({ key: e.key, text: str(e.text), source: str(e.source), at: str(e.at), checkMe: checkMe(e, launchDir) })),
     };
   });
@@ -106,6 +110,7 @@ function opOf(body) {
     case 'decision': return { op: 'decision.put', ...f, source: f.source === undefined ? 'owner' : f.source };
     case 'remove_decision': return { op: 'decision.remove', ...f };
     case 'remove_entry': return { op: 'entry.remove', ...f };
+    case 'remove_domain_note': return { op: 'dnote.remove', ...f };
     case 'remove_tool': return { op: 'tool.remove', key: f.key, ...(typeof f.domain === 'string' && f.domain ? { domain: f.domain } : {}) };
     default: return { op: 'look.remove', row: f.key };
   }
@@ -182,6 +187,8 @@ function panes(run, { role, worker } = {}, api) {
       const entries = list(d.entries).map((e) => `- **${e.key}** ${str(e.text)}${paren(e.source)}${checkMe(e, launchDir) ? ' — check me' : ''}`);
       const tools = list(d.tools).map(toolBullet);
       parts.push(lines.join('\n\n') + (entries.length ? `\n\n${entries.join('\n')}` : '') + (tools.length ? `\n\n### Tools\n\n${tools.join('\n')}` : ''));
+      const notes = list(d.notes).map((n) => `- **${n.key}** ${str(n.text)} (from ${noteFromText(n.from)}, ${day(n.at)})`);
+      if (notes.length) parts.push(`### Notes left for your domain (settle each before you close your row)\n\n${notes.join('\n')}`);
     }
     return {
       rows: row ? [paneRow(row)] : [],

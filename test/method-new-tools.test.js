@@ -410,7 +410,7 @@ test('rendering: Tools table above Entries in the domain, orchestrator\'s tools 
 
 test('rendering: a missing stored script reads [check me]; no tools means no tools sections', (t) => {
   const s = setup(t);
-  assert.doesNotMatch(fs.readFileSync(path.join(s.tmp, '.cli_sessions', 'BOARD.md'), 'utf8'), /tools/i);
+  assert.doesNotMatch(fs.readFileSync(path.join(s.tmp, '.cli_sessions', 'BOARD.md'), 'utf8'), /## (Orchestrator's )?tools/i);
   assert.doesNotMatch(fs.readFileSync(path.join(s.tmp, '.cli_sessions', 'domains', 'build.md'), 'utf8'), /## Tools/);
   s.script(s.tmp, 'a.sh', 'echo a\n');
   s.call({ action: 'tool', domain: 'build', key: 'a', what: 'a script', kind: 'script', file: 'a.sh' });

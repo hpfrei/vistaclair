@@ -82,7 +82,7 @@ test('worker prompt: a domain without tools (or an unknown one) adds nothing; by
     const rec = JSON.parse(fs.readFileSync(s.recFile, 'utf8'));
     const had = JSON.stringify(rec);
     delete rec.tools;
-    for (const d of Object.values(rec.domains)) delete d.tools;
+    delete rec.domains.ui.tools; // the other domain's tools still show in the index of domains
     fs.writeFileSync(s.recFile, JSON.stringify(rec));
     assert.strictEqual(workerPrompt(s.run, s.worker('ui', 'u1'), opts, s.api), withField);
     fs.writeFileSync(s.recFile, had);

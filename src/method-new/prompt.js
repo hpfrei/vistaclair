@@ -1,17 +1,18 @@
 'use strict';
 // A worker's first message in the new session method (B7): its row, its domain, the decisions in
-// force and, after a restart, its row's resume note. Reads the board, never writes it.
+// force, the notes other sessions left for its domain, the other domains of the board and, after a
+// restart, its row's resume note. Reads the board, never writes it.
 // Requires only the files beside it.
 //
 //   workerPrompt(run, worker, { restart, lost, resume, interrupted, message }, api) -> text
 //     resume: the worker continues with its own context (bringBack "continue"): a short pointer to its row.
 //
 // worker.method = { domain, row, touches? } (launch.js); without it the text is the worker's task.
-// api = { launchDirOf(cwd), ... } (src/orchestration.js methodApi).
+// api = { launchDirOf(cwd), runningWorkers?(run) -> names, ... } (src/orchestration.js methodApi).
 
 const fs = require('fs');
-const { openRecords } = require('./records');
-const { renderDomain } = require('./render');
+const { openRecords, noteFromText } = require('./records');
+const { renderDomain, domainIndex, clipFirstLine } = require('./render');
 
 function recordsOf(run, api) {
   try {
@@ -33,6 +34,48 @@ function toolsSection(records, domain) {
   if (!tools.length) return '';
   return ['## Tools of your domain (use one before doing its steps by hand)',
     ...tools.map((t) => `- ${t.key} (${t.kind}): ${t.what}${scriptGone(t) ? ' [check me]' : ''}\n  run: ${t.run}`)].join('\n');
+}
+
+// The notes other sessions left for the worker's domain; '' without any.
+function notesSection(records, domain) {
+  const d = records && Object.prototype.hasOwnProperty.call(records.domains, domain) ? records.domains[domain] : null;
+  const notes = d && Array.isArray(d.notes) ? d.notes : [];
+  if (!notes.length) return '';
+  return ['## Notes left for your domain (settle each before you close your row)',
+    ...notes.map((n) => `- ${n.key} from ${noteFromText(n.from)} (${String(n.at || '').slice(0, 10) || '-'}): ${n.text}`),
+    `Settle each: write it as an entry, fix what it reports, or drop it; work beyond your row goes to the orchestrator in one message. Then remove it: board { action: "remove", kind: "domain_note", domain: "${domain}", key }.`].join('\n');
+}
+
+const OTHER_LINES = 12;
+const OTHER_BUDGET = 1600;
+
+// The other domains of the board, the ones the row touches first; '' when there are none.
+function othersSection(run, worker, records, domain, touches, api) {
+  if (!records) return '';
+  const others = domainIndex(records).filter((x) => x.name !== domain);
+  if (!others.length) return '';
+  const touched = [];
+  for (const t of touches) if (typeof t === 'string' && others.some((x) => x.name === t) && !touched.includes(t)) touched.push(t);
+  const rest = others.filter((x) => !touched.includes(x.name))
+    .sort((a, b) => (a.usedAt < b.usedAt ? 1 : a.usedAt > b.usedAt ? -1 : a.name < b.name ? -1 : 1));
+  const ordered = [...touched.map((t) => others.find((x) => x.name === t)), ...rest];
+  let running = [];
+  if (api && typeof api.runningWorkers === 'function') {
+    try {
+      const names = api.runningWorkers(run) || [];
+      running = (run.workers || []).filter((w) => w && names.includes(w.name) && w.name !== worker.name && w.method && w.method.domain);
+    } catch { running = []; }
+  }
+  const lineOf = (x) => {
+    const now = running.filter((w) => w.method.domain === x.name).map((w) => `row ${w.method.row} by \`${w.name}\``);
+    return `- ${x.name}${touched.includes(x.name) ? ' — read first' : ''}: ${clipFirstLine(x.area, 60) || '(no area)'} · ${x.entries} entries, ${x.tools} tools, ${x.notes} notes${now.length ? ` · now: ${now.join('; ')}` : ''}`;
+  };
+  const heading = '## Other domains (before you work in one\'s area, read it: board { action: "read", domain: "<name>" })';
+  const more = (k) => `- ${k} more: board { action: "read" } lists them all (## Domains)`;
+  let shown = ordered.slice(0, OTHER_LINES).map(lineOf);
+  const size = () => [heading, ...shown, ...(shown.length < ordered.length ? [more(ordered.length - shown.length)] : [])].join('\n').length;
+  while (shown.length > 1 && size() > OTHER_BUDGET) shown.pop();
+  return [heading, ...shown, ...(shown.length < ordered.length ? [more(ordered.length - shown.length)] : [])].join('\n');
 }
 
 const line = (label, text) => `${label}: ${text}`;
@@ -90,12 +133,16 @@ function workerPrompt(run, worker, { restart = false, lost = false, resume = fal
   parts.push(`## Task\n${task}`);
   const tools = toolsSection(records, m.domain);
   if (tools) parts.push(tools);
-  // The tools are listed above; the domain render does not repeat them.
+  // The tools are listed above and the notes below; the domain render does not repeat them.
   const shown = records && Object.prototype.hasOwnProperty.call(records.domains, m.domain)
-    ? { ...records, domains: { ...records.domains, [m.domain]: { ...records.domains[m.domain], tools: [] } } }
+    ? { ...records, domains: { ...records.domains, [m.domain]: { ...records.domains[m.domain], tools: [], notes: [] } } }
     : records;
   const domain = records ? renderDomain(shown, m.domain, { launchDir: board.launchDir }) : null;
   parts.push(`## Your domain\n${domain ? domain.trimEnd() : `Domain ${m.domain} is not on the board (any more): ask the orchestrator.`}`);
+  const notes = notesSection(records, m.domain);
+  if (notes) parts.push(notes);
+  const others = othersSection(run, worker, records, m.domain, touches, api);
+  if (others) parts.push(others);
   parts.push(`## Decisions in force\n${decisionsText(records)}`);
   if (restart) {
     const why = lost ? 'its earlier conversation could not be restored, so this is a fresh session' : 'this is a fresh restart';

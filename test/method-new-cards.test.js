@@ -86,10 +86,10 @@ const RULED_OUT = ['krof', 'rezis'].map((w) => [...w].reverse().join(''));
 const FORBIDDEN = new RegExp(`\\bagents?\\b|\\blead\\b|${RULED_OUT.join('|')}`, 'i');
 const count = (text, needle) => text.split(needle).length - 1;
 
-test('the orchestrator card is short: at most 40 lines and 3500 characters', () => {
+test('the orchestrator card is short: at most 40 lines and 3900 characters', () => {
   const card = orchestratorCard(RUN, {});
   assert.ok(card.split('\n').length <= 40, `${card.split('\n').length} lines`);
-  assert.ok(card.length <= 3500, `${card.length} characters`);
+  assert.ok(card.length <= 3900, `${card.length} characters`);
   const withHosts = orchestratorCard(RUN, { hosts: [{ name: 'mini', available: true }] });
   assert.ok(withHosts.split('\n').length <= 40, 'a host line stays inside the line budget');
 });
@@ -239,4 +239,35 @@ test('a new agy orchestrator gets the new card and the new note', () => {
   assert.ok(s.appendSystemPrompt.endsWith(agyOrchestratorNote(run)));
   assert.match(s.appendSystemPrompt, /call_mcp_tool \(server "orchestrator", tool "board"\)/);
   assert.ok(!s.appendSystemPrompt.includes('A. Ground rules'));
+});
+
+// --- the domains: the index, the note for a domain, the crossing rules (X2) ---
+
+const X2_RUN = { runId: 'abc123', orchestrator: 'orch-abc123' };
+const once = (text, needle) => assert.strictEqual(text.split(needle).length - 1, 1, `once: "${needle}"`);
+
+test('the worker card: another domain\'s area, questions to another domain, notes for its domain, [check me] before close', () => {
+  for (const engine of [undefined, 'agy']) {
+    const card = cards.workerCard(X2_RUN, { name: 'orch-abc123-w1-x', cwd: '/work/project', ...(engine ? { engine } : {}) });
+    once(card, 'your domain\'s entries, board decisions, notes for other domains.');
+    once(card, '7. A question about another domain: its record is the answer (board action read with domain). Message a worker directly only when one works on that domain right now (your first message names it), or for an agreement (an API shape, a file format)');
+    once(card, '16. Another domain\'s area: read its record first.');
+    once(card, 'A small edit your own row needs there (your row\'s check proves it, and you needed nothing beyond that domain\'s entries): make it, run that domain\'s check tool if it has one, and leave a note for that domain (board action tell_domain: what you changed and why, or what you learned).');
+    once(card, 'Never write its facts into your own domain.');
+    once(card, 'More than that, or an area that has no domain: tell the orchestrator in one message (what, where, what you found) and go on with your row.');
+    once(card, '17. Notes left for your domain are in your first message: settle each before you close your row.');
+    once(card, 'It becomes an entry, or you fix what it reports, or you drop it, or it is work beyond your row and goes to the orchestrator; then remove it (board action remove, kind domain_note). close_row is refused while one is open.');
+    once(card, '18. Before you close your row: an entry or tool of your domain marked [check me] that your row touched is rewritten (the same key confirms it and clears the mark; a tool with its script file) or removed.');
+    assert.ok(!/Message another worker directly only for an agreement/.test(card), 'the old rule 7 is replaced');
+  }
+});
+
+test('the orchestrator card: the empty board and domain-map, a domain is an area, reports of other areas, its own learning; short', () => {
+  const card = cards.orchestratorCard(X2_RUN, {});
+  once(card, '- An empty board (no domain yet): read APP.md and the directory tree first; keep the app\'s domain map as the decision `domain-map` (names, a few words each).');
+  once(card, '4. A new area: add its domain at once when a row needs it (area, files), named to fit `domain-map`: an area of the app (a module, a data flow, a user story, ux, run), never a task. Check the Domains list first: merge or rename, never a near duplicate.');
+  once(card, '- A worker reports an area without a domain: add the domain, its findings as entries. Work for another domain: a row for that domain.');
+  once(card, '- What you learn doing a task yourself becomes an entry of its domain. A domain\'s notes: its worker settles them, or you when no row is coming for it.');
+  assert.ok(card.split('\n').length <= 40, `${card.split('\n').length} lines`);
+  assert.ok(card.length <= 3900, `${card.length} characters`);
 });

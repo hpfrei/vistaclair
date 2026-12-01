@@ -485,7 +485,7 @@ test('an unknown or missing action is refused and nothing is written', async () 
   const before = snap(o.root);
   for (const body of [{ action: 'nuke' }, { action: 'row.put', key: 'r1' }, { action: 'domain', domain: 'x' }, { action: 'remove', kind: 'row', key: 'r1' }, {}, { action: 7 }, { action: '__proto__' }]) {
     const r = await act(c.orch, o, body);
-    assert.match(r.error, /action: one of row, close_row, decision, remove_decision, remove_entry, remove_tool, looked/, JSON.stringify(body));
+    assert.match(r.error, /action: one of row, close_row, decision, remove_decision, remove_entry, remove_tool, remove_domain_note, looked/, JSON.stringify(body));
   }
   assert.deepStrictEqual(snap(o.root), before);
 });

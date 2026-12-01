@@ -16,8 +16,8 @@ const { renderBoard, renderDomain, writeRendered, unusedDomains } = require('./r
 
 const UNUSED_DOMAIN_WEEKS = 8; // a domain idle this long is offered to the owner for removal
 
-const ACTIONS = Object.freeze(['read', 'row', 'close_row', 'decision', 'domain', 'entry', 'item', 'remove', 'note', 'tool']);
-const KINDS = Object.freeze(['row', 'decision', 'domain', 'entry', 'item', 'look', 'tool']); // what `remove` takes
+const ACTIONS = Object.freeze(['read', 'row', 'close_row', 'decision', 'domain', 'entry', 'item', 'remove', 'note', 'tool', 'tell_domain']);
+const KINDS = Object.freeze(['row', 'decision', 'domain', 'entry', 'item', 'look', 'tool', 'domain_note']); // what `remove` takes
 const TOOL_KINDS = Object.freeze(['script', 'app', 'command']); // what a tool is
 
 // The fields each action takes (besides `action`).
@@ -32,6 +32,7 @@ const FIELDS = Object.freeze({
   remove: ['kind', 'key', 'domain'],
   note: ['text', 'row'],
   tool: ['domain', 'key', 'what', 'run', 'kind', 'where', 'file'],
+  tell_domain: ['domain', 'text'],
 });
 
 const BOARD_TOOL = Object.freeze({
@@ -44,23 +45,24 @@ const BOARD_TOOL = Object.freeze({
     'Tools of a domain (action tool; the orchestrator\'s own list when domain is omitted): a script is copied from',
     'your folder into .cli_sessions/tools/<domain>/<key> and run from there; an app tool or a repo command is',
     'recorded by name. Read the Tools table of a domain (read with domain) before you write a script again.',
+    'A note for another domain (action tell_domain: domain, text): what you changed there and why, or what you learned there; that domain\'s worker settles it. Your own domain gets entries.',
   ].join('\n'),
   inputSchema: {
     type: 'object',
     required: ['action'],
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'What to do: read the board, or write a row, close_row, decision, domain, entry, tool, item, remove or note.' },
-      key: { type: 'string', description: 'The row / decision / entry / item key. close_row: the row. remove: the key to remove (kind look: the row\'s key). read: a row to return whole (task text and note).' },
-      kind: { type: 'string', enum: [...KINDS, ...TOOL_KINDS], description: 'remove: what to remove (row, decision, domain, entry, item, look, tool). tool: script, app or command.' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'What to do: read the board, or write a row, close_row, decision, domain, entry, tool, item, remove, note or tell_domain (a note for another domain).' },
+      key: { type: 'string', description: 'The row / decision / entry / item key. close_row: the row. remove: the key to remove (kind look: the row\'s key; kind domain_note: the note\'s key). read: a row to return whole (task text and note).' },
+      kind: { type: 'string', enum: [...KINDS, ...TOOL_KINDS], description: 'remove: what to remove (row, decision, domain, entry, item, look, tool, domain_note). tool: script, app or command.' },
       title: { type: 'string', description: 'row: the title.' },
       owner: { type: 'string', description: 'row: the owner domain.' },
       check: { type: 'string', description: 'row: how it is checked.' },
       state: { type: 'string', description: 'row: its state.' },
       task: { type: 'string', description: 'row: the task text.' },
       touches: { type: 'array', items: { type: 'string' }, description: 'row: the domains it touches.' },
-      text: { type: 'string', description: 'decision, entry, note: the text.' },
+      text: { type: 'string', description: 'decision, entry, note, tell_domain: the text (tell_domain: the note, what you changed there and why or what you found).' },
       source: { type: 'string', description: 'decision, entry: where it comes from.' },
-      domain: { type: 'string', description: 'domain: its name. entry, tool: its domain (tool: omit for your own domain, or the orchestrator\'s list). remove kind domain, entry or tool. read: also return this domain rendered.' },
+      domain: { type: 'string', description: 'domain: its name. entry, tool: its domain (tool: omit for your own domain, or the orchestrator\'s list). tell_domain: the domain the note is for (not your own). remove kind domain, entry, tool or domain_note. read: also return this domain rendered.' },
       what: { type: 'string', description: 'tool: one line, what the tool does.' },
       run: { type: 'string', description: 'tool: the one-line command that runs it (a script: must contain its stored path; default the path).' },
       where: { type: 'string', description: 'tool kind app: the app tool\'s name. A script has none (the server sets its path).' },
@@ -109,6 +111,7 @@ function opOf(args) {
     case 'item': return { op: 'item.put', ...f };
     case 'note': return { op: 'note.put', ...f };
     case 'tool': return { op: 'tool.put', ...f };
+    case 'tell_domain': return { op: 'dnote.put', ...f };
     case 'domain': {
       const { domain, rename_to: to, merge_into: into, area, files } = f;
       if (to !== undefined && into !== undefined) return { error: 'domain: rename_to and merge_into do not go together' };
@@ -129,6 +132,7 @@ function opOf(args) {
         case 'domain': return { op: 'domain.remove', name: domain };
         case 'entry': return { op: 'entry.remove', domain, key };
         case 'tool': return { op: 'tool.remove', domain, key };
+        case 'domain_note': return { op: 'dnote.remove', domain, key };
         default: return { op: 'look.remove', row: key };
       }
     }
