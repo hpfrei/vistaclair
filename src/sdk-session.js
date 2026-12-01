@@ -346,39 +346,90 @@ function mayCount(buf) {
   return TOTALS_MARKS.some(m => buf.indexOf(m) !== -1);
 }
 
+const freshTotals = (ino) => ({ ino, pos: 0, own: new Map(), last: new Map(), api: new Map(), compactions: 0 });
+
+// Notes the complete lines of `data` (the bytes from t.pos on) into t; the
+// number of bytes they take (a cut last line is left for the next read).
+function consumeTotals(t, data) {
+  let start = 0;
+  for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, start)) {
+    const line = data.subarray(start, nl);
+    if (mayCount(line)) { try { noteTotals(t, JSON.parse(line.toString('utf8'))); } catch {} }
+    start = nl + 1;
+  }
+  return start;
+}
+
+function cacheTotals(file, t) {
+  totalsCache.delete(file);
+  totalsCache.set(file, t);
+  if (totalsCache.size > TOTALS_KEEP) totalsCache.delete(totalsCache.keys().next().value);
+}
+
 // { costUsd, apiUsd, compactions, own(sessId), apiOwn(sessId) } for a folder's transcript; zeros when
-// there is none.
-function transcriptTotals(dir) {
+// there is none. cachedOnly: what the cache holds, nothing read (zeros for an
+// uncached file) — the Sessions list while warmTranscriptTotals() runs.
+function transcriptTotals(dir, { cachedOnly = false } = {}) {
   const file = transcriptFile(dir);
   let t = totalsCache.get(file);
+  if (cachedOnly) return summarizeTotals(t || freshTotals(null));
   let fd;
   try {
     fd = fs.openSync(file, 'r');
     const st = fs.fstatSync(fd);
-    if (!t || t.ino !== st.ino || st.size < t.pos) t = { ino: st.ino, pos: 0, own: new Map(), last: new Map(), api: new Map(), compactions: 0 };
+    if (!t || t.ino !== st.ino || st.size < t.pos) t = freshTotals(st.ino);
     let rest = null;   // a line cut by the chunk's end
     while (t.pos + (rest ? rest.length : 0) < st.size) {
       const at = t.pos + (rest ? rest.length : 0);
       const buf = Buffer.alloc(Math.min(TOTALS_CHUNK, st.size - at));
       fs.readSync(fd, buf, 0, buf.length, at);
       const data = rest ? Buffer.concat([rest, buf]) : buf;
-      let start = 0;
-      for (let nl = data.indexOf(0x0a); nl !== -1; nl = data.indexOf(0x0a, start)) {
-        const line = data.subarray(start, nl);
-        if (mayCount(line)) { try { noteTotals(t, JSON.parse(line.toString('utf8'))); } catch {} }
-        start = nl + 1;
-      }
+      const start = consumeTotals(t, data);
       t.pos += start;
       rest = start < data.length ? data.subarray(start) : null;
     }
   } catch (e) {
-    if (!t || e.code === 'ENOENT') t = { ino: null, pos: 0, own: new Map(), last: new Map(), api: new Map(), compactions: 0 };
+    if (!t || e.code === 'ENOENT') t = freshTotals(null);
   } finally { if (fd !== undefined) fs.closeSync(fd); }
-  totalsCache.delete(file);
-  totalsCache.set(file, t);
-  if (totalsCache.size > TOTALS_KEEP) totalsCache.delete(totalsCache.keys().next().value);
+  cacheTotals(file, t);
   return summarizeTotals(t);
 }
+
+// The cache is per process: after a restart the first Sessions list would read
+// every saved transcript synchronously (a GB and seconds of a blocked event
+// loop on a busy box). server.js warms it after listen instead: async reads,
+// one chunk per turn of the event loop. A synchronous transcriptTotals() of
+// the same file meanwhile advances the same entry; the warm-up goes on from
+// there. totalsWarming() is true while one runs.
+let warming = 0;
+async function warmTranscriptTotals(dirs) {
+  warming++;
+  try {
+    for (const dir of new Set(dirs)) {
+      const file = transcriptFile(dir);
+      let fh;
+      try {
+        fh = await fs.promises.open(file, 'r');
+        const st = await fh.stat();
+        let size = TOTALS_CHUNK;
+        for (;;) {
+          let t = totalsCache.get(file);
+          if (!t || t.ino !== st.ino || st.size < t.pos) { t = freshTotals(st.ino); cacheTotals(file, t); }
+          const pos = t.pos;
+          if (pos >= st.size) break;
+          const buf = Buffer.alloc(Math.min(size, st.size - pos));
+          const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
+          if (totalsCache.get(file) !== t || t.pos !== pos) continue;   // a sync read moved it meanwhile
+          const used = consumeTotals(t, buf.subarray(0, bytesRead));
+          if (used) { t.pos += used; size = TOTALS_CHUNK; continue; }
+          if (pos + bytesRead >= st.size) break;   // an unfinished last line
+          size *= 2;                               // a line longer than the chunk
+        }
+      } catch {} finally { if (fh) await fh.close().catch(() => {}); }
+    }
+  } finally { warming--; }
+}
+const totalsWarming = () => warming > 0;
 
 function summarizeTotals(t) {
   let costUsd = 0;
@@ -1385,6 +1436,8 @@ module.exports.transcriptFile = transcriptFile;
 module.exports.recordedCost = recordedCost;
 module.exports.MODEL_RE = MODEL_RE;
 module.exports.transcriptTotals = transcriptTotals;
+module.exports.warmTranscriptTotals = warmTranscriptTotals;
+module.exports.totalsWarming = totalsWarming;
 module.exports.TOTALS_KEEP = TOTALS_KEEP;
 module.exports.totalsAppended = totalsAppended;
 module.exports.costStart = costStart;

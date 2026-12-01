@@ -1901,7 +1901,9 @@ window.dashboard = {
   wantsPlainEditor,
   createPlainEditor,
   state,
-  sendWs(msg) { if (state.ws) state.ws.send(JSON.stringify(msg)); },
+  // Dropped while the socket is not open (send() throws while it connects);
+  // the connect messages of the next socket bring the views up to date.
+  sendWs(msg) { if (state.ws?.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify(msg)); },
   escHtml,
   inlineMd,
   askFormBuildHTML,
@@ -2216,4 +2218,11 @@ document.querySelectorAll('.header-tab[data-view]').forEach(tab => {
 });
 document.body.classList.add('nav-loading');
 window._navLoaded = { inspector: false, cli: false };
-connect();
+// The socket opens once every page script has run. core.js runs before
+// cli.js, inspector.js and the other view modules; a socket opened here gets
+// its connect messages (init, cli:tabs) while the parser still waits for those
+// files (a slow first load after a restart), and handleMessage drops what a
+// module not yet defined would take: the Sessions tab then never asks for
+// its list. Late add-on modules get theirs through pendingMessages.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect, { once: true });
+else connect();

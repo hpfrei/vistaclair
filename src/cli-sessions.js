@@ -484,6 +484,25 @@ class CliSessionManager {
     return { type: 'cli:savedSessions', sessions: history, runs: summarizeRuns(history, { runs, liveOf: id => live.get(id) || null }) };
   }
 
+  // The folders whose transcript totals the Sessions list reads (costOf in
+  // _savedSessions and summarizeRuns), read into the cache after listen
+  // (server.js): resolves when they are, and the list is then sent again.
+  warmSavedTotals() {
+    const dirs = [];
+    const runDirs = new Set();
+    for (const e of this._loadHistory()) {
+      if (e?.settings?.sessionDir) dirs.push(e.settings.sessionDir);
+      if (e?.settings?.orchestration?.runDir) runDirs.add(e.settings.orchestration.runDir);
+    }
+    for (const runDir of runDirs) {
+      const run = readJSON(path.join(runDir, 'run.json'), null);
+      if (!run) continue;
+      dirs.push(run.orchestratorDir || run.runDir);
+      for (const w of run.workers || []) dirs.push(w.sessionDir);
+    }
+    return SdkSession.warmTranscriptTotals(dirs.filter(d => typeof d === 'string' && d));
+  }
+
   _savedSessions() {
     const history = this._loadHistory();
     const runningIds = new Set();
