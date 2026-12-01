@@ -11,9 +11,10 @@ worktree has none and the tool refuses). The directory is kept out of `git statu
 
 | File | What | Written by |
 |---|---|---|
-| `records.json` | the truth: open rows (with task text and note), decisions, owner items (board questions), domains with their entries, the "to look at" list, the orchestrator's note | `src/method-new/records.js`, on a tool call |
-| `BOARD.md` | open rows, decisions in force, owner items, to look at | `writeRendered()` (`src/method-new/render.js`) after every successful write |
-| `domains/<name>.md` | a domain's area, files and entries (an entry whose source file changed after it reads `[check me]`) | the same; a file without a domain is removed |
+| `records.json` | the truth: open rows (with task text and note), decisions, owner items (board questions), domains with their entries and tools, the "to look at" list, the orchestrator's note and tools | `src/method-new/records.js`, on a tool call |
+| `BOARD.md` | open rows, decisions in force, owner items, to look at, the orchestrator's tools (only when there is one) | `writeRendered()` (`src/method-new/render.js`) after every successful write |
+| `domains/<name>.md` | a domain's area, files, tools (only when there is one) and entries (an entry whose source file changed after it reads `[check me]`) | the same; a file without a domain is removed |
+| `tools/<domain>/<key>`, `tools/_orchestrator/<key>` | the stored scripts of the tools (mode 0755) | `records.js`, on a `tool` write; anything no record names is removed at every write |
 
 A hand edit of a rendered file is overwritten at the next write.
 
@@ -23,15 +24,16 @@ A hand edit of a rendered file is overwritten at the next write.
 
 | action | fields | library op |
 |---|---|---|
-| `read` | `key` (a row, returned whole), `domain` (rendered) | none: answers `{ board }`; writes and creates nothing |
+| `read` | `key` (a row, returned whole), `domain` (rendered, with its Tools table) | none: answers `{ board }`; writes and creates nothing |
 | `row` | `key`, `title`, `owner`, `touches`, `check`, `state`, `task` | `row.put` (an existing key is patched) |
 | `close_row` | `key`, `look` | `row.close` (task text and note go; `look` → the "to look at" list) |
 | `decision` | `key`, `text`, `source` | `decision.put` |
 | `domain` | `domain`, `area`, `files` / `rename_to` / `merge_into` | `domain.put` / `domain.rename` / `domain.merge` |
 | `entry` | `domain`, `key`, `text`, `source` | `entry.put` |
 | `item` | `key`, `question`, `blocks` | `item.put` |
-| `remove` | `kind` (row, decision, domain, entry, item, look), `key`, `domain` | the matching `.remove` (`look`: `key` is the row) |
+| `remove` | `kind` (row, decision, domain, entry, item, look, tool), `key`, `domain` | the matching `.remove` (`look`: `key` is the row) |
 | `note` | `text`, `row` (absent: the orchestrator's note) | `note.put` |
+| `tool` | `domain` (absent: a worker's own domain, the orchestrator's list for the orchestrator), `key`, `what`, `run`, `kind` (script, app, command), `where`, `file` | `tool.put` (an existing key of the same kind is patched; a kind change starts fresh) |
 
 A write answers the library's answer (`ok`, `op`, `collection`, `keys`, ...) plus `rendered` (the files written);
 a refusal answers `{ error, op, collection, keys }` and writes nothing.
@@ -41,9 +43,34 @@ a refusal answers `{ error, op, collection, keys }` and writes nothing.
 The caller is the session the server knows by its instance id (`callerRun()`; a session token binds it), never a
 field of the call. The orchestrator may do anything. A worker is `{ domain, row }` from its run record's
 `worker.method`: it may write its own row, close it, write its note, the entries of its own domain and board
-decisions; domains, owner items and the "to look at" list are the orchestrator's. A worker without `worker.method`
+decisions and the tools of its own domain; domains, owner items, the "to look at" list and the orchestrator's tools are the orchestrator's. A worker without `worker.method`
 reads and writes decisions only. The owner (the dashboard, `POST /api/orchestration/method-action`, `docs/session-methods.md`)
 writes with the orchestrator's rights, through the same library and limits (caller role `owner`).
+
+## Tools of a domain (`tool.put`, `tool.remove` in `records.js`)
+
+A tool is `{ key, what, run, kind, where, at }` in `domains.<name>.tools`, or in `tools` (the orchestrator's list,
+addressed by leaving `domain` out). The key is also the script's file name (`KEY_RE`: no path parts, no dot file).
+
+| kind | `where` | `run` | `file` |
+|---|---|---|---|
+| `script` | set by the server: `<launch dir>/.cli_sessions/tools/<domain>/<key>` (orchestrator: `tools/_orchestrator/<key>`; no domain can be named `_orchestrator`); a given `where` is refused | must contain that absolute path (default: the path), so a worker in a worktree runs it as is | required for a new key or a kind change: the script the session wrote and tried, copied by path |
+| `app` | the app tool's name (not checked against the registry) | required | refused |
+| `command` | none (refused) | required: a repo command (`npm run …`, `node bin/…`) | refused |
+
+- The source `file` resolves against the caller's first folder (worker: its cwd, then its session folder;
+  orchestrator: its cwd, then its session folder). It must be a regular file, not a symlink, whose real path is inside
+  the real path of one of them; it is read through an `O_NOFOLLOW` descriptor. The owner has no folder: it may remove
+  or patch a tool, not copy a script.
+- The write order: every check, then the file writes (tmp + rename) and moves, then `records.json`, then the sweep of
+  `.cli_sessions/tools/` (directories of unknown domains, files no script record names, anything not a plain file, a
+  directory left without a script). A refusal writes neither the record nor a file.
+- `domain.rename` moves the scripts and rewrites `where` and the path in `run`; `domain.merge` moves them into the
+  other domain (the same key replaces, the file too; the tool cap is checked); `domain.remove` drops its tools and
+  the sweep removes their files.
+- Rendering: a "## Tools (n of 20)" table (key, what it does, run, where, written) above the entries; BOARD.md ends
+  with "## Orchestrator's tools". A script whose stored file is missing reads `[check me]`. Neither section is
+  rendered for an empty list.
 
 ## A worker on a domain (`src/method-new/launch.js`, `prompt.js`)
 
@@ -83,7 +110,10 @@ on the board: the launch's task text and "ask the orchestrator".
 | domain entry, domain area | 600 |
 | task text, note | 4,000 |
 | items in `touches` / `files` / `blocks` | 50 |
+| tool `run` line | 600 |
+| a stored tool script | 65,536 bytes ("`file`: shorten or replace (n of max bytes)") |
 | entries per domain | 30 |
+| tools per domain, and in the orchestrator's list | 20 |
 | open rows | 40 |
 
 Over a size: "`<field>`: shorten or replace (n of max)". A new key over a total: "merge or remove one first (n of max)" with
@@ -105,5 +135,11 @@ resolved, is not offered again.
 | gate | `src/session-tokens.js`: `method-tool` for the worker and orchestrator scopes |
 
 `methodApi` = `{ launchDirOf, excludeFromGit, addOwnerItems }` (the last saves the run). A `current` run answers
-`{ tools: [] }` and "no such tool". Tests: `test/method-new-tool.test.js`, `test/method-new-records.test.js`,
+`{ tools: [] }` and "no such tool". Tests: `test/method-new-tool.test.js`, `test/method-new-tools.test.js`, `test/method-new-records.test.js`,
 `test/method-new-render.test.js`, `test/method-new-cards.test.js`, `test/method-new-launch.test.js`.
+
+## Not built
+
+- Automatic promotion of a tool script to an app tool.
+- Tool scripts tracked in the repository (the store is under the git-excluded `.cli_sessions/`).
+- An owner action for tools in the dashboard (`OWNER_ACTIONS` in `view.js`); the library already takes `tool.remove` with caller role `owner`.

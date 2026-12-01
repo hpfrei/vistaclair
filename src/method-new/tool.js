@@ -16,8 +16,9 @@ const { renderBoard, renderDomain, writeRendered, unusedDomains } = require('./r
 
 const UNUSED_DOMAIN_WEEKS = 8; // a domain idle this long is offered to the owner for removal
 
-const ACTIONS = Object.freeze(['read', 'row', 'close_row', 'decision', 'domain', 'entry', 'item', 'remove', 'note']);
-const KINDS = Object.freeze(['row', 'decision', 'domain', 'entry', 'item', 'look']);
+const ACTIONS = Object.freeze(['read', 'row', 'close_row', 'decision', 'domain', 'entry', 'item', 'remove', 'note', 'tool']);
+const KINDS = Object.freeze(['row', 'decision', 'domain', 'entry', 'item', 'look', 'tool']); // what `remove` takes
+const TOOL_KINDS = Object.freeze(['script', 'app', 'command']); // what a tool is
 
 // The fields each action takes (besides `action`).
 const FIELDS = Object.freeze({
@@ -30,6 +31,7 @@ const FIELDS = Object.freeze({
   item: ['key', 'question', 'blocks'],
   remove: ['kind', 'key', 'domain'],
   note: ['text', 'row'],
+  tool: ['domain', 'key', 'what', 'run', 'kind', 'where', 'file'],
 });
 
 const BOARD_TOOL = Object.freeze({
@@ -39,14 +41,17 @@ const BOARD_TOOL = Object.freeze({
     'domains/<name>.md after every write (edits of the .md files are overwritten). Every item has a key and the',
     'same key replaces. Every answer names the existing keys. Over a limit the answer says shorten or replace',
     'and nothing is written. Read first.',
+    'Tools of a domain (action tool; the orchestrator\'s own list when domain is omitted): a script is copied from',
+    'your folder into .cli_sessions/tools/<domain>/<key> and run from there; an app tool or a repo command is',
+    'recorded by name. Read the Tools table of a domain (read with domain) before you write a script again.',
   ].join('\n'),
   inputSchema: {
     type: 'object',
     required: ['action'],
     properties: {
-      action: { type: 'string', enum: [...ACTIONS], description: 'What to do: read the board, or write a row, close_row, decision, domain, entry, item, remove or note.' },
+      action: { type: 'string', enum: [...ACTIONS], description: 'What to do: read the board, or write a row, close_row, decision, domain, entry, tool, item, remove or note.' },
       key: { type: 'string', description: 'The row / decision / entry / item key. close_row: the row. remove: the key to remove (kind look: the row\'s key). read: a row to return whole (task text and note).' },
-      kind: { type: 'string', enum: [...KINDS], description: 'remove only: what to remove.' },
+      kind: { type: 'string', enum: [...KINDS, ...TOOL_KINDS], description: 'remove: what to remove (row, decision, domain, entry, item, look, tool). tool: script, app or command.' },
       title: { type: 'string', description: 'row: the title.' },
       owner: { type: 'string', description: 'row: the owner domain.' },
       check: { type: 'string', description: 'row: how it is checked.' },
@@ -55,7 +60,11 @@ const BOARD_TOOL = Object.freeze({
       touches: { type: 'array', items: { type: 'string' }, description: 'row: the domains it touches.' },
       text: { type: 'string', description: 'decision, entry, note: the text.' },
       source: { type: 'string', description: 'decision, entry: where it comes from.' },
-      domain: { type: 'string', description: 'domain: its name. entry: its domain. remove kind domain or entry. read: also return this domain rendered.' },
+      domain: { type: 'string', description: 'domain: its name. entry, tool: its domain (tool: omit for your own domain, or the orchestrator\'s list). remove kind domain, entry or tool. read: also return this domain rendered.' },
+      what: { type: 'string', description: 'tool: one line, what the tool does.' },
+      run: { type: 'string', description: 'tool: the one-line command that runs it (a script: must contain its stored path; default the path).' },
+      where: { type: 'string', description: 'tool kind app: the app tool\'s name. A script has none (the server sets its path).' },
+      file: { type: 'string', description: 'tool kind script: the file to copy into the store (a path in your folder; no symlink; max 64 KB).' },
       area: { type: 'string', description: 'domain: what the domain covers.' },
       files: { type: 'array', items: { type: 'string' }, description: 'domain: its files.' },
       rename_to: { type: 'string', description: 'domain: rename it to this name.' },
@@ -99,6 +108,7 @@ function opOf(args) {
     case 'entry': return { op: 'entry.put', ...f };
     case 'item': return { op: 'item.put', ...f };
     case 'note': return { op: 'note.put', ...f };
+    case 'tool': return { op: 'tool.put', ...f };
     case 'domain': {
       const { domain, rename_to: to, merge_into: into, area, files } = f;
       if (to !== undefined && into !== undefined) return { error: 'domain: rename_to and merge_into do not go together' };
@@ -118,6 +128,7 @@ function opOf(args) {
         case 'item': return { op: 'item.remove', key };
         case 'domain': return { op: 'domain.remove', name: domain };
         case 'entry': return { op: 'entry.remove', domain, key };
+        case 'tool': return { op: 'tool.remove', domain, key };
         default: return { op: 'look.remove', row: key };
       }
     }
@@ -174,9 +185,16 @@ function callTool(run, caller, name, args, api) {
     const worker = caller && caller.worker;
     const role = caller && caller.role;
     if (role !== 'orchestrator' && role !== 'worker') return { error: 'the board is for the sessions of a run' };
+    const roots = (list) => list.filter((r) => typeof r === 'string' && r);
     const libCaller = role === 'worker'
-      ? { role: 'worker', domain: worker && worker.method && worker.method.domain, row: worker && worker.method && worker.method.row }
-      : { role: 'orchestrator' };
+      ? {
+        role: 'worker',
+        domain: worker && worker.method && worker.method.domain,
+        row: worker && worker.method && worker.method.row,
+        roots: roots([worker && worker.cwd, worker && worker.sessionDir]),
+      }
+      // The orchestrator's working directory comes first (an agy one runs in its session folder).
+      : { role: 'orchestrator', roots: roots(run.orchestratorEngine === 'agy' ? [run.orchestratorDir || run.runDir, run.root] : [run.root, run.orchestratorDir || run.runDir]) };
     const recs = openRecords(launchDir, { now });
     const res = recs.apply(op, libCaller);
     if (!res.ok) return { error: res.error, op: res.op, collection: res.collection, keys: res.keys };
