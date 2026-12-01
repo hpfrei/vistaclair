@@ -163,13 +163,26 @@ writes itself does not announce; the worker's panes show it at their next ask. A
 ## The board in the dashboard (`public/method-new-board.js`, B18)
 
 After `fetchRun()` of `public/sdk-panel.js` applies a run, it calls `window.methodViews[run.method]?.render(run, panelEl)`;
-a method with no registered view draws nothing and the panel is as it was. The view of `new` adds one collapsed section
-"Board · N open rows · …" above the composer. Open: the orchestrator's note, Open rows (Edit, Close with an optional look text),
-Decisions (Edit, Remove), Owner items (read only; answered in "Your turn"), To look at (Seen; information, nothing waits on it),
-Domains (per entry the "check me" mark and Remove), Sessions (domain, row, context and peak, cost, last report).
+a method with no registered view draws nothing and the panel is as it was. The view of `new` adds one bar above the composer,
+"Board · N open rows · …", the button that opens the board as a large modal (a child of `document.body`, a margin of 24 px;
+the title bar names the run; closes by ×, Esc, or a click on the backdrop; with an editor open a backdrop click is ignored and
+Esc closes the editor first). In the modal, groups of cards on a wide grid (rows and decisions in a grid, domains packed in columns):
+
+| Group | Card | Content and controls |
+|---|---|---|
+| Orchestrator | one wide card | sections: note; owner items (read only, answered in "Your turn"); to look at (**Seen**; information, nothing waits on it) |
+| Open rows | one per row | key, state badge, title, domain and touched-domain chips, check, task, note, the session on the row (model, context now and peak, cost, last report); **Edit**, **Close** (optional look text) |
+| Decisions | one per decision | key, source, text; **Edit**, **Remove** |
+| Domains | one per domain | area, files, entries (key, source, "check me", **Remove**), the sessions working there |
+| Sessions without an open row | one per session | id, state, model, domain, row, context, cost, last report (every session shows once: on its row or here) |
+
+A card is built from sections. `window.methodViews.new.sections.orchestrator` and `.domain` are arrays of builders
+`({ s, run, domain? }) => Element | null`; a feature adds a section to that card by pushing one (`SECTIONS` in the file).
 All text is set with `textContent`. Each edit is one `POST /method-action` (changed fields only for a row), then the run
-is fetched again; a refusal, a 401 or a network failure shows the server's error text. An open editor holds back a newer
-run until it closes. Styles: `.mboard*` in `public/method-new-board.css`, linked right after `sdk-panel.css`. Test: `test/method-new-board-client.test.js`.
+is fetched again; a refusal, a 401 or a network failure shows the server's error text at the top of the modal. An open
+editor holds back a newer run until it closes. Only whether the modal is open is held in the browser.
+Styles: `.mboard*` in `public/method-new-board.css`, linked right after `sdk-panel.css`; desktop first (a narrow window gets one
+column). Test: `test/method-new-board-client.test.js`.
 
 ## The choice
 
