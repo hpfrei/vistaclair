@@ -124,9 +124,13 @@ accepted by `checkParams(tool, args, more)`):
 | `touches` | the other domains the row touches |
 
 `launchFields(run, args, api)` checks them and the sizes (task over 4,000 characters: refused) before anything is
-written; `launchWorker()` calls its `commit()` after `launchSpec()` passed: the row is written as the orchestrator
-(state `doing`, records.json and BOARD.md) and the worker is kept with `worker.method = { domain, row, touches? }`.
-`closeWhenDone` defaults to on (not with `host`). A refusal after the commit (tool packs, git) leaves the row open.
+written; `launchWorker()` calls its `commit({ queued, after })` after `launchSpec()` passed: the row is written as the
+orchestrator (records.json and BOARD.md; state `doing`, or for a queued launch `queued` plus ` after <ids>`) and the
+worker is kept with `worker.method = { domain, row, touches? }`. The worker's title (card, tab, address) is
+`<domain> · <row title>`; a prefix already on a given title is stripped, so the row's own title never carries it and a
+relaunch or restart shows one. `launchState(run, method, event, api)` follows the launch: `started` sets the row to
+`doing`; `dropped` (cancelled, ended run, start failed) sets a `queued…` / `doing` row to `open`; it never throws and
+never makes a row. `closeWhenDone` defaults to on (not with `host`).
 
 The domain's app tools (`kind: app`, `where` = the tool name) reach the worker without being named in `tools`, only
 through the grant path (`docs/app-tools.md`): `launchFields` asks `api.grantableTools(run, names, { model, engine })`

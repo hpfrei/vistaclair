@@ -5,10 +5,13 @@
 // Requires only the files beside it.
 //
 //   launchParams                      -> { name: JSON-schema property } (added to launch_cli's schema)
-//   launchFields(run, args, api)      -> { args, note?, commit() }; throws an Error on a refusal
+//   launchFields(run, args, api)      -> { args, note?, commit({ queued, after }?) }; throws an Error on a refusal
+//                                        args.title = "<domain> · <row title>" (a prefix already on the title is stripped first, also from the row's own title)
 //                                        the domain's app tools join `tools` when the run may grant them (note: what was handed over or skipped)
-//                                        commit() writes the row through the board tool and answers
-//                                        the worker's method record { domain, row[, touches] }
+//                                        commit() writes the row through the board tool (state "doing"; with queued: "queued"
+//                                        plus " after <ids>") and answers the worker's method record { domain, row[, touches] }
+//   launchState(run, method, event, api) -> nothing; event 'started' sets the row of method.row to "doing" when it is not,
+//                                        'dropped' sets a "queued..." or "doing" row back to "open"; never throws, never makes a row
 //
 // api = { launchDirOf(cwd), excludeFromGit(dir), addOwnerItems(run, items), grantableTools(run, names, { model, engine }) }
 // (src/orchestration.js methodApi).
@@ -26,6 +29,14 @@ const launchParams = Object.freeze({
 const len = (s) => [...s].length;
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const given = (v) => v !== undefined && v !== null;
+
+// `title` without a leading "<domain> · " (the dot with any spaces around it, any case).
+function bare(domain, title) {
+  if (typeof title !== 'string') return title;
+  const esc = domain.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const out = title.replace(new RegExp(`^\\s*${esc}\\s*·\\s*`, 'i'), '');
+  return out.trim() ? out : title;
+}
 
 // The records of `launchDir`, or null when there are none to read.
 function recordsOf(launchDir) {
@@ -104,7 +115,7 @@ function launchFields(run, args, api) {
 
   const old = isText(row) ? records.rows.find((r) => r.key === row) : null;
   let key;
-  let title = rest.title;
+  let title = bare(domain, rest.title);
   let task = rest.task;
   const patch = {}; // what the launch gives of the row: written at commit
   if (old) {
@@ -116,7 +127,7 @@ function launchFields(run, args, api) {
     }
     if (given(title) && !isText(title)) throw new Error('title: a non-empty string');
     if (given(task) && !isText(task)) throw new Error('task: a non-empty string');
-    if (isText(title)) patch.title = title; else title = old.title;
+    if (isText(title)) patch.title = title; else title = bare(domain, old.title);
     if (isText(task)) patch.task = task; else task = isText(old.task) ? old.task : old.title;
     if (checkText !== undefined) patch.check = checkText;
   } else {
@@ -134,7 +145,7 @@ function launchFields(run, args, api) {
   const sizeErr = sizeError({ title, task, check: checkText, touches: touchList });
   if (sizeErr) throw new Error(sizeErr);
 
-  const out = { ...rest, title, task };
+  const out = { ...rest, title: `${domain} · ${title}`, task };
   const remote = given(rest.host) && rest.host !== '';
   if (out.closeWhenDone === undefined && !remote) out.closeWhenDone = true;
 
@@ -144,8 +155,9 @@ function launchFields(run, args, api) {
   return {
     args: out,
     ...(dt.note ? { note: dt.note } : {}),
-    commit() {
-      const call = { action: 'row', key, ...patch, owner: domain, state: 'doing' };
+    commit({ queued = false, after = [] } = {}) {
+      const state = queued ? `queued${Array.isArray(after) && after.length ? ` after ${after.join(', ')}` : ''}` : 'doing';
+      const call = { action: 'row', key, ...patch, owner: domain, state };
       const res = tool.callTool(run, { role: 'orchestrator', worker: null }, 'board', call, api);
       if (res && res.error) throw new Error(`the row was not written: ${res.error}`);
       return { domain, row: key, ...(touchList !== undefined ? { touches: touchList } : {}) };
@@ -153,4 +165,19 @@ function launchFields(run, args, api) {
   };
 }
 
-module.exports = { launchParams, launchFields };
+// What became of a launch: the row of method.row follows it. Never throws; a missing row stays missing.
+function launchState(run, method, event, api) {
+  try {
+    const dir = api.launchDirOf(run.root);
+    const records = dir ? recordsOf(dir) : null;
+    const row = records && method && records.rows.find((r) => r.key === method.row);
+    if (!row) return;
+    const state = typeof row.state === 'string' ? row.state : '';
+    let next = null;
+    if (event === 'started' && state !== 'doing') next = 'doing';
+    else if (event === 'dropped' && (state === 'doing' || state.startsWith('queued'))) next = 'open';
+    if (next) tool.callTool(run, { role: 'orchestrator', worker: null }, 'board', { action: 'row', key: row.key, state: next }, api);
+  } catch { /* the launch path goes on */ }
+}
+
+module.exports = { launchParams, launchFields, launchState };

@@ -66,6 +66,8 @@ function fakeMgr() {
     transcriptExists: () => false,
     broadcastTabs() {},
     noteSessionState() {},
+    saveToHistory() {},
+    closeQuiet(tabId) { const s = sessions.get(tabId); if (s) s.running = false; sessions.delete(tabId); },
   };
   return mgr;
 }
@@ -160,7 +162,7 @@ test('domain, title, task, check and touches: the row is written, the board is r
   const w = c.runJson().workers[0];
   assert.deepStrictEqual(w.method, { domain: 'api', row: 'r1', touches: ['docs'] });
   assert.strictEqual(w.closeWhenDone, true);
-  assert.strictEqual(w.title, 'Add paging');
+  assert.strictEqual(w.title, 'api · Add paging');
   assert.strictEqual(w.task, NEW_ROW.task);
 
   // The next row takes the next free key; touches left out stay out of the record.
@@ -196,7 +198,7 @@ test('an existing row key without title or task launches with the row\'s own', a
   const r = c.launch({ domain: 'api', row: 'r7' });
   assert.ok(r.worker, JSON.stringify(r));
   const w = c.runJson().workers[0];
-  assert.strictEqual(w.title, 'Fix the cursor');
+  assert.strictEqual(w.title, 'api · Fix the cursor');
   assert.strictEqual(w.task, 'The cursor skips the last item: fix it.');
   assert.deepStrictEqual(w.method, { domain: 'api', row: 'r7' });
   const row = c.records().rows[0];
@@ -403,7 +405,7 @@ test('launchFields writes nothing until commit; the answer has the args without 
   const before = fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8');
 
   const f = launchFields(run, { ...NEW_ROW, touches: ['api'], model: 'haiku', area: ['src/**'] }, api);
-  assert.deepStrictEqual(f.args, { model: 'haiku', area: ['src/**'], title: 'Add paging', task: NEW_ROW.task, closeWhenDone: true });
+  assert.deepStrictEqual(f.args, { model: 'haiku', area: ['src/**'], title: 'api · Add paging', task: NEW_ROW.task, closeWhenDone: true });
   assert.strictEqual(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8'), before, 'nothing written yet');
   assert.deepStrictEqual(f.commit(), { domain: 'api', row: 'r1', touches: ['api'] });
   assert.notStrictEqual(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8'), before);
@@ -634,4 +636,205 @@ test('the current method: its launch hands no domain tools and adds no note (lau
     assert.ok(!('grants' in c.runJson().workers[0]));
     assert.ok(!('method' in c.runJson().workers[0]));
   } finally { clearPacks(); }
+});
+
+// --- a worker names its domain; a queued launch is not "doing" until it starts ---
+
+const slug = (s, max = 20) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '') || 'task';
+const DESK_ROW = { domain: 'desk', title: 'slide-out control tray', task: 'Build the slide-out control tray.', check: 'tray test passes' };
+const TRAY = 'desk · slide-out control tray';
+
+async function openDesk() {
+  const c = await open('new');
+  const d = c.board({ action: 'domain', domain: 'desk', area: 'The desk' });
+  assert.strictEqual(d.ok, true, JSON.stringify(d));
+  return c;
+}
+
+const rowOf = (c, key) => c.records().rows.find((r) => r.key === key);
+const tabTitle = (c, tabId) => c.mgr.launches.filter((l) => l.tabId === tabId).at(-1).opts.title;
+
+// Reports the first worker done (it closes itself) so a launch waiting `after` it starts.
+function finish(c, launched) {
+  const wi = c.mgr.sessions.get(launched.tabId).instanceId;
+  const row = c.board({ action: 'close_row', key: 'r1', look: 'the tray' }, wi);
+  assert.ok(!row.error, JSON.stringify(row));
+  const res = c.orch.report(wi, { status: 'done', summary: 'did it', verified: 'none: nothing to run' });
+  assert.ok(!res?.error, JSON.stringify(res));
+}
+
+test('a worker of a domain is titled "<domain> · <row title>": card, address, tab; the board row keeps its own title', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const r = c.launch(DESK_ROW);
+  const w = c.runJson().workers[0];
+  assert.strictEqual(w.title, TRAY);
+  assert.strictEqual(w.name, `${c.run().orchestrator}-w1-${slug(TRAY)}`);
+  assert.ok(w.name.startsWith(`${c.run().orchestrator}-w1-desk-`), w.name);
+  assert.strictEqual(r.worker, w.name);
+  assert.strictEqual(tabTitle(c, r.tabId), `${TRAY} (w1)`);
+  assert.strictEqual(rowOf(c, 'r1').title, 'slide-out control tray');
+});
+
+test('a direct launch is "doing"; a queued one waits as "queued after w1"', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const first = c.launch(DESK_ROW);
+  assert.strictEqual(rowOf(c, 'r1').state, 'doing');
+  const q = c.launch({ domain: 'desk', title: 'second row', task: 'x', check: 'y', after: [first.worker] });
+  assert.strictEqual(q.queued, true, JSON.stringify(q));
+  assert.strictEqual(rowOf(c, 'r2').state, 'queued after w1');
+  const q2 = c.launch({ domain: 'desk', title: 'third row', task: 'x', check: 'y', after: ['w1', 'q1'] });
+  assert.strictEqual(q2.queued, true);
+  assert.strictEqual(rowOf(c, 'r3').state, 'queued after w1, q1');
+});
+
+test('launchFields commit: no argument is "doing"; { queued } is "queued", with after it names them', () => {
+  const dir = tmpDir();
+  const api = stubApi(dir);
+  const run = { root: dir };
+  method.callTool(run, ORCH, 'board', { action: 'domain', domain: 'api' }, api);
+  const state = (key) => JSON.parse(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8')).rows.find((r) => r.key === key).state;
+  launchFields(run, NEW_ROW, api).commit();
+  assert.strictEqual(state('r1'), 'doing');
+  launchFields(run, { ...NEW_ROW, title: 'b' }, api).commit({ queued: true });
+  assert.strictEqual(state('r2'), 'queued');
+  launchFields(run, { ...NEW_ROW, title: 'c' }, api).commit({ queued: true, after: ['w1', 'q2'] });
+  assert.strictEqual(state('r3'), 'queued after w1, q2');
+  launchFields(run, { ...NEW_ROW, title: 'd' }, api).commit({ queued: false, after: ['w1'] });
+  assert.strictEqual(state('r4'), 'doing');
+});
+
+test('a queued launch\'s row turns "doing" when its worker really starts', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const first = c.launch(DESK_ROW);
+  const q = c.launch({ domain: 'desk', title: 'second row', task: 'x', check: 'y', after: [first.worker] });
+  assert.strictEqual(q.queued, true, JSON.stringify(q));
+  assert.strictEqual(rowOf(c, 'r2').state, 'queued after w1');
+  assert.strictEqual(c.runJson().queue.length, 1);
+  finish(c, first);
+  assert.strictEqual(c.runJson().queue.length, 0, 'the queue pumped');
+  const w2 = c.runJson().workers.find((w) => w.id === 'w2');
+  assert.ok(w2, 'the queued worker started');
+  assert.strictEqual(w2.title, 'desk · second row');
+  assert.deepStrictEqual(w2.method, { domain: 'desk', row: 'r2' });
+  assert.strictEqual(rowOf(c, 'r2').state, 'doing');
+});
+
+test('cancel_launch of a queued launch sets its row back to "open"', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const first = c.launch(DESK_ROW);
+  const q = c.launch({ domain: 'desk', title: 'second row', task: 'x', check: 'y', after: [first.worker] });
+  assert.strictEqual(rowOf(c, 'r2').state, 'queued after w1');
+  c.orch.cancelLaunch(c.iid, { id: q.id });
+  assert.strictEqual(rowOf(c, 'r2').state, 'open');
+  assert.strictEqual(rowOf(c, 'r1').state, 'doing', 'the running worker\'s row is untouched');
+  assert.strictEqual(c.runJson().queue.length, 0);
+});
+
+test('end_run with a queued launch sets its row to "open"', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const first = c.launch(DESK_ROW);
+  c.launch({ domain: 'desk', title: 'second row', task: 'x', check: 'y', after: [first.worker] });
+  assert.strictEqual(rowOf(c, 'r2').state, 'queued after w1');
+  c.orch.endRun(c.iid);
+  assert.strictEqual(c.runJson().queue.length, 0);
+  assert.strictEqual(rowOf(c, 'r2').state, 'open');
+});
+
+test('a direct launch whose start fails after the commit leaves its row "open"', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  clearPacks();
+  toolPacks.registerToolPack({ id: 'refuse', roles: ['worker'], default: true, build: () => ({}), validate: () => { throw new Error('pack says no'); } });
+  try {
+    assert.throws(() => c.launch(DESK_ROW), /pack says no/);
+    assert.strictEqual(rowOf(c, 'r1').state, 'open');
+    assert.strictEqual(c.runJson().workers.length, 0);
+  } finally { clearPacks(); }
+});
+
+test('a fresh restart keeps the worker\'s title and address with one prefix', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const r = c.launch(DESK_ROW);
+  const before = c.runJson().workers[0];
+  c.mgr.sessions.get(r.tabId).running = false;
+  const back = c.orch.resumeWorker(c.iid, { worker: r.worker, mode: 'fresh' });
+  assert.strictEqual(back.mode, 'fresh');
+  const after = c.runJson().workers[0];
+  assert.strictEqual(after.title, TRAY);
+  assert.strictEqual(after.name, before.name);
+  assert.strictEqual(tabTitle(c, back.tabId), `${TRAY} (w1)`);
+  assert.match(c.prompt(back.tabId), /Row: r1 — slide-out control tray/);
+});
+
+test('relaunching the same row gives one prefix again; a title that has the prefix gets it once and the row never carries it', { skip: needs('new') }, async () => {
+  const c = await openDesk();
+  const r = c.launch(DESK_ROW);
+  c.orch.closeWorker(c.iid, { worker: r.worker });
+  c.launch({ domain: 'desk', row: 'r1' });
+  const ws = c.runJson().workers;
+  assert.strictEqual(ws.length, 2);
+  assert.strictEqual(ws[1].title, TRAY);
+  assert.strictEqual(ws[1].name, `${c.run().orchestrator}-w2-${slug(TRAY)}`);
+  assert.strictEqual(rowOf(c, 'r1').title, 'slide-out control tray');
+
+  for (const given of [TRAY, 'Desk·slide-out control tray', 'DESK  ·   slide-out control tray']) {
+    const d = await openDesk();
+    d.launch({ ...DESK_ROW, title: given });
+    assert.strictEqual(d.runJson().workers[0].title, TRAY, given);
+    assert.strictEqual(rowOf(d, 'r1').title, 'slide-out control tray', given);
+  }
+
+  // A given title patches an existing row without the prefix as well.
+  c.board({ action: 'row', key: 'r1', state: 'open' });
+  c.orch.closeWorker(c.iid, { worker: c.runJson().workers[1].name });
+  c.launch({ domain: 'desk', row: 'r1', title: TRAY });
+  assert.strictEqual(c.runJson().workers[2].title, TRAY);
+  assert.strictEqual(rowOf(c, 'r1').title, 'slide-out control tray');
+});
+
+test('launchState: started makes a row "doing"; dropped reopens a queued or doing row; a missing row and bad input are never fatal', () => {
+  const dir = tmpDir();
+  const api = stubApi(dir);
+  const run = { root: dir };
+  method.callTool(run, ORCH, 'board', { action: 'domain', domain: 'api' }, api);
+  launchFields(run, NEW_ROW, api).commit({ queued: true, after: ['w1'] });
+  const rows = () => JSON.parse(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8')).rows;
+  const m = { domain: 'api', row: 'r1' };
+  assert.strictEqual(method.launchState(run, m, 'started', api), undefined);
+  assert.strictEqual(rows()[0].state, 'doing');
+  method.launchState(run, m, 'dropped', api);
+  assert.strictEqual(rows()[0].state, 'open');
+  method.launchState(run, m, 'dropped', api);
+  assert.strictEqual(rows()[0].state, 'open');
+  method.callTool(run, ORCH, 'board', { action: 'row', key: 'r1', state: 'checking' }, api);
+  method.launchState(run, m, 'dropped', api);
+  assert.strictEqual(rows()[0].state, 'checking', 'a row that moved on is not reopened');
+
+  const before = fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8');
+  method.launchState(run, { domain: 'api', row: 'nope' }, 'started', api);
+  method.launchState(run, undefined, 'started', api);
+  method.launchState(run, m, 'started', {});
+  method.launchState(run, m, 'started', undefined);
+  method.launchState({ root: tmpDir() }, m, 'started', api);
+  assert.doesNotThrow(() => method.launchState(null, null, null, null));
+  assert.ok(!fs.existsSync(path.join(dir, '.cli_sessions', 'nope')));
+  assert.strictEqual(rows().length, 1, 'no row was made');
+  assert.strictEqual(rows()[0].state, 'doing', 'started moved the checking row back');
+  assert.notStrictEqual(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8'), before);
+});
+
+test('a current run: title, worker name and queue entry are unchanged; launchState is not fatal', { skip: needs('current') }, async () => {
+  const c = await open('current');
+  const r = c.launch({ title: 'slide-out control tray', task: 'x' });
+  const w = c.runJson().workers[0];
+  assert.strictEqual(w.title, 'slide-out control tray');
+  assert.strictEqual(w.name, `${c.run().orchestrator}-w1-${slug('slide-out control tray')}`);
+  assert.strictEqual(r.worker, w.name);
+  const q = c.launch({ title: 'later one', task: 'y', after: [r.worker] });
+  assert.strictEqual(q.queued, true);
+  const entry = c.runJson().queue[0];
+  assert.strictEqual(entry.title, 'later one');
+  assert.ok(!('method' in entry));
+  c.orch.cancelLaunch(c.iid, { id: q.id });
+  assert.strictEqual(c.runJson().queue.length, 0);
+  c.orch.endRun(c.iid);
 });
