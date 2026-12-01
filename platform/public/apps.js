@@ -4791,7 +4791,7 @@
         <div class="setup-pane" id="setupPane-sessions">
           <div class="setup-pane-intro">
             <h3>Sessions</h3>
-            <p>Settings of the CLI and Agent SDK sessions. A setting that differs per session method has one column per method; the rest apply to every method. A change applies at once.</p>
+            <p>Settings of the CLI and Agent SDK sessions. A change applies at once.</p>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Session settings</div>

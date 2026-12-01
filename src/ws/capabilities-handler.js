@@ -161,7 +161,7 @@ function handleMessage(ws, msg, bc) {
     case 'prefs:sessions:set': {
       try {
         const prefs = sessionPrefs();
-        prefs.set(msg.key, msg.method ?? null, msg.value);
+        prefs.set(msg.key, msg.value);
         // A reqId (the Setup pane) is echoed as `ack`, like app:settings:set.
         const ack = msg.reqId ? { ack: { reqId: msg.reqId, key: msg.key } } : {};
         bc.broadcast({ type: 'prefs:sessions', ...prefs.all(), ...ack });

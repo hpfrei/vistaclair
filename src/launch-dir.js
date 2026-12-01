@@ -1,4 +1,4 @@
-// The directory a launch is remembered under (recent dirs, launch methods):
+// The directory a launch is remembered under (recent dirs, the second-start question):
 // an app's subdirectory counts as the app, a run's worktree as nothing.
 const path = require('path');
 

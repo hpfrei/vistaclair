@@ -98,12 +98,11 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   success shows ✓ Saved, closes it and the server's `emailList` refreshes the
   table). The modal is a form group (below).
 - **Sessions pane** (`#setupPane-sessions`, AI group): the session settings of
-  `prefs:sessions:get` (`docs/session-limits.md`) as one table. A per-method key
-  is a row with one cell per method (`current`), a global key a row with
-  one cell; the rows come from the answer, not a key list, so a new key appears
+  `prefs:sessions:get` (`docs/session-limits.md`) as one table, Setting | Value:
+  a row per key of `settings`; the rows come from the answer, not a key list, so a new key appears
   by itself (`sessions-pane.js`: `rowsOf`, with a label table that falls back to
   the key name; a boolean is a checkbox, a number a number input). Each control is
-  a live apply (kind 1 below): `prefs:sessions:set { key, method?, value, reqId }`,
+  a live apply (kind 1 below): `prefs:sessions:set { key, value, reqId }`,
   ✓ Saved on the `ack: { reqId }` of the `prefs:sessions` broadcast, an error
   (`prefs:sessions:error { reqId, error }`) reverts the control. The script is
   loaded on first use of the pane; `test/session-prefs-pane.test.js`.

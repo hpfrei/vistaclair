@@ -14,11 +14,11 @@ const file = (dir) => path.join(dir, 'data', 'app-prefs.json');
 const readFile = (dir) => JSON.parse(fs.readFileSync(file(dir), 'utf8'));
 const write = (dir, text) => { fs.mkdirSync(path.join(dir, 'data'), { recursive: true }); fs.writeFileSync(file(dir), text); };
 
-test('defaults per method and global', (t) => {
+test('defaults', (t) => {
   const p = createSessionPrefs(tmp(t));
-  assert.strictEqual(p.get('workerRestartAt', 'current'), 0);
-  assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
-  assert.strictEqual(p.get('geminiWorkers', 'current'), true);
+  assert.strictEqual(p.get('workerRestartAt'), 0);
+  assert.strictEqual(p.get('doneNeedsVerified'), false);
+  assert.strictEqual(p.get('geminiWorkers'), true);
   assert.strictEqual(p.get('secondStartAsk'), true);
   assert.strictEqual(p.get('pruneImagesDays'), 0);
   assert.strictEqual(p.get('pruneFolderDays'), 0);
@@ -27,45 +27,56 @@ test('defaults per method and global', (t) => {
   assert.ok(Object.keys(SESSION_PREF_KEYS).length === 8);
 });
 
-test('get: unknown key throws, unknown method returns null', (t) => {
+test('get: an unknown key throws', (t) => {
   const p = createSessionPrefs(tmp(t));
-  assert.throws(() => p.get('nope', 'current'), /unknown session setting: nope/);
-  assert.strictEqual(p.get('workerRestartAt', 'other'), null);
-  assert.strictEqual(p.get('workerRestartAt', 'new'), null);
-  assert.strictEqual(p.get('workerRestartAt'), null);
-  assert.strictEqual(p.get('workerRestartAt', 'toString'), null);
+  assert.throws(() => p.get('nope'), /unknown session setting: nope/);
+  assert.throws(() => p.get('toString'), /unknown session setting: toString/);
 });
 
-test('per-method set/get; values stored under another name are kept and not read', (t) => {
+// The owner's saved values of workerRestartAt, doneNeedsVerified and geminiWorkers sit at sessions.<key>.current
+// in data/app-prefs.json; they are read from there, and a set writes there.
+test('the saved values under sessions.<key>.current are read', (t) => {
   const dir = tmp(t);
-  write(dir, JSON.stringify({ sessions: { doneNeedsVerified: { new: false }, workerRestartAt: { new: 0.5 } } }));
+  write(dir, JSON.stringify({ sessions: {
+    workerRestartAt: { current: 0.7, new: 0.5 }, doneNeedsVerified: { current: true, new: false }, geminiWorkers: { current: false },
+  } }));
   const p = createSessionPrefs(dir);
-  assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
-  assert.strictEqual(p.set('doneNeedsVerified', 'current', true), true);
-  assert.strictEqual(p.get('doneNeedsVerified', 'current'), true);
-  p.set('workerRestartAt', 'current', 0.25);
-  assert.strictEqual(p.get('workerRestartAt', 'current'), 0.25);
+  assert.strictEqual(p.get('workerRestartAt'), 0.7);
+  assert.strictEqual(p.get('doneNeedsVerified'), true);
+  assert.strictEqual(p.get('geminiWorkers'), false);
+  assert.deepStrictEqual(p.all().settings, { ...createSessionPrefs(tmp(t)).all().settings, workerRestartAt: 0.7, doneNeedsVerified: true, geminiWorkers: false });
+});
+
+test('set writes sessions.<key>.current; values stored under another name are kept and not read', (t) => {
+  const dir = tmp(t);
+  write(dir, JSON.stringify({ sessions: { doneNeedsVerified: { new: true }, workerRestartAt: { new: 0.5 } } }));
+  const p = createSessionPrefs(dir);
+  assert.strictEqual(p.get('doneNeedsVerified'), false);
+  assert.strictEqual(p.get('workerRestartAt'), 0);
+  assert.strictEqual(p.set('doneNeedsVerified', true), true);
+  assert.strictEqual(p.get('doneNeedsVerified'), true);
+  p.set('workerRestartAt', 0.25);
+  assert.strictEqual(p.get('workerRestartAt'), 0.25);
   assert.deepStrictEqual(readFile(dir).sessions, {
-    doneNeedsVerified: { new: false, current: true },
+    doneNeedsVerified: { new: true, current: true },
     workerRestartAt: { new: 0.5, current: 0.25 },
   });
-  assert.strictEqual(p.set('workerRestartAt', 'current', 0), 0);
+  assert.strictEqual(p.set('workerRestartAt', 0), 0);
 });
 
-test('global keys ignore the method', (t) => {
+test('the other keys are stored flat', (t) => {
   const dir = tmp(t);
   const p = createSessionPrefs(dir);
-  p.set('secondStartAsk', 'current', false);
-  assert.strictEqual(p.get('secondStartAsk', 'new'), false);
+  p.set('secondStartAsk', false);
+  p.set('pruneImagesDays', 7);
+  p.set('pruneFolderDays', 14);
+  p.set('agyWorkerContext', 100000);
+  p.set('agyWorkerRestartTurns', 10);
   assert.strictEqual(p.get('secondStartAsk'), false);
-  p.set('pruneImagesDays', null, 7);
-  p.set('pruneFolderDays', 'bogus', 14);
-  p.set('agyWorkerContext', 'new', 100000);
-  p.set('agyWorkerRestartTurns', undefined, 10);
-  assert.strictEqual(p.get('pruneImagesDays', 'current'), 7);
-  assert.strictEqual(p.get('pruneFolderDays', 'new'), 14);
+  assert.strictEqual(p.get('pruneImagesDays'), 7);
+  assert.strictEqual(p.get('pruneFolderDays'), 14);
   assert.strictEqual(p.get('agyWorkerContext'), 100000);
-  assert.strictEqual(p.get('agyWorkerRestartTurns', 'x'), 10);
+  assert.strictEqual(p.get('agyWorkerRestartTurns'), 10);
   assert.deepStrictEqual(readFile(dir).sessions, {
     secondStartAsk: false, pruneImagesDays: 7, pruneFolderDays: 14, agyWorkerContext: 100000, agyWorkerRestartTurns: 10,
   });
@@ -75,20 +86,19 @@ test('invalid sets throw and store nothing', (t) => {
   const dir = tmp(t);
   const p = createSessionPrefs(dir);
   const bad = [
-    ['workerRestartAt', 'current', 1], ['workerRestartAt', 'current', -0.1], ['workerRestartAt', 'current', '0.5'],
-    ['workerRestartAt', 'current', NaN], ['workerRestartAt', 'current', Infinity], ['workerRestartAt', 'current', null],
-    ['doneNeedsVerified', 'current', 'true'], ['doneNeedsVerified', 'current', 1], ['doneNeedsVerified', 'new', true],
-    ['secondStartAsk', null, 'false'], ['secondStartAsk', null, 0],
-    ['pruneImagesDays', null, -1], ['pruneImagesDays', null, 1.5], ['pruneImagesDays', null, '3'],
-    ['pruneFolderDays', null, NaN],
-    ['agyWorkerContext', null, 0], ['agyWorkerContext', null, 2.5], ['agyWorkerContext', null, '5'],
-    ['agyWorkerRestartTurns', null, -3], ['agyWorkerRestartTurns', null, 0],
-    ['nope', 'new', 1],
-    ['workerRestartAt', 'other', 0.5], ['workerRestartAt', null, 0.5], ['doneNeedsVerified', 'other', true],
+    ['workerRestartAt', 1], ['workerRestartAt', -0.1], ['workerRestartAt', '0.5'],
+    ['workerRestartAt', NaN], ['workerRestartAt', Infinity], ['workerRestartAt', null],
+    ['doneNeedsVerified', 'true'], ['doneNeedsVerified', 1], ['geminiWorkers', 'yes'],
+    ['secondStartAsk', 'false'], ['secondStartAsk', 0],
+    ['pruneImagesDays', -1], ['pruneImagesDays', 1.5], ['pruneImagesDays', '3'],
+    ['pruneFolderDays', NaN],
+    ['agyWorkerContext', 0], ['agyWorkerContext', 2.5], ['agyWorkerContext', '5'],
+    ['agyWorkerRestartTurns', -3], ['agyWorkerRestartTurns', 0],
+    ['nope', 1],
   ];
-  for (const [k, m, v] of bad) assert.throws(() => p.set(k, m, v), Error, `${k} ${m} ${String(v)}`);
-  assert.throws(() => p.set('pruneImagesDays', null, -1), /pruneImagesDays/);
-  assert.throws(() => p.set('nope', null, 1), /unknown session setting: nope/);
+  for (const [k, v] of bad) assert.throws(() => p.set(k, v), Error, `${k} ${String(v)}`);
+  assert.throws(() => p.set('pruneImagesDays', -1), /pruneImagesDays/);
+  assert.throws(() => p.set('nope', 1), /unknown session setting: nope/);
   assert.strictEqual(fs.existsSync(file(dir)), false);
 });
 
@@ -97,9 +107,9 @@ test('other app-prefs keys stay unchanged', (t) => {
   const original = { claudeAuth: 'apikey', fallbackEngine: 'terminal', x: { y: 1 } };
   write(dir, JSON.stringify(original));
   const p = createSessionPrefs(dir);
-  p.set('doneNeedsVerified', 'current', true);
-  p.set('pruneImagesDays', null, 5);
-  p.set('workerRestartAt', 'current', 0.6);
+  p.set('doneNeedsVerified', true);
+  p.set('pruneImagesDays', 5);
+  p.set('workerRestartAt', 0.6);
   const after = readFile(dir);
   const { sessions, ...rest } = after;
   assert.deepStrictEqual(rest, original);
@@ -109,13 +119,14 @@ test('other app-prefs keys stay unchanged', (t) => {
 test('a stored invalid value reads as the default', (t) => {
   const dir = tmp(t);
   write(dir, JSON.stringify({ sessions: {
-    workerRestartAt: { current: 5, new: 'x' }, doneNeedsVerified: 'yes', secondStartAsk: 'no',
+    workerRestartAt: { current: 5, new: 'x' }, doneNeedsVerified: 'yes', geminiWorkers: false, secondStartAsk: 'no',
     pruneImagesDays: -2, pruneFolderDays: 1.5, agyWorkerContext: 0, agyWorkerRestartTurns: null,
   } }));
   const p = createSessionPrefs(dir);
   assert.deepStrictEqual(p.all(), createSessionPrefs(tmp(t)).all());
-  assert.strictEqual(p.get('workerRestartAt', 'current'), 0);
-  assert.strictEqual(p.get('doneNeedsVerified', 'current'), false);
+  assert.strictEqual(p.get('workerRestartAt'), 0);
+  assert.strictEqual(p.get('doneNeedsVerified'), false);
+  assert.strictEqual(p.get('geminiWorkers'), true, 'a flat value of a key stored under current is not read');
 });
 
 test('corrupt or non-object file reads as defaults', (t) => {
@@ -139,17 +150,14 @@ test('all() has the exact shape', (t) => {
   const dir = tmp(t);
   const p = createSessionPrefs(dir);
   assert.deepStrictEqual(p.all(), {
-    methods: ['current'],
-    perMethod: {
-      workerRestartAt: { current: 0 },
-      doneNeedsVerified: { current: false },
-      geminiWorkers: { current: true },
+    settings: {
+      workerRestartAt: 0, doneNeedsVerified: false, geminiWorkers: true,
+      secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30,
     },
-    global: { secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30 },
   });
-  p.set('doneNeedsVerified', 'current', true);
-  p.set('agyWorkerRestartTurns', null, 12);
+  p.set('doneNeedsVerified', true);
+  p.set('agyWorkerRestartTurns', 12);
   const a = p.all();
-  assert.strictEqual(a.perMethod.doneNeedsVerified.current, true);
-  assert.strictEqual(a.global.agyWorkerRestartTurns, 12);
+  assert.strictEqual(a.settings.doneNeedsVerified, true);
+  assert.strictEqual(a.settings.agyWorkerRestartTurns, 12);
 });

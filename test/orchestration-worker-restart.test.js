@@ -1,4 +1,4 @@
-// A worker whose context reaches the method's `workerRestartAt` is restarted
+// A worker whose context reaches the setting `workerRestartAt` is restarted
 // instead of compacting (src/orchestration.js maybeWorkerRestart): it writes its
 // resume note (the pause machinery, meta.restart), and at the finalize a fresh
 // session of the same worker starts in its own slot. A fake session manager
@@ -103,7 +103,7 @@ function bus() {
 }
 const idleStatus = (b, s) => b.broadcast({ type: 'sdk:event', sessId: s.sessId, ev: { platform: { kind: 'status', state: 'idle' } } });
 
-// `at`: the method's workerRestartAt, a number or a () => number read at every ask.
+// `at`: the setting workerRestartAt, a number or a () => number read at every ask.
 async function openRun(t, { at = 0.8, setup = {}, cwd = tmpDir(), isolation = 'none' } = {}) {
   const mgr = fakeMgr();
   const b = bus();

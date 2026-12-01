@@ -1,7 +1,7 @@
 // "Gemini workers" (src/orchestration.js geminiAllowed / setRunGeminiWorkers,
 // src/session-prefs.js `geminiWorkers`, docs/session-limits.md): a launch of an
-// agy worker is refused unless the run's method allows it or the owner switched
-// it on for the run. A fake session manager stands in for the PTYs; no agy
+// agy worker is refused unless the setting allows it or the owner switched it on
+// for the run. A fake session manager stands in for the PTYs; no agy
 // process is started (the launch is recorded by the fake).
 //
 //   node --test test/orchestration-gemini-workers.test.js
@@ -16,7 +16,6 @@ const { execFileSync } = require('child_process');
 
 const CORE = path.join(__dirname, '..');
 const { createSessionPrefs } = require('../src/session-prefs');
-const { needs } = require('./session-methods-present');
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -101,19 +100,15 @@ function setup() {
   return { mgr, orch, prefs };
 }
 
-// An orchestrator run of the given method in a git repo (worktree isolation, as an agy worker needs).
-async function openRun(ctx, method) {
+// An orchestrator run in a git repo (worktree isolation, as an agy worker needs).
+async function openRun(ctx) {
   const cwd = repo();
-  const r = await ctx.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'worktree', ...(method ? { method } : {}) });
+  const r = await ctx.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'worktree' });
   const orchSession = ctx.mgr.sessions.get(r.tabId);
   const runId = orchSession.settings.orchestration.runId;
   return {
     cwd, orchSession, runId, run: () => ctx.orch.getRun(runId),
-    launch: (args) => {
-      const isNew = ctx.orch.getRun(runId).method === 'new';
-      if (isNew) ctx.orch.methodTool(orchSession.instanceId, { name: 'board', args: { action: 'domain', domain: 'work', area: 'test work' } });
-      return ctx.orch.launchWorker(orchSession.instanceId, { title: 'g', task: 'x', ...(isNew ? { domain: 'work', check: 'none' } : {}), ...args });
-    },
+    launch: (args) => ctx.orch.launchWorker(orchSession.instanceId, { title: 'g', task: 'x', ...args }),
   };
 }
 
@@ -132,15 +127,14 @@ function assertNothing(ctx, h, before) {
 
 test('the setting: on by default; a stored value wins; all() lists it', () => {
   const p = createSessionPrefs(tmpDir('vistaclair-gemini-prefs-'));
-  assert.strictEqual(p.get('geminiWorkers', 'current'), true);
-  assert.strictEqual(p.get('geminiWorkers', 'nope'), null);
-  p.set('geminiWorkers', 'current', false);
-  assert.strictEqual(p.get('geminiWorkers', 'current'), false);
-  assert.throws(() => p.set('geminiWorkers', 'current', 'yes'), /boolean/);
-  assert.deepStrictEqual(p.all().perMethod.geminiWorkers, { current: false });
+  assert.strictEqual(p.get('geminiWorkers'), true);
+  p.set('geminiWorkers', false);
+  assert.strictEqual(p.get('geminiWorkers'), false);
+  assert.throws(() => p.set('geminiWorkers', 'yes'), /boolean/);
+  assert.strictEqual(p.all().settings.geminiWorkers, false);
 });
 
-test('with the setting on (the current method) nothing changes; the owner can switch it off for the run', { skip: needs('current') }, async () => {
+test('with the setting on nothing changes; the owner can switch it off for the run', async () => {
   const ctx = setup();
   const h = await openRun(ctx);
   assert.ok(!('method' in h.run()));
