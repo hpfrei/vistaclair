@@ -488,3 +488,150 @@ test('a current run launches without a domain and has no board tool', { skip: ne
   assert.deepStrictEqual(c.board({ action: 'read' }), { error: 'no such tool: board' });
   assert.deepStrictEqual(c.orch.methodTool(c.iid, {}), { tools: [] });
 });
+
+// --- the app tools of a domain reach the worker through the grant path ---
+
+const toolPacks = require('../src/tool-packs');
+function clearPacks() { for (const p of toolPacks.listToolPacks()) toolPacks.unregisterToolPack(p.id); }
+const ORCH = { role: 'orchestrator', worker: null };
+
+// Registers a worker pack that consumes `tools` and refuses every name but those of `good`.
+function registerGate(good) {
+  clearPacks();
+  toolPacks.registerToolPack({
+    id: 'apps', roles: ['worker'], default: true, consumes: ['tools'], build: () => ({}),
+    validate: ({ settings }) => {
+      const bad = (settings.grants?.tools || []).filter(n => !good.includes(n));
+      if (bad.length) throw new Error(`unknown tool ${bad.join(', ')}`);
+    },
+  });
+}
+
+// The board domain `api` with an app tool each of good__tool / bad__tool, a script and a command.
+function putDomainTools(callTool, run, api, { app = ['good__tool', 'bad__tool'] } = {}) {
+  const put = (a) => { const r = callTool(run, ORCH, 'board', { action: 'tool', domain: 'api', ...a }, api); assert.strictEqual(r.ok, true, JSON.stringify(r)); };
+  for (const w of app) put({ key: w.replace(/__/g, '-'), what: `app tool ${w}`, kind: 'app', where: w, run: `${w} { go: true }` });
+  put({ key: 'lint', what: 'lints', kind: 'command', run: 'npm run lint' });
+}
+
+function unitSetup(opts) {
+  const dir = tmpDir();
+  const api = stubApi(dir);
+  const run = { root: dir };
+  const seed = method.callTool(run, ORCH, 'board', { action: 'domain', domain: 'api', area: 'A' }, api);
+  assert.strictEqual(seed.ok, true);
+  putDomainTools(method.callTool, run, api, opts);
+  return { dir, api, run };
+}
+
+test('launchFields: the grantable app tool joins tools after the given ones; the other is named in the note; script and command are not handed', () => {
+  const { dir, api, run } = unitSetup();
+  const asked = [];
+  api.grantableTools = (r, names, o) => { asked.push({ r, names, o }); return { ok: names.filter(n => n === 'good__tool'), skipped: names.filter(n => n !== 'good__tool').map(name => ({ name, why: 'x'.repeat(200) })) }; };
+  const f = launchFields(run, { ...NEW_ROW, tools: ['crm__find'], model: 'haiku', engine: 'agy' }, api);
+  assert.deepStrictEqual(f.args.tools, ['crm__find', 'good__tool']);
+  assert.deepStrictEqual(asked.map(a => [a.r, a.names, a.o]), [[run, ['good__tool', 'bad__tool'], { model: 'haiku', engine: 'agy' }]]);
+  assert.match(f.note, /^domain "api" app tools handed over: good__tool\./);
+  assert.ok(f.note.includes(`Not granted (skipped): bad__tool (${'x'.repeat(160)}).`), f.note);
+  assert.ok(!f.note.includes('x'.repeat(161)));
+  assert.ok(!/lint|npm run/.test(f.note));
+  const before = fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8');
+  assert.strictEqual(fs.readFileSync(path.join(dir, '.cli_sessions', 'records.json'), 'utf8'), before, 'nothing is written by the grant check');
+
+  // Absent tools stay absent when nothing is grantable; names already given are not asked again.
+  api.grantableTools = (r, names) => ({ ok: [], skipped: names.map(name => ({ name, why: 'no' })) });
+  const none = launchFields(run, NEW_ROW, api);
+  assert.ok(!('tools' in none.args));
+  assert.match(none.note, /^Not granted \(skipped\): good__tool \(no\), bad__tool \(no\)\.$/);
+  const given = launchFields(run, { ...NEW_ROW, tools: ['good__tool'] }, { ...api, grantableTools: (r, names) => { assert.deepStrictEqual(names, ['bad__tool']); return { ok: [], skipped: [] }; } });
+  assert.deepStrictEqual(given.args.tools, ['good__tool']);
+  assert.ok(!given.note);
+  // A wrong shape is left to the grant path.
+  const odd = launchFields(run, { ...NEW_ROW, tools: 'a__b' }, { ...api, grantableTools: () => assert.fail('not asked') });
+  assert.strictEqual(odd.args.tools, 'a__b');
+  assert.ok(!odd.note);
+});
+
+test('launchFields: a domain without app tools has no note and tools stay as given or absent', () => {
+  const { api, run } = unitSetup({ app: [] });
+  api.grantableTools = () => assert.fail('nothing to ask');
+  const f = launchFields(run, NEW_ROW, api);
+  assert.ok(!('tools' in f.args));
+  assert.ok(!('note' in f));
+  const g = launchFields(run, { ...NEW_ROW, tools: ['crm__find'] }, api);
+  assert.deepStrictEqual(g.args.tools, ['crm__find']);
+  assert.ok(!('note' in g));
+});
+
+test('launchFields: a remote launch merges nothing; an api without grantableTools gives a hint', () => {
+  const { api, run } = unitSetup();
+  api.grantableTools = () => assert.fail('not asked for a remote launch');
+  const r = launchFields(run, { ...NEW_ROW, host: 'mini', tools: ['crm__find'] }, api);
+  assert.deepStrictEqual(r.args.tools, ['crm__find']);
+  assert.match(r.note, /not handed to a remote worker/);
+  assert.ok(r.note.includes('good__tool, bad__tool'));
+  const plain = stubApi(api.launchDirOf());
+  const h = launchFields(run, NEW_ROW, plain);
+  assert.ok(!('tools' in h.args));
+  assert.strictEqual(h.note, "domain api's app tools (not handed over): good__tool, bad__tool; pass them in tools");
+});
+
+async function openWithAppTools() {
+  const c = await openWithDomain();
+  putDomainTools(method.callTool, c.run(), { launchDirOf: () => c.cwd, excludeFromGit() {}, addOwnerItems: () => ({ added: 0 }) });
+  return c;
+}
+
+test('through the orchestration: the grantable app tool is granted, the refused one is skipped and named, the worker starts', { skip: needs('new') }, async () => {
+  const c = await openWithAppTools();
+  registerGate(['good__tool', 'crm__find']);
+  try {
+    const r = c.launch({ ...NEW_ROW, tools: ['crm__find'] });
+    assert.ok(r.worker && r.tabId, JSON.stringify(r));
+    assert.match(r.note, /domain "api" app tools handed over: good__tool\./);
+    assert.match(r.note, /Not granted \(skipped\): bad__tool \(unknown tool bad__tool\)\./);
+    const grants = { tools: ['crm__find', 'good__tool'] };
+    assert.deepStrictEqual(c.runJson().workers[0].grants, grants);
+    assert.deepStrictEqual(c.mgr.sessions.get(r.tabId).settings.grants, grants);
+    assert.ok(!JSON.stringify(c.runJson().workers[0].grants).includes('bad__tool'));
+    assert.strictEqual(c.runJson().workerSeq, 1, 'the probe took no worker id');
+  } finally { clearPacks(); }
+});
+
+test('through the orchestration: no pack consumes tools, so both are skipped, and the launch still starts', { skip: needs('new') }, async () => {
+  const c = await openWithAppTools();
+  clearPacks();
+  const r = c.launch(NEW_ROW);
+  assert.ok(r.worker && r.tabId, JSON.stringify(r));
+  assert.match(r.note, /Not granted \(skipped\): good__tool \(tools: no tool pack of this worker handles tools\), bad__tool \(/);
+  assert.ok(!/handed over/.test(r.note));
+  assert.ok(!('grants' in c.runJson().workers[0]));
+  assert.ok(!('grants' in c.mgr.sessions.get(r.tabId).settings));
+});
+
+test('through the orchestration: a queued launch carries the note too', { skip: needs('new') }, async () => {
+  const c = await openWithAppTools();
+  registerGate(['good__tool']);
+  try {
+    // w1 runs, so a launch that waits `after` it queues.
+    const first = c.launch({ domain: 'api', title: 'first', task: 't', check: 'c' });
+    assert.ok(first.worker);
+    const q = c.launch({ ...NEW_ROW, title: 'queued', after: ['w1'] });
+    assert.ok(q.queued, JSON.stringify(q));
+    assert.match(q.note, /handed over: good__tool\./);
+    assert.match(q.note, /bad__tool/);
+    assert.deepStrictEqual(c.runJson().queue.at(-1).tools, ['good__tool']);
+  } finally { clearPacks(); }
+});
+
+test('the current method: its launch hands no domain tools and adds no note (launchFields is null)', { skip: needs('current') }, async () => {
+  const c = await open('current');
+  registerGate(['good__tool']);
+  try {
+    const r = c.launch({ title: 'cur', task: 'x', area: ['src/**'] });
+    assert.ok(r.worker);
+    assert.ok(!('note' in r), JSON.stringify(r));
+    assert.ok(!('grants' in c.runJson().workers[0]));
+    assert.ok(!('method' in c.runJson().workers[0]));
+  } finally { clearPacks(); }
+});

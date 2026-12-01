@@ -53,6 +53,7 @@
     decision: (runId, key, text) => ({ runId, action: 'decision', key, text }),
     removeDecision: (runId, key) => ({ runId, action: 'remove_decision', key }),
     removeEntry: (runId, domain, key) => ({ runId, action: 'remove_entry', domain, key }),
+    removeTool: (runId, domain, key) => ({ runId, action: 'remove_tool', key, ...(domain ? { domain } : {}) }),
     looked: (runId, key) => ({ runId, action: 'looked', key }),
   };
 
@@ -142,8 +143,37 @@
     return i;
   }
 
+  const domainOf = (run, name) => (name ? arr(run && run.domains).find((d) => d.name === name) || null : null);
+  // A tool's run line, as the stored tool has it: the whole line is the title of the shown one.
+  const RUN_CLIP = 300;
+
+  // The tools section of the orchestrator card (domainName null) and of a domain card:
+  // one block per tool, with the owner's Remove.
+  function toolsSec(s, run, tools, domainName) {
+    const list = arr(tools);
+    const k = csec(`Tools · ${list.length}`);
+    if (!list.length) k.append(empty('No tools.'));
+    for (const t of list) {
+      const row = h('div', `mboard-tool${t.checkMe ? ' mboard-entry-check' : ''}`);
+      const line = h('div', 'mboard-line');
+      line.append(h('span', 'mboard-key', t.key), chip(t.kind === 'app' ? `app tool ${t.where || ''}`.trim() : t.kind, 'mboard-chip-plain'));
+      if (t.checkMe) line.append(chip('check me', 'mboard-checkme'));
+      if (t.at) line.append(chip(`written ${String(t.at).slice(0, 10)}`, 'mboard-chip-plain'));
+      line.append(btn('Remove', 'mboard-danger mboard-small', () => {
+        const from = domainName ? domainName : "the orchestrator's tools";
+        if (typeof window.confirm === 'function' && !window.confirm(`Remove the tool "${clip(t.key, 60)}" from ${from}?`)) return;
+        act(s, bodies.removeTool(run.runId, domainName, t.key));
+      }));
+      row.append(line);
+      if (t.what) row.append(h('div', 'mboard-text', t.what));
+      if (t.run) { const r = h('div', 'mboard-run', clip(t.run, RUN_CLIP)); r.title = String(t.run); row.append(r); }
+      k.append(row);
+    }
+    return k;
+  }
+
   // The session working on a row / in a domain: who, model, context, cost, last report.
-  function sessionBlock(w, withPlace) {
+  function sessionBlock(w, withPlace, run) {
     const b = h('div', 'mboard-sess');
     const top = h('div', 'mboard-line');
     top.append(h('span', 'mboard-key', w.id || w.name || w.worker || '—'));
@@ -154,6 +184,8 @@
     if (withPlace) {
       const pl = h('div', 'mboard-line');
       pl.append(chip(w.domain ? `domain ${w.domain}` : 'no domain', 'mboard-chip-plain'), chip(w.row ? `row ${w.row}` : 'no row', 'mboard-chip-plain'));
+      const tl = arr(domainOf(run, w.domain) && domainOf(run, w.domain).tools);
+      if (tl.length) pl.insertBefore(chip(`${tl.length} ${tl.length === 1 ? 'tool' : 'tools'}`, 'mboard-chip-plain', tl.map((t) => t.key).join(', ')), pl.children[1] || null);
       b.append(pl);
     }
     const stats = h('div', 'mboard-stats');
@@ -201,13 +233,19 @@
       for (const t of arr(r.touches)) d.append(chip(t, 'mboard-chip-plain', 'touched'));
       c.append(d);
     }
+    const ot = arr(domainOf(run, r.owner) && domainOf(run, r.owner).tools);
+    if (ot.length) {
+      const k = csec(`Tools of ${r.owner} · ${ot.length}`, 'mboard-chips');
+      for (const t of ot) k.append(chip(t.key, `mboard-chip-mono${t.checkMe ? ' mboard-checkme' : ''}`, `${t.what || ''}\n${t.run || ''}`));
+      c.append(k);
+    }
     if (r.check) { const k = csec('Check'); k.append(h('div', 'mboard-text', r.check)); c.append(k); }
     if (r.task) { const k = csec('Task'); k.append(h('div', 'mboard-text mboard-clamp', r.task)); c.append(k); }
     if (r.note) { const k = csec('Note'); k.append(h('div', 'mboard-text mboard-clamp mboard-dim', r.note)); c.append(k); }
     const ws = arr(run.workers).filter((w) => w.row === r.key);
     const sess = csec(ws.length === 1 ? 'Session' : 'Sessions', 'mboard-csec-sess');
     if (!ws.length) sess.append(empty('No session on this row.'));
-    for (const w of ws) sess.append(sessionBlock(w, false));
+    for (const w of ws) sess.append(sessionBlock(w, false, run));
     c.append(sess);
     if (editing(s, 'close', r.key)) {
       const form = h('div', 'mboard-form');
@@ -291,8 +329,10 @@
         k.append(h('div', 'mboard-hint', 'Information only: nothing waits on it.'));
         return k;
       },
+      ({ s, run }) => toolsSec(s, run, run.board && run.board.tools, null),
     ],
     domain: [
+      ({ s, run, domain: d }) => toolsSec(s, run, d.tools, d.name),
       ({ s, run, domain: d }) => {
         const k = csec(`Entries · ${arr(d.entries).length}`);
         if (!arr(d.entries).length) k.append(empty('No entries.'));
@@ -330,6 +370,7 @@
     const c = card('mboard-card-domain');
     const top = h('div', 'mboard-chead');
     top.append(h('span', 'mboard-ctitle mboard-domain-name', d.name));
+    if (arr(d.tools).length) top.append(chip(`${arr(d.tools).length} ${arr(d.tools).length === 1 ? 'tool' : 'tools'}`, 'mboard-chip-plain mboard-chip-tools'));
     top.append(chip(`${arr(d.entries).length} ${arr(d.entries).length === 1 ? 'entry' : 'entries'}`, 'mboard-chip-plain'));
     c.append(top);
     if (d.area) c.append(h('div', 'mboard-text mboard-dim', d.area));
@@ -521,7 +562,7 @@
     sg.cards.classList.add('mboard-cards-compact');
     if (!ws.length) sg.cards.append(empty('No sessions yet.'));
     else if (!loose.length) sg.cards.append(empty('Every session is on an open row.'));
-    for (const w of loose) { const c = card('mboard-card-session'); c.append(sessionBlock(w, true)); sg.cards.append(c); }
+    for (const w of loose) { const c = card('mboard-card-session'); c.append(sessionBlock(w, true, run)); sg.cards.append(c); }
     out.push(sg.el);
 
     const top = s.scroll.scrollTop;

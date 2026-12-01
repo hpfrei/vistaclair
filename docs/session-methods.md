@@ -38,7 +38,7 @@ The owner picks one in the start modal; the run records it; the launch directory
 | B3 | `orchestratorCard` | `prepareRun()`, `agyOrchestratorOf()`, `orchestratorSettings()` | `orchestratorCard()` | the short card (`src/method-new/cards.js`) |
 | B4 | `agyOrchestrator` | `agyOrchestratorOf()` | `agyOrchestratorNote()` | its own note; the write fence (`agyOrchestratorPolicy()`) is shared |
 | B5 | `workerCard` | `workerSettings()` | `workerCard()` | its own card |
-| B6 | `launchParams`, `launchFields` | `toolParams()`, `launchParamsOf()`; `launchWorker()` | `{}`; null | `domain`, `row`, `check`, `touches`; writes the row, `worker.method` |
+| B6 | `launchParams`, `launchFields` | `toolParams()`, `launchParamsOf()`; `launchWorker()` (a `note` of the answer is appended to the launch result's note; `methodApi.grantableTools(run, names, { model, engine })` probes names through `checkPacks`, grants nothing) | `{}`; null | `domain`, `row`, `check`, `touches`; writes the row, `worker.method`; the domain's grantable app tools join `tools` (`docs/session-records.md`) |
 | B7 | `workerPrompt` | `startWorker()`, `bringBack()` (fresh; `resume` for continue) | the brief; `workerFreshText()`; `resumeText()` | the row, its task text, the domain's entries (+ the row's note and the follow-ups newer than the row); continue: a pointer to the row |
 | B8 | `checkReport` | `report()` (after the "verified" setting, before anything is stored) | nothing | done needs the worker's row closed (below) |
 | B9 | `editDecision` | `decideHook()` (PreToolUse of Edit, Write, MultiEdit, NotebookEdit; every role) | `currentEditDecision()`: the orchestrator edits only its notes and the run directory; a worker is not fenced | the edit rule (below) |
@@ -110,7 +110,7 @@ run carries `contextPeak` (tokens, the most context it had) once one is recorded
 | `boardFile` (top level, instead of `todo`, `notes`) | absolute `.cli_sessions/BOARD.md`, null without a launch directory |
 | `todoText` | the text of BOARD.md (rendered from the records when the file is absent); never the TODO.md placeholder |
 | `board` | `{ file, rows[], decisions[], items[], look[], note }`, or null (no launch directory, unreadable: `todoText` says why) |
-| `domains` | `[{ name, area, files[], usedAt, file, entries: [{ key, text, source, at, checkMe }] }]` sorted by name; `checkMe`: the entry's source file changed after it |
+| `domains` | `[{ name, area, files[], usedAt, file, tools[], entries: [{ key, text, source, at, checkMe }] }]` sorted by name; `checkMe`: the entry's source file changed after it; a tool `{ key, what, run, kind, where, at, checkMe }` (`checkMe`: its stored script is missing); `board.tools`: the orchestrator's |
 | per worker (instead of `todo`, `notes`, `progress`) | `domain`, `row` from `worker.method` (null when it has none) |
 
 `list_workers` of a `new` run: the header has `boardFile` instead of `todo` / `notes`, the worker entries `domain` and `row`,
@@ -126,6 +126,7 @@ rights; the launch directory is `launchDirOf(run.root)`, never from the body):
 | `decision` | `key`, `text`, `source?` (default `owner`) | `decision.put` |
 | `remove_decision` | `key` | `decision.remove` |
 | `remove_entry` | `domain`, `key` | `entry.remove` |
+| `remove_tool` | `domain?` (absent: the orchestrator's list), `key` | `tool.remove` |
 | `looked` | `key` (the row) | `look.remove` |
 
 | Answer | When |
@@ -148,8 +149,8 @@ run, a session that is no run's member, an unknown id) answers from the session 
 
 | Session of a `new` run | TODO pane (`rows`) | NOTES pane (`notes`, markdown) | `empty` when nothing to show |
 |---|---|---|---|
-| orchestrator | the open rows: `id` = key, `description` = title, `status` = the state, then ` — <note>` when the row has a note | orchestrator note, "Decisions in force", "Owner items", "To look at" (those that exist) | todo: no open rows; notes: nothing on the board yet |
-| worker | its own row only | "Row <key>" (title, check, task, note), "Domain <name>" (area, entries, `check me`) | todo: names its row (closed or removed) or says it has none; notes: no row text or domain entries |
+| orchestrator | the open rows: `id` = key, `description` = title, `status` = the state, then ` — <note>` when the row has a note | orchestrator note, "Your tools", "Decisions in force", "Owner items", "To look at" (those that exist) | todo: no open rows; notes: nothing on the board yet |
+| worker | its own row only | "Row <key>" (title, check, task, note), "Domain <name>" (area, entries, `check me`, "Tools") | todo: names its row (closed or removed) or says it has none; notes: no row text or domain entries |
 
 An unreadable board or a run without a launch directory answers no rows and the reason in both `empty` texts. The panel
 (`public/sdk-panel.js`, `onTodo`) shows `empty.todo` / `empty.notes` (escaped) in an empty pane, else "No TODO.md yet." /
@@ -170,11 +171,11 @@ Esc closes the editor first). In the modal, groups of cards on a wide grid (rows
 
 | Group | Card | Content and controls |
 |---|---|---|
-| Orchestrator | one wide card | sections: note; owner items (read only, answered in "Your turn"); to look at (**Seen**; information, nothing waits on it) |
-| Open rows | one per row | key, state badge, title, domain and touched-domain chips, check, task, note, the session on the row (model, context now and peak, cost, last report); **Edit**, **Close** (optional look text) |
+| Orchestrator | one wide card | sections: note; owner items (read only, answered in "Your turn"); to look at (**Seen**; information, nothing waits on it); tools (key, kind, `check me`, written, what, run line, **Remove**) |
+| Open rows | one per row | key, state badge, title, domain and touched-domain chips, the owner domain's tool keys, check, task, note, the session on the row (model, context now and peak, cost, last report); **Edit**, **Close** (optional look text) |
 | Decisions | one per decision | key, source, text; **Edit**, **Remove** |
-| Domains | one per domain | area, files, entries (key, source, "check me", **Remove**), the sessions working there |
-| Sessions without an open row | one per session | id, state, model, domain, row, context, cost, last report (every session shows once: on its row or here) |
+| Domains | one per domain | area, files, tools (as on the orchestrator card), entries (key, source, "check me", **Remove**), the sessions working there |
+| Sessions without an open row | one per session | id, state, model, domain, its domain's tool count, row, context, cost, last report (every session shows once: on its row or here) |
 
 A card is built from sections. `window.methodViews.new.sections.orchestrator` and `.domain` are arrays of builders
 `({ s, run, domain? }) => Element | null`; a feature adds a section to that card by pushing one (`SECTIONS` in the file).

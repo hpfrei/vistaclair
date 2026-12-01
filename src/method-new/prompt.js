@@ -9,6 +9,7 @@
 // worker.method = { domain, row, touches? } (launch.js); without it the text is the worker's task.
 // api = { launchDirOf(cwd), ... } (src/orchestration.js methodApi).
 
+const fs = require('fs');
 const { openRecords } = require('./records');
 const { renderDomain } = require('./render');
 
@@ -17,6 +18,21 @@ function recordsOf(run, api) {
     const launchDir = api.launchDirOf(run.root);
     return launchDir ? { launchDir, records: openRecords(launchDir).read() } : null;
   } catch { return null; }
+}
+
+// A script tool whose stored file is not a regular file.
+function scriptGone(t) {
+  if (!t || t.kind !== 'script') return false;
+  try { return fs.statSync(t.where).isFile() !== true; } catch { return true; }
+}
+
+// The tools of the worker's domain, one entry each (the run line verbatim); '' without any.
+function toolsSection(records, domain) {
+  const d = records && Object.prototype.hasOwnProperty.call(records.domains, domain) ? records.domains[domain] : null;
+  const tools = d && Array.isArray(d.tools) ? d.tools : [];
+  if (!tools.length) return '';
+  return ['## Tools of your domain (use one before doing its steps by hand)',
+    ...tools.map((t) => `- ${t.key} (${t.kind}): ${t.what}${scriptGone(t) ? ' [check me]' : ''}\n  run: ${t.run}`)].join('\n');
 }
 
 const line = (label, text) => `${label}: ${text}`;
@@ -72,7 +88,13 @@ function workerPrompt(run, worker, { restart = false, lost = false, resume = fal
   ].join('\n'));
   if (!row) parts.push(`Row ${m.row} is no longer on the board: the text below is the task you were launched with. Ask the orchestrator \`${run.orchestrator}\` before you go on.`);
   parts.push(`## Task\n${task}`);
-  const domain = records ? renderDomain(records, m.domain, { launchDir: board.launchDir }) : null;
+  const tools = toolsSection(records, m.domain);
+  if (tools) parts.push(tools);
+  // The tools are listed above; the domain render does not repeat them.
+  const shown = records && Object.prototype.hasOwnProperty.call(records.domains, m.domain)
+    ? { ...records, domains: { ...records.domains, [m.domain]: { ...records.domains[m.domain], tools: [] } } }
+    : records;
+  const domain = records ? renderDomain(shown, m.domain, { launchDir: board.launchDir }) : null;
   parts.push(`## Your domain\n${domain ? domain.trimEnd() : `Domain ${m.domain} is not on the board (any more): ask the orchestrator.`}`);
   parts.push(`## Decisions in force\n${decisionsText(records)}`);
   if (restart) {

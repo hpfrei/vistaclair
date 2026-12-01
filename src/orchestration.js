@@ -1319,6 +1319,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (fields) spec.method = fields.commit();
     // No area: overlaps cannot be detected. It is launched, with a warning.
     const warn = (r) => {
+      if (fields && fields.note) r = { ...r, note: r.note ? `${r.note} ${fields.note}` : fields.note };
       if (spec.engine === 'agy') {
         const ignored = ['profile', 'connectors', 'skills'].filter(k => args[k] !== undefined && args[k] !== null);
         if (ignored.length) r = { ...r, note: `${r.note ? `${r.note} ` : ''}${ignored.join(', ')} ${ignored.length > 1 ? 'have' : 'has'} no effect on an agy worker.` };
@@ -2312,6 +2313,17 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // What a method's own tools may use of the orchestration (callTool's `api`).
   const methodApi = Object.freeze({
     launchDirOf: (cwd) => launchDirOf(cwd, launchDirOpts),
+    // Which of `names` this run may grant a worker of `model` / `engine` as `tools`: each is only
+    // asked of the tool packs (checkPacks), as checkQueued does. Grants nothing, writes nothing.
+    grantableTools: (run, names, { model, engine } = {}) => {
+      const out = { ok: [], skipped: [] };
+      for (const name of names) {
+        const id = `w${run.workerSeq + 1}`;
+        const probe = { id, name: `${run.orchestrator}-${id}-probe`, title: id, task: '', cwd: run.root, branch: null, worktree: null, grants: { tools: [name] }, ...(model ? { model } : {}), ...(engine === 'agy' ? { engine: 'agy' } : {}) };
+        try { checkPacks(run, probe, { toolsGiven: true }); out.ok.push(name); } catch (e) { out.skipped.push({ name, why: e && e.message ? e.message : String(e) }); }
+      }
+      return out;
+    },
     // The method wrote the run's state: its sessions' panes re-ask (sessionPanes).
     stateChanged: (run) => { try { announceState(run); } catch (e) { console.error('[orchestration] announce state:', e.message); } },
     excludeFromGit,
