@@ -152,3 +152,31 @@ test('the global view has no ×, is not a dialog and still polls', async () => {
   assert.strictEqual(g.el.getAttribute('role'), null);
   assert.strictEqual(timers.length, 1);
 });
+
+test('watch(): reports the counts after the first fetch, then only when one changed; setRun() switches the list', async () => {
+  const { doc } = makeDom();
+  let data = JSON.parse(JSON.stringify(RUNS));
+  const urls = [];
+  const globals = {
+    fetch: async (url) => { urls.push(url); return { ok: true, json: async () => (url.includes('owner-items') ? data : { locks: [{ name: 'gpu' }] }) }; },
+    CSS: { escape: (s) => String(s) },
+    setInterval: () => 1, clearInterval: () => {},
+  };
+  const { window } = loadPublic(['owner-items.js'], { doc, globals });
+  const seen = [];
+  const w = window.ownerItems.watch((s) => seen.push(s));
+  const settle = () => new Promise(r => setImmediate(r));
+  await settle(); await settle();
+  assert.strictEqual(JSON.stringify(seen), JSON.stringify([{ total: 2, byRun: { r1: 2 }, locks: 1 }]));
+  await w.refresh(); await settle();
+  assert.strictEqual(seen.length, 1, 'no change, no callback');
+  data.runs[0].items[0].state = 'done';
+  await w.refresh(); await settle();
+  assert.strictEqual(JSON.stringify(seen[1]), JSON.stringify({ total: 1, byRun: { r1: 1 }, locks: 1 }));
+  w.stop();
+  const v = window.ownerItems.view({ emptyText: 'Nothing', popover: { anchor: null } });
+  v.open(); await settle(); await settle();
+  v.setRun('r1'); await settle(); await settle();
+  assert.strictEqual(v.runId(), 'r1');
+  assert.ok(urls.some(u => u.includes('owner-items?runId=r1')), 'the list is fetched for the run');
+});

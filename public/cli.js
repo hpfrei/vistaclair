@@ -10,6 +10,8 @@
   // null while the Sessions tab shows (cards of every saved session).
   let activeTabId = null;
   const SC = window.sessionCards;
+  let _turnBtn = null, _lockBtn = null, _turnView = null, _turnWatch = null;   // see "Your turn" below
+  let _turn = { total: 0, byRun: {}, locks: 0 };
   let _savedData = null;          // { sessions, runs } from cli:savedSessions
   let _sessionsPinned = false;    // picked by the user: a tab-list sync leaves it
   let _sessionsReqTimer = null;
@@ -1011,6 +1013,12 @@
     return '';
   }
 
+  // "Your turn · N" on the card of a run with open items; opens that run's list.
+  function turnBadge(runId) {
+    const n = _turn.byRun[runId];
+    return n ? `<button type="button" class="vc-btn vc-btn-sm sc-turn-btn on" data-turn data-act="turn" data-run="${escHtml(runId)}" aria-haspopup="dialog" title="${n} thing${n === 1 ? '' : 's'} in this run only you can do or decide">Your turn · ${n}</button>` : '';
+  }
+
   function runCardHtml(r, bySess, cardName) {
     const tabId = runTabId(r, bySess);
     const oldName = r.title || r.orchestrator || `Run ${r.runId}`;
@@ -1023,6 +1031,7 @@
       r.engine === 'sdk' ? '<span class="sc-chip">SDK</span>' : '',
       r.isolation ? `<span class="sc-chip">${escHtml(r.isolation)}</span>` : '',
       r.cost != null ? `<span class="sc-cost" title="Cost so far, orchestrator and workers">${SC.formatCost(r.cost)}</span>` : '',
+      turnBadge(r.runId),
     ].filter(Boolean).join('');
     const prefix = r.orchestrator ? `${r.orchestrator}-` : '';
     const workers = SC.workerList(w.list.map(x => {
@@ -1141,10 +1150,67 @@
     if (html === _sessionsHtml) return;
     _sessionsHtml = html;
     sessionsView.innerHTML = html;
-    // The "your turn" checklist and the locks, above the cards: one panel that
-    // keeps its own state across these rebuilds.
-    const turn = window.ownerItems?.globalView();
-    if (turn) { sessionsView.prepend(turn.el); turn.start(); }
+    mountTurn();
+  }
+
+  // --- "Your turn" and the locks, compact -------------------------------------
+  // Two buttons in the toolbar ("Your turn · N", "🔒 N") and a badge on each run
+  // card that has items; all open one popover (public/owner-items.js) with the
+  // checklist and the locks, a card's badge only that run's items. The buttons
+  // and the popover are made once and put back after each rebuild of the cards,
+  // so the popover keeps its state (open, selection, a typed answer). The
+  // numbers come from ownerItems.watch(), which polls and follows run updates.
+
+  function turnParts() {
+    if (_turnView || !window.ownerItems) return _turnView;
+    const mk = (cls, label) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `vc-btn vc-btn-sm sc-turn-btn ${cls}`;
+      b.dataset.turn = '';
+      b.dataset.act = 'turn';
+      b.setAttribute('aria-haspopup', 'dialog');
+      b.setAttribute('aria-label', label);
+      return b;
+    };
+    _turnBtn = mk('sc-turn-main', 'Your turn');
+    _lockBtn = mk('sc-turn-locks', 'Locks');
+    _turnView = window.ownerItems.globalView({ popover: { anchor: _turnBtn, ignore: '[data-turn]' } });
+    _turnView.el.classList.add('sc-turn-pop');
+    paintTurn();
+    _turnWatch = window.ownerItems.watch((sum) => { _turn = sum; paintTurn(); renderSessions(); });
+    return _turnView;
+  }
+
+  function paintTurn() {
+    if (!_turnBtn) return;
+    const n = _turn.total;
+    _turnBtn.textContent = n ? `Your turn · ${n}` : 'Your turn';
+    _turnBtn.classList.toggle('on', n > 0);
+    _turnBtn.title = n ? `${n} thing${n === 1 ? '' : 's'} only you can do or decide` : 'Nothing waits for you';
+    _lockBtn.classList.toggle('hidden', !_turn.locks);
+    _lockBtn.textContent = `\u{1F512} ${_turn.locks}`;
+    _lockBtn.title = `${_turn.locks} lock${_turn.locks === 1 ? '' : 's'} in use on this machine`;
+  }
+
+  // The buttons go before "+ New CLI…" (they are lost with the old toolbar), the
+  // popover stays the first child of the view, outside what is rebuilt.
+  function mountTurn() {
+    if (!turnParts()) return;
+    const bar = sessionsView.querySelector('.sc-toolbar');
+    const push = bar?.querySelector('.sc-push');
+    if (bar && push) { bar.insertBefore(_turnBtn, push); bar.insertBefore(_lockBtn, push); }
+    if (!_turnView.el.isConnected || sessionsView.firstElementChild !== _turnView.el) sessionsView.prepend(_turnView.el);
+  }
+
+  // A toolbar button shows every run's items, a card's badge one run's; the
+  // same button again closes it.
+  function toggleTurn(runId) {
+    const v = turnParts();
+    if (!v) return;
+    if (v.isOpen() && (v.runId() || null) === (runId || null)) { v.close({ focus: true }); return; }
+    v.setRun(runId || null);
+    v.open();
   }
 
   sessionsView?.addEventListener('click', (e) => {
@@ -1152,7 +1218,8 @@
     if (!b || b.disabled) return;
     const { act, run, sess, tab, fresh, id } = b.dataset;
     const saved = () => _savedData?.sessions.find(s => s.id === sess);
-    if (act === 'new') openNewCli();
+    if (act === 'turn') toggleTurn(run || null);
+    else if (act === 'new') openNewCli();
     else if (act === 'switch' && tabs.has(tab)) switchTab(tab);
     else if (act === 'resume-run') { b.disabled = true; resumeRun(run, fresh === '1'); }
     else if (act === 'delete-run') deleteRun(run);

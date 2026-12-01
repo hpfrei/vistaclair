@@ -177,7 +177,8 @@
   // `popover: { anchor }`: the panel is a popover that opens from the `anchor`
   // button (hidden at first): open() / close() / toggle(), a × in the corner,
   // Escape or a mousedown outside closes it, it fetches only while open.
-  function view({ runId = null, emptyText = '', onCount = null, popover = null } = {}) {
+  function view({ runId: runId0 = null, emptyText = '', onCount = null, popover = null } = {}) {
+    let runId = runId0;
     const el = document.createElement('div');
     el.className = 'oi-panel';
     const btn = popover?.anchor || null;
@@ -377,6 +378,7 @@
       if (!el.isConnected) { close(); return; }
       const t = e.target;
       if (el.contains(t) || btn?.contains?.(t)) return;   // the anchor has its own toggle
+      if (popover.ignore && t?.closest?.(popover.ignore)) return;   // other buttons that toggle it (a card's badge)
       close();
     };
     const onDocKey = (e) => {
@@ -416,15 +418,72 @@
     }
     const toggle = () => { if (isOpen) close({ focus: true }); else open(); };
     closeBtn?.addEventListener('click', () => close({ focus: true }));
-    const api = { el, refresh, start, stop, open, close, toggle, isOpen: () => isOpen };
+    // Show another run's items (null: every run's). The selection belongs to the
+    // old list and goes; the new list is fetched at once (when open).
+    function setRun(id) {
+      id = id || null;
+      if (id === runId) return;
+      runId = id;
+      runs = [];
+      selected = new Set();
+      anchor = null;
+      html = null;
+      render();
+      refresh();
+    }
+    const api = { el, refresh, start, stop, open, close, toggle, setRun, runId: () => runId, isOpen: () => isOpen };
     views.add(api);
     return api;
   }
 
+  // The Sessions tab's one popover (every run's items, or one run's after
+  // setRun()), made on the first call. `popover`: { anchor, ignore } as in view().
   let globalApi = null;
-  function globalView() {
-    if (!globalApi) globalApi = view({ emptyText: '' });
+  function globalView({ popover = null } = {}) {
+    if (!globalApi) globalApi = view({ emptyText: popover ? 'Nothing waits for you.' : '', popover });
     return globalApi;
+  }
+
+  // ---- The counts: what the buttons show while the popover is closed --------
+
+  // The numbers of open items per run (`byRun`, runs with none left out), in
+  // all (`total`) and the locks in use (`locks`) from the same two requests the
+  // popover makes. `watch(cb)` calls cb(summary) after the first fetch and then
+  // only when a number changed; it polls every REFRESH_MS while the page is
+  // visible, and again at each orchestration:run and after an item is
+  // resolved or deleted in any view. Returns { refresh, stop }.
+  function summarize(runs, locks) {
+    const byRun = {};
+    for (const r of runs || []) { const n = openItems(r.items).length; if (n) byRun[r.runId] = n; }
+    return { total: countOpen(runs), byRun, locks: ((locks && locks.locks) || []).length };
+  }
+  const sameSummary = (a, b) => !!a && !!b && a.total === b.total && a.locks === b.locks
+    && JSON.stringify(a.byRun) === JSON.stringify(b.byRun);
+
+  function watch(cb) {
+    let last = null;
+    let busy = false;
+    let timer = null;
+    async function refresh() {
+      if (busy) return;
+      busy = true;
+      try {
+        const [items, lk] = await Promise.all([
+          getJson('/api/orchestration/owner-items').catch(() => null),
+          getJson('/api/locks').catch(() => null),
+        ]);
+        if (!items && !lk) return;   // the server did not answer: keep what is shown
+        const next = summarize(items?.runs ?? [], lk);
+        if (!items) { next.total = last?.total ?? 0; next.byRun = last?.byRun ?? {}; }
+        if (!lk && last) next.locks = last.locks;
+        if (!sameSummary(last, next)) { last = next; cb(next); }
+      } finally { busy = false; }
+    }
+    const w = { el: null, refresh, stop() { clearInterval(timer); timer = null; views.delete(w); } };
+    views.add(w);
+    timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+    refresh();
+    return w;
   }
 
   function onRunUpdate(msg) {
@@ -432,7 +491,7 @@
     for (const v of views) v.refresh();
   }
 
-  const api = { esc, ago, openItems, countOpen, waitingRuns, selKey, openKeys, clickSelect, itemHtml, checklistHtml, toolbarHtml, lockerText, locksHtml, panelHtml };
+  const api = { summarize, esc, ago, openItems, countOpen, waitingRuns, selKey, openKeys, clickSelect, itemHtml, checklistHtml, toolbarHtml, lockerText, locksHtml, panelHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.ownerItems = { ...api, view, globalView, onRunUpdate };
+  else root.ownerItems = { ...api, view, globalView, watch, onRunUpdate };
 })(typeof window !== 'undefined' ? window : globalThis);

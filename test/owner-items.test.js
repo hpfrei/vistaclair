@@ -127,3 +127,9 @@ test('selecting by click: checkbox toggles, shift a range from the anchor, ctrl/
   r = O.clickSelect(new Set(['a']), order, 'zz', { anchor: 'a' });
   assert.deepStrictEqual([sel(r), r.anchor], ['a', 'a']);
 });
+
+test('summarize: open items per run (runs with none left out), the total, and the locks in use', () => {
+  const other = { runId: 'r2', items: [{ id: 'x', kind: 'action', what: 'Z', state: 'done' }] };
+  assert.deepStrictEqual(O.summarize([run, other], { locks: [{ name: 'gpu' }, { name: 'disk' }] }), { total: 2, byRun: { r1: 2 }, locks: 2 });
+  assert.deepStrictEqual(O.summarize([], null), { total: 0, byRun: {}, locks: 0 });
+});
