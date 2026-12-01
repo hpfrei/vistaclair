@@ -1,18 +1,17 @@
 #!/usr/bin/env node
 'use strict';
 // session-baseline: prints the measures of one orchestration run or of every
-// run of one app, grouped by session method. Read-only: it reads run.json, the
+// run of one app, pooled. Read-only: it reads run.json, the
 // transcripts and owner-messages.jsonl, makes no server call and writes nothing
 // into a run directory. What each measure reads: docs/session-measures.md.
 //
 //   node bin/session-baseline.js --run <runDir> | --app <appDir>
-//        [--repo <dir>] [--json] [--compare]
+//        [--repo <dir>] [--json]
 
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const BAR = 0.20;            // "better" = at least 20 % lower than the current method
 const DAY = 86400000;
 
 // Owner messages that ask for the state of things: a short message (at most
@@ -65,20 +64,13 @@ function readJsonl(file) {
   return out;
 }
 
-// A command that runs a file of the tools store (.cli_sessions/tools/<domain>/<key>);
-// a command that starts with a read or file-management tool only names one.
-const TOOL_PATH_RE = /\.cli_sessions\/tools\/[\w.-]/;
-const NOT_A_RUN_RE = /^\s*(cat|less|head|tail|sed|grep|ls|wc|stat|file|rm|cp|mv|chmod|diff|git)(\s|$)/;
-const isToolRun = (b) => b && b.type === 'tool_use' && b.name === 'Bash' && b.input && typeof b.input.command === 'string'
-  && TOOL_PATH_RE.test(b.input.command) && !NOT_A_RUN_RE.test(b.input.command);
-
 const ctxOf = (u) => (u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0);
 
 // One transcript: peak and first-call context of the session's own assistant
 // messages (a sub-agent's carry parent_tool_use_id), compactions, done reports.
 function scanTranscript(file) {
-  const r = { exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, toolRuns: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {} };
-  const seenReports = new Set(), seenToolRuns = new Set();
+  const r = { exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {} };
+  const seenReports = new Set();
   eachLine(file, (line) => {
     const isAsst = line.includes('"type":"assistant"');
     const isCompact = line.includes('compact_boundary');
@@ -96,7 +88,6 @@ function scanTranscript(file) {
     }
     if (s.type !== 'assistant' || !s.message) return;
     const content = Array.isArray(s.message.content) ? s.message.content : [];
-    for (const b of content) if (isToolRun(b) && !seenToolRuns.has(b.id)) { seenToolRuns.add(b.id); r.toolRuns++; }
     if (s.parent_tool_use_id) return;
     const c = ctxOf(s.message.usage);
     if (c > 0) { if (!r.first) r.first = c; if (c > r.peak) r.peak = c; }
@@ -125,13 +116,7 @@ function pct(a, p) {
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
 }
 
-function restartFiles(orchDir, method) {
-  if (method === 'new') {
-    const files = ['RESTART.md', 'BOARD.md'].map(f => path.join(orchDir, f));
-    const dd = path.join(orchDir, 'domains');
-    try { for (const f of fs.readdirSync(dd).sort()) if (f.endsWith('.md')) files.push(path.join(dd, f)); } catch { /* none */ }
-    return files;
-  }
+function restartFiles(orchDir) {
   return ['RESTART.md', 'NOTES.md', 'TODO.md'].map(f => path.join(orchDir, f));
 }
 
@@ -147,14 +132,13 @@ function measureRun(runDir, opts = {}) {
   const runFile = path.join(runDir, 'run.json');
   const run = readJson(runFile);
   if (!run) throw new Error(`cannot read ${runFile}`);
-  const method = run.method === 'new' ? 'new' : (run.method || 'current');
   const sessionsRoot = run.sessionsRoot || path.join(path.dirname(path.dirname(path.dirname(runDir))), 'sessions');
   const orchDir = run.orchestratorDir || path.join(sessionsRoot, run.orchestrator || '');
   const workers = Array.isArray(run.workers) ? run.workers : [];
 
   // transcripts
   const peaks = [], firsts = [];
-  let workerCost = 0, workerCompactions = 0, toolRuns = 0, doneReports = 0, emptyVerified = 0, transcripts = 0;
+  let workerCost = 0, workerCompactions = 0, doneReports = 0, emptyVerified = 0, transcripts = 0;
   const dailyCost = {};
   const stamps = [Date.parse(run.createdAt), Date.parse(run.refreshedAt)];
   for (const w of workers) {
@@ -164,7 +148,6 @@ function measureRun(runDir, opts = {}) {
     if (t.peak) peaks.push(t.peak);
     if (t.first) firsts.push(t.first);
     workerCompactions += t.compactions;
-    toolRuns += t.toolRuns;
     doneReports += t.doneReports;
     emptyVerified += t.emptyVerified;
     const cost = typeof w.costUsd === 'number' ? w.costUsd : t.cost;
@@ -191,14 +174,13 @@ function measureRun(runDir, opts = {}) {
     .filter(m => m.kind === 'prompt' && typeof m.text === 'string' && m.text.length <= STATUS_MAX_CHARS && STATUS_RE.test(m.text))
     .map(m => ({ at: m.at, id: m.id, text: m.text.replace(/\s+/g, ' ').slice(0, 160) }));
 
-  const restartBytes = restartFiles(orchDir, method).reduce((a, f) => a + fileSize(f), 0);
+  const restartBytes = restartFiles(orchDir).reduce((a, f) => a + fileSize(f), 0);
   const events = Array.isArray(run.events) ? run.events : [];
   const workerRestarts = workers.reduce((a, w) => a + (Array.isArray(w.restarts) ? w.restarts.length : (Number(w.restarts) || 0)), 0)
     + events.filter(e => e && e.kind === 'worker-restart').length;
 
   return {
     runId: run.runId || path.basename(runDir),
-    method,
     workers: workers.length,
     transcripts,
     days,
@@ -213,7 +195,6 @@ function measureRun(runDir, opts = {}) {
     refreshes: Number(run.refreshes) || 0,
     workerRestarts,
     compactions: workerCompactions + (orch.exists ? orch.compactions : (Number(run.compactions) || 0)),
-    toolRuns: toolRuns + orch.toolRuns,
     doneReports,
     emptyVerified,
     ownerMessages: messages.filter(m => m.kind === 'prompt').length,
@@ -221,7 +202,7 @@ function measureRun(runDir, opts = {}) {
   };
 }
 
-// ---------- groups ----------
+// ---------- the runs pooled ----------
 
 function mean(a) { return a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0; }
 
@@ -250,38 +231,11 @@ function aggregate(runs) {
     refreshes: sum('refreshes'),
     workerRestarts: sum('workerRestarts'),
     compactions: sum('compactions'),
-    toolRuns: sum('toolRuns'),
-    toolRunsPerRun: runs.length ? sum('toolRuns') / runs.length : 0,
     doneReports: done,
     emptyVerified: empty,
     statusMessages: runs.flatMap(r => r.statusMessages),
     statusMessagesPerDay: days ? runs.reduce((a, r) => a + r.statusMessages.length, 0) / days : 0,
   };
-}
-
-// The measures --compare judges, each "lower is better".
-const COMPARED = [
-  ['costPerDay', 'cost per day'],
-  ['costPerCommit', 'cost per landed commit'],
-  ['medianPeakContext', 'median worker peak context'],
-  ['p90PeakContext', 'p90 worker peak context'],
-  ['firstCallContext', 'context at first model call'],
-  ['restartBytes', 'bytes read at an orchestrator restart'],
-  ['runJsonBytes', 'size of run.json'],
-  ['statusMessagesPerDay', 'status messages per day'],
-];
-
-function compare(groups) {
-  const cur = groups.current, neu = groups.new;
-  if (!cur || !neu) return null;
-  const rows = COMPARED.map(([key, label]) => {
-    const a = cur[key], b = neu[key];
-    if (a == null || b == null || !(a > 0)) return { key, label, current: a, new: b, change: null, passes: null };
-    const change = (b - a) / a;
-    return { key, label, current: a, new: b, change, passes: change <= -BAR };
-  });
-  const judged = rows.filter(r => r.passes !== null);
-  return { bar: BAR, rows, passesTheBar: judged.length > 0 && judged.every(r => r.passes) };
 }
 
 // ---------- output ----------
@@ -291,10 +245,10 @@ const fmtTok = (n) => n ? Math.round(n / 1000) + 'k tokens' : '0';
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : Math.round(n) + ' B';
 const fmtNum = (n) => (n == null ? 'n/a' : (Number.isInteger(n) ? String(n) : n.toFixed(2)));
 
-function renderGroup(method, g) {
+function render(g) {
   const L = [];
   const row = (k, v) => L.push('  ' + k.padEnd(42) + v);
-  L.push(`Method: ${method}   runs: ${g.runs.join(', ')}   workers: ${g.workers}   days: ${g.days.toFixed(1)}`);
+  L.push(`Runs: ${g.runs.join(', ')}   workers: ${g.workers}   days: ${g.days.toFixed(1)}`);
   row('cost, total', fmtUsd(g.costUsd));
   row('cost per day', fmtUsd(g.costPerDay));
   row('cost per landed commit', g.costPerCommit == null ? 'n/a' : `${fmtUsd(g.costPerCommit)} over ${g.commits} commits`);
@@ -306,21 +260,9 @@ function renderGroup(method, g) {
   row('refreshes', fmtNum(g.refreshes));
   row('worker restarts', fmtNum(g.workerRestarts));
   row('compactions', fmtNum(g.compactions));
-  row('tool runs', `${fmtNum(g.toolRuns)} (${fmtNum(g.toolRunsPerRun)} per run)`);
   row('done reports with an empty "verified"', `${g.emptyVerified} of ${g.doneReports}`);
   row('owner messages asking for status', String(g.statusMessages.length));
   for (const m of g.statusMessages) L.push(`      ${String(m.at || '').slice(0, 16)}  ${m.text}`);
-  return L.join('\n');
-}
-
-function renderCompare(c) {
-  const L = ['Compare: new against current (bar: at least ' + Math.round(c.bar * 100) + ' % lower)'];
-  for (const r of c.rows) {
-    const verdict = r.passes === null ? 'not judged' : (r.passes ? 'passes the bar' : 'does not pass');
-    const ch = r.change == null ? '' : ` (${r.change > 0 ? '+' : ''}${(r.change * 100).toFixed(1)} %)`;
-    L.push(`  ${r.label.padEnd(42)}${fmtNum(r.current)} -> ${fmtNum(r.new)}${ch}  ${verdict}`);
-  }
-  L.push(c.passesTheBar ? 'The new method passes the bar.' : 'The new method does not pass the bar.');
   return L.join('\n');
 }
 
@@ -334,14 +276,13 @@ function runDirsOfApp(appDir) {
 }
 
 function parseArgs(argv) {
-  const a = { json: false, compare: false };
+  const a = { json: false };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--run') a.run = argv[++i];
     else if (k === '--app') a.app = argv[++i];
     else if (k === '--repo') a.repo = argv[++i];
     else if (k === '--json') a.json = true;
-    else if (k === '--compare') a.compare = true;
     else if (k === '-h' || k === '--help') a.help = true;
     else throw new Error(`unknown argument ${k}`);
   }
@@ -352,32 +293,22 @@ function baseline(args) {
   const dirs = args.run ? [path.resolve(args.run)] : runDirsOfApp(path.resolve(args.app));
   if (!dirs.length) throw new Error('no run found');
   const runs = dirs.map(d => measureRun(d, { repo: args.repo }));
-  const byMethod = {};
-  for (const r of runs) (byMethod[r.method] = byMethod[r.method] || []).push(r);
-  const groups = {};
-  for (const m of Object.keys(byMethod)) groups[m] = aggregate(byMethod[m]);
-  const out = { groups };
-  if (args.compare) out.compare = compare(groups);
-  return out;
+  return aggregate(runs);
 }
 
 function main(argv) {
   let args;
   try { args = parseArgs(argv); } catch (e) { console.error(e.message); return 2; }
   if (args.help || (!args.run && !args.app)) {
-    console.log('usage: session-baseline --run <runDir> | --app <appDir> [--repo <dir>] [--json] [--compare]');
+    console.log('usage: session-baseline --run <runDir> | --app <appDir> [--repo <dir>] [--json]');
     return args.help ? 0 : 2;
   }
   let out;
   try { out = baseline(args); } catch (e) { console.error(e.message); return 1; }
   if (args.json) { console.log(JSON.stringify(out, null, 2)); return 0; }
-  console.log(Object.keys(out.groups).map(m => renderGroup(m, out.groups[m])).join('\n\n'));
-  if (args.compare) {
-    console.log('');
-    console.log(out.compare ? renderCompare(out.compare) : 'Compare: needs runs of both methods (new and current).');
-  }
+  console.log(render(out));
   return 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { measureRun, aggregate, compare, baseline, STATUS_RE, STATUS_MAX_CHARS, main };
+module.exports = { measureRun, aggregate, baseline, STATUS_RE, STATUS_MAX_CHARS, main };

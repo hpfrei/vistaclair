@@ -16,12 +16,9 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `public/inspector*.js`, `src/inspector-sessions.js`, `src/trace-index.js` | the Inspector: instance traces, lanes, retention |
 | `src/cli-session*.js`, `src/sdk-session.js`, `src/session-*.js`, `public/cli.js`, `public/sdk-panel.js` | CLI and Agent SDK sessions: launch, resume, uploads, totals, tokens |
 | `src/orchestration.js`, `lib/orchestrator-mcp.js`, `lib/orchestration-hook.js` | orchestrator runs: workers, queue, reports, the run board |
-| `docs/session-methods.md` | `src/session-methods.js`, `src/launch-dir.js`, `src/method-new/`: the session methods (current / new), the "which method?" points, the choice in the start modal, `data/launch-methods.json`, the boundary test |
-| `docs/session-methods-removal.md` | removing a session method: `OWN`, the cases marked `needs()` (`test/session-methods-present.js`), the rehearsal `test/method-removal-rehearsal.js`, the conformance suite `test/session-methods-conformance.test.js` |
-| `docs/session-limits.md` | `src/session-prefs.js`: the session settings per method (`prefs:sessions:*`), "done needs verified" in `report()`, the choice at a second start, `persistFolderTotals()` |
-| `docs/session-records.md` | `src/method-new/tool.js`, `records.js`, `render.js`: the `board` tool of a `new` run, `.cli_sessions/` (records.json, BOARD.md, domains), who may write what, the limits, unused domains, the `method-tool` route |
+| `docs/session-limits.md` | `src/session-prefs.js`: the session settings (`prefs:sessions:*`), "done needs verified" in `report()`, the choice at a second start, `persistFolderTotals()` |
 | `docs/session-retention.md` | `src/session-prune.js`: pruning session folders by age (`pruneImagesDays`, `pruneFolderDays`), what is never pruned, `GET /api/sessions/prune-preview` |
-| `docs/session-measures.md` | `bin/session-baseline.js`: the measures of an orchestration run or app, per method: cost, peak context, restart bytes, `--compare` |
+| `docs/session-measures.md` | `bin/session-baseline.js`: the measures of an orchestration run or app: cost, peak context, restart bytes |
 | `docs/desks.md` | Desks and TabHost: the window manager for second-level tabs |
 | `docs/desks-store.md` | the Desks server store (`src/desks.js`), the `desks:*` socket messages, `autoPlace`, the CLI tab close / remove menu |
 | `src/login.js`, `src/login-routes.js`, `src/auth.js` | dashboard login: the token, one-time links, login challenges and providers (README "Dashboard login") |

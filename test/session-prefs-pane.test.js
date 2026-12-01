@@ -25,47 +25,28 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const ANSWER = {
   type: 'prefs:sessions',
-  methods: ['current', 'new'],
-  perMethod: {
-    workerRestartAt: { current: 0, new: 0.8 },
-    doneNeedsVerified: { current: false, new: true },
-  },
-  global: { secondStartAsk: true, pruneImagesDays: 0, agyWorkerContext: 200000 },
+  settings: { workerRestartAt: 0.8, doneNeedsVerified: false, secondStartAsk: true, pruneImagesDays: 0, agyWorkerContext: 200000 },
 };
 
-test('per-method keys become rows with one cell per method', () => {
-  const { methods, rows } = plain(paneApi().rowsOf(ANSWER));
-  assert.deepStrictEqual(methods, ['current', 'new']);
-  const per = rows.filter((r) => r.scope === 'method');
-  assert.deepStrictEqual(per.map((r) => r.key), ['workerRestartAt', 'doneNeedsVerified']);
-  assert.deepStrictEqual(per[0].cells, [{ method: 'current', value: 0 }, { method: 'new', value: 0.8 }]);
-  assert.deepStrictEqual(per[1].cells, [{ method: 'current', value: false }, { method: 'new', value: true }]);
-});
-
-test('global keys become rows with one cell, after the per-method rows', () => {
+test('each setting becomes one row with one value, in the order the server sent them', () => {
   const { rows } = plain(paneApi().rowsOf(ANSWER));
-  assert.deepStrictEqual(rows.map((r) => r.scope), ['method', 'method', 'global', 'global', 'global']);
-  const g = rows.filter((r) => r.scope === 'global');
-  assert.deepStrictEqual(g.map((r) => r.key), ['secondStartAsk', 'pruneImagesDays', 'agyWorkerContext']);
-  for (const r of g) { assert.strictEqual(r.cells.length, 1); assert.strictEqual(r.cells[0].method, null); }
-  assert.strictEqual(g[1].cells[0].value, 0);
+  assert.deepStrictEqual(rows.map((r) => r.key), ['workerRestartAt', 'doneNeedsVerified', 'secondStartAsk', 'pruneImagesDays', 'agyWorkerContext']);
+  assert.deepStrictEqual(rows.map((r) => r.value), [0.8, false, true, 0, 200000]);
+  assert.strictEqual(rows[0].label, 'Worker restart at');
+  assert.match(rows[0].hint, /restarted/);
 });
 
-test('an unknown key still gets a row (label falls back to the key); a third method gets a column', () => {
-  const { methods, rows } = plain(paneApi().rowsOf({
-    methods: ['current', 'new'],
-    perMethod: { futureKey: { current: false, new: false, extra: true }, mystery: { current: 3, new: 4 } },
-    global: { somethingNew: 'abc' },
-  }));
-  assert.deepStrictEqual(methods, ['current', 'new']);
+test('an unknown key still gets a row (label falls back to the key); a bad answer draws no rows', () => {
+  const { rows } = plain(paneApi().rowsOf({ settings: { futureKey: false, mystery: 3, somethingNew: 'abc' } }));
   const g = rows.find((r) => r.key === 'futureKey');
   assert.strictEqual(g.label, 'futureKey');
-  assert.deepStrictEqual(g.cells.map((c) => c.method), ['current', 'new', 'extra']);
-  assert.strictEqual(rows.find((r) => r.key === 'mystery').cells.length, 2);
+  assert.strictEqual(g.type, 'boolean');
+  assert.strictEqual(rows.find((r) => r.key === 'mystery').type, 'number');
   const s = rows.find((r) => r.key === 'somethingNew');
   assert.strictEqual(s.type, 'text');
-  assert.strictEqual(s.cells[0].value, 'abc');
+  assert.strictEqual(s.value, 'abc');
   assert.strictEqual(paneApi().labelOf('workerRestartAt'), 'Worker restart at');
+  for (const bad of [null, {}, { settings: [1] }]) assert.deepStrictEqual(plain(paneApi().rowsOf(bad)).rows, []);
 });
 
 test('a value type picks the control: on/off → checkbox, number → number input, else text', () => {
@@ -81,9 +62,9 @@ test('a value type picks the control: on/off → checkbox, number → number inp
   const noop = () => {};
   api.render(root, ANSWER, { sendWs: noop, escHtml: String, newReq: noop, feedback: noop, fbSpan: () => '', fbRestore: noop, syncControl: noop, revertControl: noop });
   const html = root.innerHTML;
-  assert.strictEqual((html.match(/<input type="checkbox"/g) || []).length, 3, 'doneNeedsVerified x2, secondStartAsk');
-  assert.strictEqual((html.match(/<input type="number"/g) || []).length, 4, 'workerRestartAt x2, two global numbers');
-  assert.match(html, /<th class="sp-method">current<\/th><th class="sp-method">new<\/th>/);
+  assert.strictEqual((html.match(/<input type="checkbox"/g) || []).length, 2, 'doneNeedsVerified, secondStartAsk');
+  assert.strictEqual((html.match(/<input type="number"/g) || []).length, 3, 'workerRestartAt and two more numbers');
+  assert.match(html, /<tr><th>Setting<\/th><th class="sp-value">Value<\/th><\/tr>/);
   // a value read back from a control
   assert.strictEqual(api.valueOf('boolean', { checked: true }), true);
   assert.strictEqual(api.valueOf('number', { value: '0.8' }), 0.8);
@@ -96,9 +77,8 @@ test('the answer of the real store draws without a hard-coded key list', () => {
   const { createSessionPrefs } = require('../src/session-prefs');
   const all = plain(createSessionPrefs(home).all());
   const { rows } = plain(paneApi().rowsOf(all));
-  const keys = [...Object.keys(all.perMethod), ...Object.keys(all.global)];
-  assert.deepStrictEqual(rows.map((r) => r.key), keys);
-  for (const r of rows) assert.ok(r.cells.every((c) => c.value !== null), r.key);
+  assert.deepStrictEqual(rows.map((r) => r.key), Object.keys(all.settings));
+  for (const r of rows) assert.ok(r.value !== null, r.key);
 });
 
 test('prefs:sessions:set echoes the reqId as ack, or answers prefs:sessions:error with it', () => {
@@ -108,14 +88,14 @@ test('prefs:sessions:set echoes the reqId as ack, or answers prefs:sessions:erro
   const ws = { send: (s) => sent.push(JSON.parse(s)) };
   const bc = { broadcast: (m) => broadcast.push(m) };
 
-  handleMessage(ws, { type: 'prefs:sessions:set', key: 'doneNeedsVerified', method: 'current', value: true, reqId: 'r1' }, bc);
+  handleMessage(ws, { type: 'prefs:sessions:set', key: 'doneNeedsVerified', value: true, reqId: 'r1' }, bc);
   assert.strictEqual(broadcast.length, 1);
   assert.strictEqual(broadcast[0].type, 'prefs:sessions');
   assert.deepStrictEqual(broadcast[0].ack, { reqId: 'r1', key: 'doneNeedsVerified' });
-  assert.strictEqual(broadcast[0].perMethod.doneNeedsVerified.current, true);
+  assert.strictEqual(broadcast[0].settings.doneNeedsVerified, true);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(home, 'data', 'app-prefs.json'), 'utf8')).sessions.doneNeedsVerified.current, true);
 
-  handleMessage(ws, { type: 'prefs:sessions:set', key: 'workerRestartAt', method: 'new', value: 5, reqId: 'r2' }, bc);
+  handleMessage(ws, { type: 'prefs:sessions:set', key: 'workerRestartAt', value: 5, reqId: 'r2' }, bc);
   assert.strictEqual(broadcast.length, 1, 'a refused value broadcasts nothing');
   assert.strictEqual(sent.length, 1);
   assert.strictEqual(sent[0].type, 'prefs:sessions:error');
@@ -137,12 +117,11 @@ test('apps.js wires the pane: nav item, pane, the prefs:sessions module, the loa
   assert.match(src, /\/pro\/sessions-pane\.js/);
 });
 
-test('Gemini workers: a labelled on/off row with a cell per method, from the real store', () => {
+test('Gemini workers: a labelled on/off row, from the real store', () => {
   const { createSessionPrefs } = require('../src/session-prefs');
   const { rows } = plain(paneApi().rowsOf(plain(createSessionPrefs(home).all())));
   const g = rows.find((r) => r.key === 'geminiWorkers');
   assert.strictEqual(g.label, 'Gemini workers');
-  assert.strictEqual(g.scope, 'method');
   assert.strictEqual(g.type, 'boolean');
-  assert.deepStrictEqual(g.cells, [{ method: 'current', value: true }, { method: 'new', value: false }]);
+  assert.strictEqual(g.value, true);
 });

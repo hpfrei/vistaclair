@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const caps = require('./capabilities');
-const { conventionNote, CONTROL_TRUST } = require('./session-folders');
+const { conventionNote } = require('./session-folders');
 const { writePrivateJson, removePrivateDir } = require('./private-tmp');
 const { toolPackContributions, releaseToolPacks, mergeMcpServers } = require('./tool-packs');
 const { buildCliArgs, spawnClaudePty, killGracefully, withoutOwnerToken, PACKAGE_ROOT, DATA_HOME } = require('./utils');
@@ -341,7 +341,7 @@ class CliSession {
 // the session's tool packs, if any.
 function buildAppendSystemPrompt(settings = {}, packs = null) {
   const safetyNote = `IMPORTANT: A Vistaclair control-room server is running from ${PROJECT_ROOT}. Never restart, stop, kill, or interfere with this server process or its ports. Do not run commands like "npm restart", "kill", "pkill", or "lsof ... | kill" targeting it.`;
-  const notes = settings.sessionDir ? `${safetyNote}\n\n${settings.folderNotes === false ? CONTROL_TRUST : conventionNote(settings.sessionDir)}` : safetyNote;
+  const notes = settings.sessionDir ? `${safetyNote}\n\n${conventionNote(settings.sessionDir)}` : safetyNote;
   const text = settings.appendSystemPrompt ? settings.appendSystemPrompt + '\n\n' + notes : notes;
   return packs?.appendSystemPrompt ? text + '\n\n' + packs.appendSystemPrompt : text;
 }

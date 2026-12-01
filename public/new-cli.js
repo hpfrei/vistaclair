@@ -9,9 +9,7 @@
  * to the whole session or run). The engine is never asked: the server decides
  * it (given.engine — the Agent SDK panel, or a terminal by the fallback pref).
  * It answers with the same ids the generic form uses — mode, auth — plus
- * model and modelMap, and method when the server offers the session method
- * (newCli.methods, newCli.method preselected): a method with oneSessionKind is
- * always an orchestrator, so the Session type section is hidden for it.
+ * model and modelMap.
  *
  * newCli.agyOrchestrator (when the server offers it) adds "neon" to the
  * orchestrator models: the orchestrator runs on agy (Antigravity) on the
@@ -23,19 +21,13 @@
  *
  *   window.newCliDialog.render(newCli, { uid, onSubmit(answer), onCancel() })
  *     -> { el, focus() }
- *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, carryOverShown, answerOf, NEON }  (pure)
+ *   window.newCliDialog.{ orchestratorOptions, agyBlock, secondOptions, answerOf, NEON }  (pure)
  *
  * newCli.running (a manual start in a directory that already has running
  * sessions: [{ tabId, title, kind, engine }]) adds a first block, "Already
  * running here": open a running one or start a separate one. The choice is
  * answered as { id: 'second', answer: <tabId> | 'separate' } and nothing is
  * preselected; an "open" answer launches nothing (the server returns the tab).
- *
- * newCli.carryOver ({ method, from, question }: the server's offer to carry an
- * earlier run's open work onto the board) adds a "Carry over" block, shown
- * while the selected method is the one that offers it: Yes / No, nothing
- * preselected, answered as { id: 'carryOver', answer: 'yes' | 'no' } before
- * the method entry, only when shown and chosen.
  */
 (function () {
   'use strict';
@@ -82,19 +74,6 @@
     }
   }
 
-  // The session method the dialog starts on: newCli.method if it names an offered
-  // one, else the first; null when the server offers none (fewer than two).
-  function methodState(nc) {
-    const list = (nc && nc.methods) || [];
-    if (!Array.isArray(list) || list.length < 2) return null;
-    return list.some(m => m.name === nc.method) ? nc.method : list[0].name;
-  }
-  // Whether the named method is always an orchestrator.
-  function oneKind(nc, name) {
-    const m = ((nc && nc.methods) || []).find(x => x.name === name);
-    return !!(m && m.oneSessionKind);
-  }
-
   // The choices of the "Already running here" block: one per running session
   // (value = its tabId), then 'separate'; [] when nothing runs there.
   function secondOptions(nc) {
@@ -108,14 +87,8 @@
     return opts;
   }
 
-  // Whether the "Carry over" block is shown: the server offered it and the selected method is the offering one.
-  function carryOverShown(nc, state) {
-    const c = nc && nc.carryOver;
-    return !!(c && c.question && c.method && state && state.method === c.method);
-  }
-
-  // The form's answer from the dialog's state (labels: newCli.labels; nc: for the carry-over block).
-  function answerOf(state, labels, nc) {
+  // The form's answer from the dialog's state (labels: newCli.labels).
+  function answerOf(state, labels) {
     const answer = [{ id: 'mode', question: 'Session type', answer: labels.mode[state.mode] }];
     if (state.engine === 'sdk' && state.auth) answer.push({ id: 'auth', question: 'Billing', answer: labels.auth[state.auth] });
     if (state.mode === 'orchestrator' && state.model) answer.push({ id: 'model', question: 'Orchestrator model', answer: state.model });
@@ -123,8 +96,6 @@
     for (const f of FAMILIES) if (state.map && state.map[f]) modelMap[f] = state.map[f];
     if (Object.keys(modelMap).length) answer.push({ id: 'modelMap', question: 'Model routing', answer: modelMap });
     if (state.second) answer.push({ id: 'second', question: 'Second start', answer: state.second });
-    if (state.carry && carryOverShown(nc, state)) answer.push({ id: 'carryOver', question: 'Carry over', answer: state.carry });
-    if (state.method) answer.push({ id: 'method', question: 'Method', answer: state.method });
     return answer;
   }
 
@@ -146,9 +117,7 @@
       engine: given.engine || 'sdk',
       auth: given.auth || (bothCreds ? 'subscription' : nc.onlyAuth || null),
       model: nc.orchestratorModel || orchModels[0]?.value || null,
-      method: methodState(nc),
       second: null,
-      carry: null,
       remapOpen: false,
       map: { fable: '', opus: '', sonnet: '', haiku: '' },
     };
@@ -201,17 +170,6 @@
       <div class="ncd-section" data-section="second">
         <div class="ncd-label">Already running here</div>
         ${seg('second', secondOpts, state.second)}
-      </div>` : ''}
-      ${nc.carryOver && nc.carryOver.question ? `
-      <div class="ncd-section" data-section="carry" hidden>
-        <div class="ncd-label">Carry over</div>
-        <div class="ncd-note">${esc(nc.carryOver.question)}</div>
-        ${seg('carry', [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }], state.carry)}
-      </div>` : ''}
-      ${state.method ? `
-      <div class="ncd-section" data-section="method">
-        <div class="ncd-label">Method</div>
-        ${seg('method', nc.methods.map(m => ({ value: m.name, label: m.label || m.name, title: m.detail })), state.method)}
       </div>` : ''}
       ${given.mode ? '' : `
       <div class="ncd-section" data-section="mode">
@@ -314,15 +272,11 @@
     function update() {
       // Opening a running session launches nothing: the rest of the form is moot.
       const opening = !!state.second && state.second !== 'separate';
-      for (const sel of ['.ncd-rows', '.ncd-remap', '[data-section="mode"]', '[data-section="method"]']) {
+      for (const sel of ['.ncd-rows', '.ncd-remap', '[data-section="mode"]']) {
         const n = $(sel);
         if (n) n.style.opacity = opening ? '0.45' : '';
       }
-      const carrySection = $('[data-section="carry"]');
-      if (carrySection) carrySection.hidden = !carryOverShown(nc, state);
       const isOrch = state.mode === 'orchestrator';
-      const modeSection = $('[data-section="mode"]');
-      if (modeSection) modeSection.hidden = !!state.method && oneKind(nc, state.method);
       $('[data-row="auth"]').hidden = state.engine !== 'sdk';
       $('[data-row="model"]').hidden = !isOrch;
       // With neon the billing is the Claude workers' and subagents' only.
@@ -389,15 +343,7 @@
     el.addEventListener('change', (e) => {
       const t = e.target;
       if (t.name === `${uid}-second`) state.second = t.value;
-      else if (t.name === `${uid}-carry`) state.carry = t.value;
-      else if (t.name === `${uid}-method`) {
-        state.method = t.value;
-        if (oneKind(nc, t.value)) {
-          state.mode = 'orchestrator';
-          const orch = $(`input[name="${uid}-mode"][value="orchestrator"]`);
-          if (orch) orch.checked = true;
-        }
-      } else if (t.name === `${uid}-mode`) state.mode = t.value;
+      else if (t.name === `${uid}-mode`) state.mode = t.value;
       else if (t.name === `${uid}-auth`) state.auth = t.value;
       else if (t.name === `${uid}-model`) state.model = t.value;
       else if (t.dataset.map) state.map[t.dataset.map] = t.value;
@@ -422,7 +368,7 @@
       if (done || blocked()) return;
       done = true;
       document.removeEventListener('agy-auth:state', onAgy);
-      onSubmit && onSubmit(answerOf(state, labels, nc));
+      onSubmit && onSubmit(answerOf(state, labels));
     }
     function cancel() {
       if (done) return;
@@ -441,5 +387,5 @@
     return { el, focus: () => $('.ncd-open').focus() };
   }
 
-  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, carryOverShown, answerOf, NEON };
+  window.newCliDialog = { render, orchestratorOptions, agyBlock, secondOptions, answerOf, NEON };
 })();

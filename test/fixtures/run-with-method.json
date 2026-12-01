@@ -1,0 +1,40 @@
+{
+  "runId": "a1b2c3",
+  "runDir": "@RUNDIR@",
+  "root": "@ROOT@",
+  "orchestrator": "orch-a1b2c3",
+  "orchestratorDir": "@SESSIONS@/orch-a1b2c3",
+  "sessionsRoot": "@SESSIONS@",
+  "isolation": "none",
+  "engine": "sdk",
+  "auth": "subscription",
+  "orchestratorModel": "opus",
+  "method": "new",
+  "maxBudgetUsd": null,
+  "base": null,
+  "createdAt": "2026-11-30T10:00:00.000Z",
+  "request": "Build the wall",
+  "closed": false,
+  "busy": false,
+  "pausing": false,
+  "paused": { "at": "2026-11-30T12:00:00.000Z", "by": "owner" },
+  "compactions": 0,
+  "workerSeq": 1,
+  "workers": [
+    {
+      "id": "w1", "name": "orch-a1b2c3-w1", "title": "wall · board size", "task": "Size the board",
+      "cwd": "@ROOT@", "branch": null, "worktree": null, "sessionDir": "@SESSIONS@/orch-a1b2c3-w1",
+      "launchedAt": "2026-11-30T10:05:00.000Z", "exitedAt": "2026-11-30T11:00:00.000Z",
+      "lastReport": { "status": "done", "summary": "sized", "at": "2026-11-30T10:59:00.000Z" },
+      "boot": "deadbeef", "model": "sonnet", "closeWhenDone": true,
+      "method": { "domain": "wall", "row": "board-size", "touches": ["wire", "desk"] },
+      "area": [], "followUps": [], "opens": [], "closed": true, "closedAt": "2026-11-30T11:00:00.000Z", "autoClosed": true, "costUsd": 0.5
+    }
+  ],
+  "events": [{ "kind": "report", "worker": "orch-a1b2c3-w1", "status": "done", "at": "2026-11-30T10:59:00.000Z" }],
+  "delivered": 1,
+  "queueSeq": 1,
+  "queue": [],
+  "ownerItems": [],
+  "ownerSeq": 0
+}

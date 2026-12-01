@@ -1,7 +1,6 @@
 # Session limits
 
-The session settings: one module, a value per session method (`current` / `new`, see
-`docs/session-methods.md`) where the methods differ, one value otherwise.
+The session settings: one module, one value per key.
 
 ## The settings (`src/session-prefs.js`)
 
@@ -9,35 +8,36 @@ Stored under `sessions` in `data/app-prefs.json` (through `readAppPrefs()` / `wr
 `src/capabilities.js`; no other key of that file is written). Only a value that was set is stored;
 a missing or invalid stored value reads as the default.
 
-| Key | Scope | Default | What |
+| Key | Stored at | Default | What |
 |---|---|---|---|
-| `workerRestartAt` | per method | current `0`, new `0.8` | share of its compaction threshold at which a worker is restarted (below); `0` = off (`0 ≤ v < 1`) |
-| `doneNeedsVerified` | per method | current `false`, new `true` | a worker's done report needs `verified` (below) |
-| `geminiWorkers` | per method | current `true`, new `false` | a launch of a Gemini (agy) worker is allowed (below) |
-| `secondStartAsk` | global | `true` | a manual start in a directory with a running session asks (below) |
-| `pruneImagesDays` | global | `0` (off) | age in days after which a session folder loses its images (integer ≥ 0) |
-| `pruneFolderDays` | global | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
-| `agyWorkerContext` | global | `200000` | context size of an agy worker: its `agyContextLimit` (integer > 0) |
-| `agyWorkerRestartTurns` | global | `30` | turns after which an agy worker with no context count is restarted (integer > 0) |
+| `workerRestartAt` | `sessions.workerRestartAt.current` | `0` | share of its compaction threshold at which a worker is restarted (below); `0` = off (`0 ≤ v < 1`) |
+| `doneNeedsVerified` | `sessions.doneNeedsVerified.current` | `false` | a worker's done report needs `verified` (below) |
+| `geminiWorkers` | `sessions.geminiWorkers.current` | `true` | a launch of a Gemini (agy) worker is allowed (below) |
+| `secondStartAsk` | `sessions.secondStartAsk` | `true` | a manual start in a directory with a running session asks (below) |
+| `pruneImagesDays` | `sessions.pruneImagesDays` | `0` (off) | age in days after which a session folder loses its images (integer ≥ 0) |
+| `pruneFolderDays` | `sessions.pruneFolderDays` | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
+| `agyWorkerContext` | `sessions.agyWorkerContext` | `200000` | context size of an agy worker: its `agyContextLimit` (integer > 0) |
+| `agyWorkerRestartTurns` | `sessions.agyWorkerRestartTurns` | `30` | turns after which an agy worker with no context count is restarted (integer > 0) |
 
-`createSessionPrefs(dataHome)` → `get(key, method)`, `set(key, method, value)`, `all()`.
-`get` of a per-method key for an unknown method → `null`; a global key ignores the method.
-`set` throws on an unknown key, an unknown method of a per-method key, or a value of the wrong type
-or range (no coercion). `all()` → `{ methods, perMethod: { <key>: { current, new } }, global: { <key>: value } }`.
+`createSessionPrefs(dataHome)` → `get(key)`, `set(key, value)`, `all()`.
+`get` and `set` throw on an unknown key; `set` also on a value of the wrong type or range (no coercion).
+`all()` → `{ settings: { <key>: value } }`. A key stored at `sessions.<key>.current` (`under` in
+`SESSION_PREF_KEYS`) is read and written there; the other members of that object are kept as they are
+and not read.
 
 The dashboard reaches it over the socket (`src/ws/capabilities-handler.js`):
 
 | Message | Reply |
 |---|---|
 | `{ type: 'prefs:sessions:get' }` | `{ type: 'prefs:sessions', ...all() }` to the sender |
-| `{ type: 'prefs:sessions:set', key, method?, value, reqId? }` | `{ type: 'prefs:sessions', ...all() }` broadcast (with `ack: { reqId, key }` when a `reqId` came); an invalid one `{ type: 'chat:error', text }`, or `{ type: 'prefs:sessions:error', reqId, error }` when a `reqId` came (the Setup pane) |
+| `{ type: 'prefs:sessions:set', key, value, reqId? }` | `{ type: 'prefs:sessions', ...all() }` broadcast (with `ack: { reqId, key }` when a `reqId` came); an invalid one `{ type: 'chat:error', text }`, or `{ type: 'prefs:sessions:error', reqId, error }` when a `reqId` came (the Setup pane) |
 
 ## Done needs "verified"
 
 `report()` (`src/orchestration.js`) refuses a worker's report with status `done` and an empty
-`verified` when `doneNeedsVerified` is on for the run's method (`methodOf(run).prefs`, point B20):
+`verified` when `doneNeedsVerified` is on:
 the tool error is `done needs "verified": the command you ran and its result, or "none: <why>"`.
-Nothing of the report is stored. Other statuses, and a run whose setting is off, are not checked.
+Nothing of the report is stored. Other statuses are not checked, nor anything while the setting is off.
 
 ## Gemini workers
 
@@ -45,8 +45,8 @@ Nothing of the report is stored. Other statuses, and a run whose setting is off,
 `engine: "agy"`, a `gemini-…` id), refuses the launch when `geminiAllowed(run)` is false, before anything is
 created: `Gemini workers are off for this session: the owner did not ask for one. Launch with a Claude model
 (sonnet, opus, haiku, fable). Only the owner switches them on ("Gemini workers" in the orchestrator's header).`
-`geminiAllowed(run)` = `run.geminiWorkers` when the owner set it, else `geminiWorkers` of the run's method
-(`geminiSetting()`, point B20). Not checked: the session's own model, a Gemini worker that runs or is queued,
+`geminiAllowed(run)` = `run.geminiWorkers` when the owner set it, else the setting `geminiWorkers`
+(`geminiSetting()`). Not checked: the session's own model, a Gemini worker that runs or is queued,
 `resumeWorker()`.
 
 `setRunGeminiWorkers(runId, on)` sets `run.geminiWorkers` and adds an owner event; the dashboard message
@@ -56,7 +56,7 @@ orchestrator tool. `describeRun()` carries `geminiWorkers` (the effective value)
 
 ## The choice at a second start
 
-A manual start (`openCli({ askMethod: true })`: `cli:open`, an app's `app:spawnCli`) whose form is drawn
+A manual start (`openCli({ manual: true })`: `cli:open`, an app's `app:spawnCli`) whose form is drawn
 anyway lists the running sessions of the same launch directory (`launchDirOf`, `src/launch-dir.js`; not
 hidden, not workers) as `newCli.running = [{ tabId, title, kind, engine }]`, when `secondStartAsk` is on.
 The form never appears for this alone.
@@ -74,12 +74,12 @@ The form never appears for this alone.
 Instead of compacting, a worker is replaced by a fresh session of itself (`src/orchestration.js`).
 
 - **When**: `maybeWorkerRestart()` — idle (`onStatusBroadcast()`, an SDK / agy status `idle`) at
-  `workerRestartAt` of the run's method (`workerRestartSetting()`, point B20) of its compaction threshold
+  `workerRestartAt` (`workerRestartSetting()`) of its compaction threshold
   (`contextRatio()`); during a turn (`handleHook()` at a `PostToolUse` of the main agent) at the higher of
   that and `AUTO_REFRESH_BUSY_AT` (0.9). An agy worker gets `agyContextLimit` = `agyWorkerContext`
   (`workerSettings()`); while it reports no usage it is restarted idle after `agyWorkerRestartTurns`
   turns (`w.turns`, counted at its `Stop`, reset by a fresh start).
-- **Never**: `workerRestartAt` 0 (the current method's default), an orchestrator (it has the refresh), a
+- **Never**: `workerRestartAt` 0 (the default), an orchestrator (it has the refresh), a
   remote worker, a mirror run, a run pausing or paused, a worker pausing or being stopped, an
   AskUserQuestion form waiting, a last report done / failed / blocked unless a later turn began, a
   terminal (`cli` engine) worker (no context count).
@@ -108,5 +108,5 @@ member's folder in `run.json` (the higher of stored and folder: `w.costUsd`, `w.
 `run.orchestratorCost`, `run.orchestratorApiUsd`) before the folder is deleted; `describeRun()` counts the
 stored values. → `{ runId, member, costUsd, apiUsd }`, or `null` when no run member owns the folder.
 
-Tests: `test/session-prefs.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`,
+Tests: `test/session-prefs.test.js`, `test/session-prefs-pane.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`,
 `test/orchestration-worker-restart.test.js`.

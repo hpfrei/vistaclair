@@ -91,7 +91,7 @@ function handleMessage(ws, msg, bc) {
     }
     case 'cli:open': {
       // "New CLI in directory…": openCli opens an Agent SDK session as an
-      // orchestrator, asks a terminal Simple / Orchestrator, the method and an SDK
+      // orchestrator, asks a terminal Simple / Orchestrator and an SDK
       // session's billing (the same ask an app's Change gets) — only what the
       // message leaves open — then mints the tab and launches it. The tab reaches every
       // client through cli:tabs; the reply lets the requester switch to it.
@@ -104,7 +104,7 @@ function handleMessage(ws, msg, bc) {
         cwd: msg.cwd, cols, rows, autoMemory: msg.autoMemory === true,
         ...(msg.engine === 'cli' || msg.engine === 'sdk' ? { engine: msg.engine } : {}),
         ...(msg.mode === 'simple' || msg.mode === 'orchestrator' ? { mode: msg.mode } : {}),
-        askMethod: true,
+        manual: true,
         // A simple session in its own git worktree (src/cli-isolation.js).
         ...(msg.isolation === 'worktree' ? { isolation: 'worktree', landOnClose: msg.landOnClose === true } : {}),
         // The requesting viewer sized the PTY, so it starts as the owner.
@@ -518,13 +518,6 @@ function handleMessage(ws, msg, bc) {
     }
     case 'sdk:todo': {
       if (!UUID_RE.test(String(msg.sessId || ''))) break;
-      // A run's session whose method keeps no folder notes: the method's panes.
-      let panes = null;
-      try { panes = bc.orchestration?.sessionPanes?.(msg.sessId) || null; } catch (e) { console.error('[cli] session panes:', e.message); }
-      if (panes) {
-        send({ type: 'sdk:todo', sessId: msg.sessId, rows: panes.rows || [], notes: panes.notes || '', ...(panes.empty ? { empty: panes.empty } : {}) });
-        break;
-      }
       const dir = mgr.sessionDirOf(msg.sessId);
       const folder = dir ? folders.readFolder(dir) : null;
       let notes = '';

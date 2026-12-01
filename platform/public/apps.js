@@ -967,31 +967,6 @@
     return CR_KINDS[r.interface.kind] || r.interface.kind;
   }
 
-  // A record of kind 'edit' is the app's own code asking for an edit of itself
-  // (cli.edit): from === to === the app, the prompt is written by the app's
-  // code. Plain text only; callers escape.
-  function crEditWording(rec, { busy = false, canInject = false } = {}) {
-    const app = rec.to;
-    const state = rec.state;
-    const chipLabel = state === 'queued' ? 'edit waiting for its open session' : state === 'opening' ? 'edit opening' : 'edit asked by its code';
-    const chipTip = state === 'queued'
-      ? 'This app’s own code asked for an edit of itself (cli.edit); it waits for the app’s open change session to close — click to inject it now or cancel'
-      : state === 'opening'
-        ? 'You approved this app’s own edit; its change session is opening'
-        : 'This app’s own code asked for an edit of itself (cli.edit) — click to decide';
-    return {
-      header: `“${app}” asks to edit itself`,
-      iface: `The app’s own code asked for an edit of “${app}” (cli.edit). Nothing opens until you decide.`,
-      label: busy && canInject
-        ? `The prompt that will be written into the open session on “${app}” (editable):`
-        : `The prompt the change session on “${app}” will start with (editable):`,
-      denyPlaceholder: 'e.g. not now, or not this way',
-      chipLabel,
-      chipTip,
-      toastTitle: (st) => (st === 'done' ? `The edit “${app}” asked for itself was opened` : `The edit “${app}” asked for itself was ${st}`),
-    };
-  }
-
   function crActive() {
     return (apps.changeRequests || []).filter((r) => !CR_TERMINAL.has(r.state));
   }
@@ -1011,14 +986,6 @@
   function renderCardChangeRequests(name) {
     const out = [];
     for (const r of crActive()) {
-      if (r.kind === 'edit') {
-        if (r.to !== name) continue;
-        const w = crEditWording(r);
-        out.push(r.state === 'opening'
-          ? `<span class="vc-chip info" title="${escHtml(w.chipTip)}">${escHtml(w.chipLabel)}</span>`
-          : `<span class="vc-chip click warn" title="${escHtml(w.chipTip)}" ${vcAct.attrs('click', 'appsModule.showChangeRequestModal', [r.id], { stop: true })}>${escHtml(w.chipLabel)}</span>`);
-        continue;
-      }
       if (r.from === name) {
         const target = r.to === 'platform' ? 'the platform' : `"${r.to}"`;
         if (r.state === 'queued') {
@@ -1041,7 +1008,6 @@
       }
     }
     for (const r of crRecentUnverified()) {
-      if (r.kind === 'edit') continue;
       if (r.from !== name && r.to !== name) continue;
       const target = r.to === 'platform' ? 'the platform' : `"${r.to}"`;
       const label = r.from === name ? `unverified: ${r.to === 'platform' ? 'platform' : r.to}` : `unverified for "${r.from}"`;
@@ -1078,21 +1044,19 @@
     const kind = escHtml(crKindLabel(rec));
     const name = escHtml(rec.interface.name);
     const inCap = platform && rec.capability ? ` in capability <code>${escHtml(rec.capability)}</code>` : '';
-    const isEdit = rec.kind === 'edit';
-    const ew = isEdit ? crEditWording(rec, { busy, canInject }) : null;
-    const iface = isEdit ? escHtml(ew.iface) : extend
+    const iface = extend
       ? `It needs a change to the <b>${kind}</b> <code>${name}</code>${inCap}, which ${target} already provides. It must stay backwards compatible.`
       : `It needs a new <b>${kind}</b> <code>${name}</code>${inCap} from ${target}.`;
-    const platformNote = platform && !isEdit
+    const platformNote = platform
       ? `<div class="vc-fixbar warn"><span>Open starts a Claude session in <b>platform</b> with the request above as its first message. It may edit the platform source, never core and never an app; it runs the full test suite and reports back. The change takes effect only after <b>you</b> restart the control room.</span></div>`
       : '';
-    const today = !isEdit && extend && rec.before?.params?.length
+    const today = extend && rec.before?.params?.length
       ? ` It takes <code>${rec.before.params.map(escHtml).join('</code>, <code>')}</code> today.`
       : '';
-    const adds = isEdit ? '' : (rec.adds || []).length
+    const adds = (rec.adds || []).length
       ? `<div class="app-cr-adds">Missing: <code>${rec.adds.map(escHtml).join('</code>, <code>')}</code>.${today}</div>`
       : (today ? `<div class="app-cr-adds">${today.trim()}</div>` : '');
-    const chain = !isEdit && (rec.chain || []).length > 2 ? `<div class="app-cr-chain">chain: ${escHtml(rec.chain.join(' → '))}</div>` : '';
+    const chain = (rec.chain || []).length > 2 ? `<div class="app-cr-chain">chain: ${escHtml(rec.chain.join(' → '))}</div>` : '';
     const busyNote = !busy ? '' : platform
       ? `<div class="vc-fixbar warn"><span>${target} already has a session open — ${queued ? 'this request starts' : 'queueing it starts it'} when that session closes (a platform request is never injected).</span></div>`
       : (canInject
@@ -1103,21 +1067,21 @@
     modal.innerHTML = `
       <div class="app-tools-modal-content">
         <div class="app-tools-modal-header">
-          <span>${isEdit ? escHtml(ew.header) : `&ldquo;${escHtml(rec.from)}&rdquo; asks to change ${target}`}</span>
+          <span>&ldquo;${escHtml(rec.from)}&rdquo; asks to change ${target}</span>
           <button class="app-log-modal-close" title="Decide later">&times;</button>
         </div>
         <div class="app-tools-modal-body">
           <div class="app-cr-iface">${iface}</div>
           ${adds}
-          ${!isEdit && rec.reason ? `<div class="app-cr-reason">${escHtml(rec.reason)}</div>` : ''}
+          ${rec.reason ? `<div class="app-cr-reason">${escHtml(rec.reason)}</div>` : ''}
           ${chain}
           ${platformNote}
           ${busyNote}
           ${rec.injectError ? `<div class="vc-fixbar warn"><span>Injecting failed: ${escHtml(rec.injectError)}. The request stays queued.</span></div>` : ''}
-          <label class="app-cr-label">${isEdit ? escHtml(ew.label) : `The request that will be sent to ${busy && canInject ? 'the open session on' : 'the change session on'} ${target} (editable):`}</label>
+          <label class="app-cr-label">The request that will be sent to ${busy && canInject ? 'the open session on' : 'the change session on'} ${target} (editable):</label>
           <textarea class="app-cr-prompt" spellcheck="false">${escHtml(rec.prompt)}</textarea>
           ${queued ? '' : `<label class="app-cr-label">Reason to give back if you deny (optional):</label>
-          <input class="app-cr-deny-reason" type="text" placeholder="${isEdit ? escHtml(ew.denyPlaceholder) : platform ? 'e.g. batched with the other gaps, not now' : 'e.g. that belongs in the platform, not in this app'}">`}
+          <input class="app-cr-deny-reason" type="text" placeholder="${platform ? 'e.g. batched with the other gaps, not now' : 'e.g. that belongs in the platform, not in this app'}">`}
         </div>
         <div class="app-tools-footer app-cr-footer">
           ${queued
@@ -4827,7 +4791,7 @@
         <div class="setup-pane" id="setupPane-sessions">
           <div class="setup-pane-intro">
             <h3>Sessions</h3>
-            <p>Settings of the CLI and Agent SDK sessions. A setting that differs per session method has one column per method; the rest apply to every method. A change applies at once.</p>
+            <p>Settings of the CLI and Agent SDK sessions. A change applies at once.</p>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Session settings</div>
@@ -6690,10 +6654,6 @@
         for (const r of apps.changeRequests) {
           const was = prev.get(r.id);
           if (was && was !== r.state && CR_TERMINAL.has(r.state)) {
-            if (r.kind === 'edit') {
-              showToast({ sender: 'Change request', title: crEditWording(r).toastTitle(r.state), message: r.summary || '', level: r.state === 'done' ? 'info' : 'error' });
-              continue;
-            }
             const platformTarget = r.to === 'platform';
             const who = platformTarget ? 'The platform' : `"${r.to}"`;
             // A platform change lives in the source: the running control room
@@ -8820,7 +8780,6 @@
     setupHasDirty: () => setupDirtyGroups().length > 0,
     setupConfirmLeave: () => { const d = setupDirtyGroups(); return d.length ? setupConfirmDiscard(d, 'Setup') : Promise.resolve(true); },
     handleMessage,
-    crEditWording,
     showCreate,
     setGridFilter,
     setGridQuery,

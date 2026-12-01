@@ -705,10 +705,7 @@ class CliSessionManager {
       sessionDir = path.join(s.sessionsRoot || SESSIONS_ROOT, s.name ? folders.slugify(s.name, 64) : folders.mintKey(session.title));
       session.updateSettings({ sessionDir });
     }
-    try {
-      if (session.getSettings().folderNotes === false) fs.mkdirSync(sessionDir, { recursive: true });
-      else folders.ensureFolder(sessionDir, session.title);
-    } catch (e) { console.error(`  session folder ${sessionDir}: ${e.message}`); }
+    try { folders.ensureFolder(sessionDir, session.title); } catch (e) { console.error(`  session folder ${sessionDir}: ${e.message}`); }
     // An isolated session resumed after its worktree went: it comes back first.
     const wt = session.getSettings().worktree;
     if (wt && this.isolation && !session.getSettings().orchestration) {

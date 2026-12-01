@@ -18,11 +18,10 @@
 //   session       /api/hook-report, /api/ask, and the change-request routes of
 //                 Pro's scripts/app-change.js
 //   run           + the orchestration hook (a member of an orchestration run)
-//   worker        + report / send-message / list-agents / method-tool
+//   worker        + report / send-message / list-agents
 //   orchestrator  + launch, cancel-launch, workers, end, undo-landing,
 //                 resume-worker, close-worker, stop-worker, owner-items,
-//                 tool-params, send-message, list-agents, method-tool (the
-//                 run's method's own tools) — handlers re-check
+//                 tool-params, send-message, list-agents — handlers re-check
 //                 the caller's role, and the bound instanceId limits it to its
 //                 own run.
 
@@ -49,9 +48,9 @@ const ENDPOINTS = [
   ['session', 'POST', '/pro/apps/deps/depend'],
   ['run', 'POST', '/api/orchestration/hook'],
   ['run', 'POST', '/api/orchestration/agy-hook'],
-  ...['report', 'send-message', 'list-agents', 'method-tool'].map(n => ['worker', O(n).method, O(n).path]),
+  ...['report', 'send-message', 'list-agents'].map(n => ['worker', O(n).method, O(n).path]),
   ...['launch', 'cancel-launch', 'workers', 'end', 'undo-landing', 'resume-worker', 'close-worker', 'stop-worker',
-    'owner-items', 'tool-params', 'send-message', 'list-agents', 'method-tool'].map(n => ['orchestrator', O(n).method, O(n).path]),
+    'owner-items', 'tool-params', 'send-message', 'list-agents'].map(n => ['orchestrator', O(n).method, O(n).path]),
 ];
 
 function scopesFor(settings) {

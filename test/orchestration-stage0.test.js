@@ -1,7 +1,6 @@
-// Session settings in the orchestration (src/orchestration.js, src/session-prefs.js,
-// src/session-methods.js): "done needs verified" per method, the second start in a
-// directory that already has a running session, persistFolderTotals, and the
-// registry's `prefs` member. A fake session manager stands in for the PTYs.
+// Session settings in the orchestration (src/orchestration.js, src/session-prefs.js):
+// "done needs verified", the second start in a directory that already has a running
+// session, and persistFolderTotals. A fake session manager stands in for the PTYs.
 //
 //   node --test test/orchestration-stage0.test.js
 
@@ -14,8 +13,6 @@ const crypto = require('crypto');
 
 const CORE = path.join(__dirname, '..');
 const { createSessionPrefs } = require('../src/session-prefs');
-const { createMethods } = require('../src/session-methods');
-const { needs } = require('./session-methods-present');
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -86,7 +83,7 @@ function setup() {
     models: () => [],
     pushDebounceMs: 20, relayFallbackMs: 40,
   });
-  return { mgr, orch, broadcasts, pendingQuestions, dataHome, prefs, store: path.join(dataHome, 'data', 'launch-methods.json') };
+  return { mgr, orch, broadcasts, pendingQuestions, dataHome, prefs };
 }
 
 function reply(pendingQuestions, entries) {
@@ -98,85 +95,38 @@ function reply(pendingQuestions, entries) {
 const asks = (broadcasts) => broadcasts.filter(m => m.type === 'ask:question');
 const formOf = (broadcasts) => asks(broadcasts).at(-1).forms[0].formData;
 
-// An orchestrator run (the given method) with one worker; its report() and run.
-async function runWithWorker(ctx, method) {
+// An orchestrator run with one worker; its report() and run.
+async function runWithWorker(ctx) {
   const cwd = tmpDir();
-  const r = await ctx.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'none', ...(method ? { method } : {}) });
+  const r = await ctx.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'none' });
   const orchSession = ctx.mgr.sessions.get(r.tabId);
   const stamp = orchSession.settings.orchestration;
-  const isNew = ctx.orch.getRun(stamp.runId).method === 'new';
-  if (isNew) ctx.orch.methodTool(orchSession.instanceId, { name: 'board', args: { action: 'domain', domain: 'work', area: 'test work' } });
-  const launched = ctx.orch.launchWorker(orchSession.instanceId, { title: 'a', task: 'x', ...(isNew ? { domain: 'work', check: 'none' } : {}) });
+  const launched = ctx.orch.launchWorker(orchSession.instanceId, { title: 'a', task: 'x' });
   const worker = ctx.mgr.sessions.get(launched.tabId);
   const run = () => ctx.orch.getRun(stamp.runId);
   const report = (args) => ctx.orch.report(worker.instanceId, args);
-  // A new-method worker closes its row before a done goes through (the close rule, B8).
-  const closeRow = () => ctx.orch.methodTool(worker.instanceId, { name: 'board', args: { action: 'close_row', key: run().workers[0].method.row } });
-  return { cwd, r, orchSession, worker, run, report, closeRow };
+  return { cwd, r, orchSession, worker, run, report };
 }
 
 const VERIFIED_REFUSAL = 'done needs "verified": the command you ran and its result, or "none: <why>"';
 
-// ---- B20: done needs verified ----
+// ---- done needs verified ----
 
-test('a current-method run accepts done without verified', { skip: needs('current') }, async () => {
+test('a run accepts done without verified by default', async () => {
   const ctx = setup();
   const { run, report } = await runWithWorker(ctx);
-  assert.ok(!('method' in run()), 'the current method leaves no trace');
+  assert.ok(!('method' in run()), 'a run carries no method');
   const out = report({ status: 'done', summary: 'finished' });
   assert.strictEqual(out.ok, true);
   assert.strictEqual(run().workers[0].lastReport.status, 'done');
   assert.strictEqual(run().workers[0].lastReport.verified, '');
 });
 
-test('a new-method run refuses done without verified, and stores nothing', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { run, report, closeRow } = await runWithWorker(ctx, 'new');
-  assert.strictEqual(run().method, 'new');
-  const before = JSON.stringify({ w: run().workers[0], events: run().events });
-  for (const verified of [undefined, '', '   ', null]) {
-    assert.throws(() => report({ status: 'done', summary: 'finished', verified }), (e) => e.message === VERIFIED_REFUSAL);
-  }
-  assert.ok(!run().workers[0].lastReport, 'no lastReport');
-  assert.strictEqual(JSON.stringify({ w: run().workers[0], events: run().events }), before, 'nothing changed in run.json');
-  // With a verified entry (and the row closed) it goes through.
-  assert.strictEqual(closeRow().ok, true);
-  assert.strictEqual(report({ status: 'done', summary: 'finished', verified: 'none: no test suite' }).ok, true);
-  assert.strictEqual(run().workers[0].lastReport.verified, 'none: no test suite');
-});
-
-test('a new-method run still takes blocked and failed without verified', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { run, report } = await runWithWorker(ctx, 'new');
-  assert.strictEqual(report({ status: 'blocked', summary: 'waiting for the owner' }).ok, true);
-  assert.strictEqual(run().workers[0].lastReport.status, 'blocked');
-  assert.strictEqual(report({ status: 'failed', summary: 'tests red' }).ok, true);
-});
-
-test('the setting decides: on for current refuses, off for new accepts', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const neu = await runWithWorker(ctx, 'new');
-  ctx.prefs.set('doneNeedsVerified', 'new', false);
-  assert.strictEqual(neu.closeRow().ok, true);
-  assert.strictEqual(neu.report({ status: 'done', summary: 'finished' }).ok, true);
-});
-
-test('the setting decides: on for current refuses, off for new accepts (current part)', { skip: needs('current') }, async () => {
+test('the setting on refuses done without verified', async () => {
   const ctx = setup();
   const cur = await runWithWorker(ctx);
-  ctx.prefs.set('doneNeedsVerified', 'current', true);
+  ctx.prefs.set('doneNeedsVerified', true);
   assert.throws(() => cur.report({ status: 'done', summary: 'finished' }), (e) => e.message === VERIFIED_REFUSAL);
-});
-
-test('the router returns the refusal as the tool error', { skip: needs('new') }, async () => {
-  const ctx = setup();
-  const { worker } = await runWithWorker(ctx, 'new');
-  const router = ctx.orch.router();
-  const layer = router.stack.find(l => l.route?.path === '/report');
-  const handler = layer.route.stack[0].handle;
-  const sent = [];
-  await handler({ body: { instanceId: worker.instanceId, status: 'done', summary: 'finished' } }, { json: (o) => sent.push(o) });
-  assert.deepStrictEqual(sent, [{ error: VERIFIED_REFUSAL }]);
 });
 
 // ---- The second start ----
@@ -195,7 +145,7 @@ test('a manual start lists the running sessions of the directory, not workers or
   mgr.launchSession('tab-orch', { cwd: dir, title: 'Orch', settings: { engine: 'sdk', orchestration: { role: 'orchestrator', runId: 'r2' } } });
   mgr.launchSession('tab-hidden', { cwd: dir, title: 'Hidden', hidden: true, settings: { engine: 'cli' } });
   mgr.getOrCreate('tab-stopped').cwd = dir;   // not running
-  const p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true });
+  const p = orch.openCli({ cwd: dir, engine: 'cli', manual: true });
   const { newCli } = formOf(broadcasts);
   assert.deepStrictEqual(newCli.running, [
     { tabId: 'tab-simple', title: 'Simple one', kind: 'simple', engine: 'cli' },
@@ -210,8 +160,8 @@ test('secondStartAsk off: the form carries no running list', async () => {
   const { mgr, orch, broadcasts, pendingQuestions, prefs } = setup();
   const dir = tmpDir();
   seedSessions(mgr, dir, tmpDir());
-  prefs.set('secondStartAsk', null, false);
-  const p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true });
+  prefs.set('secondStartAsk', false);
+  const p = orch.openCli({ cwd: dir, engine: 'cli', manual: true });
   assert.ok(!('running' in formOf(broadcasts).newCli));
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }]);
   await p;
@@ -221,37 +171,36 @@ test('a directory without a running session draws no running list', async () => 
   const { mgr, orch, broadcasts, pendingQuestions } = setup();
   const dir = tmpDir();
   seedSessions(mgr, tmpDir(), tmpDir());
-  const p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true });
+  const p = orch.openCli({ cwd: dir, engine: 'cli', manual: true });
   assert.ok(!('running' in formOf(broadcasts).newCli));
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }]);
   await p;
 });
 
-test('answering with a running tab opens it: nothing launched, remembered or resized', async () => {
-  const { mgr, orch, broadcasts, pendingQuestions, store } = setup();
+test('answering with a running tab opens it: nothing launched or resized', async () => {
+  const { mgr, orch, broadcasts, pendingQuestions } = setup();
   const dir = tmpDir();
   seedSessions(mgr, dir, tmpDir());
   const launched = mgr.launches.length;
   let before = 0;
-  const p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true, beforeLaunch: () => { before++; } });
+  const p = orch.openCli({ cwd: dir, engine: 'cli', manual: true, beforeLaunch: () => { before++; } });
   assert.ok(formOf(broadcasts).newCli.running.some(r => r.tabId === 'tab-simple'));
-  // The mode and method answers are irrelevant.
-  reply(pendingQuestions, [{ id: 'method', answer: 'new' }, { id: 'second', answer: 'tab-simple' }]);
+  // The mode answer is irrelevant.
+  reply(pendingQuestions, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'second', answer: 'tab-simple' }]);
   assert.deepStrictEqual(await p, { tabId: 'tab-simple', existing: true });
   assert.strictEqual(mgr.launches.length, launched, 'launchSession not called');
   assert.strictEqual(before, 0, 'no beforeLaunch');
-  assert.strictEqual(fs.existsSync(store), false, 'no method remembered');
 });
 
 test('a second answer naming a tab that was not offered, or is no longer running, is no open', async () => {
   const { mgr, orch, pendingQuestions } = setup();
   const dir = tmpDir();
   seedSessions(mgr, dir, tmpDir());
-  let p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true });
+  let p = orch.openCli({ cwd: dir, engine: 'cli', manual: true });
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }, { id: 'second', answer: 'tab-elsewhere' }]);
   let r = await p;
   assert.ok(!r.existing && r.tabId !== 'tab-elsewhere');
-  p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true });
+  p = orch.openCli({ cwd: dir, engine: 'cli', manual: true });
   mgr.sessions.get('tab-simple').running = false;
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }, { id: 'second', answer: 'tab-simple' }]);
   r = await p;
@@ -262,7 +211,7 @@ test('answering separate launches under a fresh tab when the fixed tab is runnin
   const { mgr, orch, pendingQuestions } = setup();
   const dir = tmpDir();
   mgr.launchSession('tab-fixed', { cwd: dir, title: 'Fixed', settings: { engine: 'cli' } });
-  let p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true, tabId: 'tab-fixed' });
+  let p = orch.openCli({ cwd: dir, engine: 'cli', manual: true, tabId: 'tab-fixed' });
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }, { id: 'second', answer: 'separate' }]);
   let r = await p;
   assert.notStrictEqual(r.tabId, 'tab-fixed');
@@ -270,7 +219,7 @@ test('answering separate launches under a fresh tab when the fixed tab is runnin
   assert.ok(/^tab-t-\d+$/.test(r.tabId));
   assert.strictEqual(r.mode, 'simple');
   // Without a second answer: today's, the given tab id.
-  p = orch.openCli({ cwd: dir, engine: 'cli', askMethod: true, tabId: 'tab-fixed' });
+  p = orch.openCli({ cwd: dir, engine: 'cli', manual: true, tabId: 'tab-fixed' });
   reply(pendingQuestions, [{ id: 'mode', answer: 'Simple CLI' }]);
   r = await p;
   assert.strictEqual(r.tabId, 'tab-fixed');
@@ -331,29 +280,6 @@ test('persistFolderTotals: the orchestrator folder, an unknown folder', async ()
   assert.strictEqual(ctx.orch.persistFolderTotals(null), null);
 });
 
-// ---- The registry ----
-
-test('the registry fills prefs with the method name; current and new carry theirs', () => {
-  const methods = createMethods({ dataHome: tmpDir(), coreRoot: CORE, ownDir: path.join(tmpDir(), 'none'), env: {} });
-  const given = { name: 'fixture', label: 'F', detail: 'd', oneSessionKind: false };
-  assert.strictEqual(methods.register(given), true);
-  assert.strictEqual(methods.of('fixture').prefs, 'fixture');
-  assert.ok(!('prefs' in given), 'the given object is not changed');
-  assert.throws(() => methods.register({ name: 'bad', label: 'F', detail: 'd' }), /missing \[oneSessionKind\]/);
-  assert.throws(() => methods.register({ ...given, name: 'bad2', prefs: 5 }), /prefs must be a string/);
-});
-
-test('the registry fills prefs with the method name; current and new carry theirs (current part)', { skip: needs('current') }, () => {
-  const { orch } = setup();
-  assert.strictEqual(orch.methodFor(tmpDir()), 'current');
-  const src = fs.readFileSync(path.join(CORE, 'src', 'orchestration.js'), 'utf8');
-  assert.match(src, /name: 'current'[^}]*prefs: 'current'/);
-});
-
-test('the registry fills prefs with the method name; current and new carry theirs (new part)', { skip: needs('new') }, () => {
-  assert.strictEqual(require('../src/method-new').prefs, 'new');
-});
-
 // --- public/new-cli.js (no DOM: its pure helpers) ---
 
 function dialogApi() {
@@ -392,9 +318,9 @@ test('new-cli.js: secondOptions for one and for two running sessions', () => {
   assert.strictEqual(two[2].label, 'Start a separate one');
 });
 
-test('new-cli.js: answerOf without second is unchanged; with second it sits before method', () => {
+test('new-cli.js: answerOf without second is unchanged; with second it comes last', () => {
   const d = dialogApi();
-  const base = { mode: 'orchestrator', engine: 'sdk', auth: 'apikey', model: 'opus[1m]', map: {}, method: 'new' };
+  const base = { mode: 'orchestrator', engine: 'sdk', auth: 'apikey', model: 'opus[1m]', map: {} };
   const without = plainJson(d.answerOf(base, DIALOG_LABELS));
   assert.deepStrictEqual(plainJson(d.answerOf({ ...base, second: null }, DIALOG_LABELS)), without);
   assert.ok(!without.some(a => a.id === 'second'));
@@ -402,8 +328,7 @@ test('new-cli.js: answerOf without second is unchanged; with second it sits befo
   for (const second of ['tab-1', 'separate']) {
     const withSecond = plainJson(d.answerOf({ ...base, second }, DIALOG_LABELS));
     assert.strictEqual(withSecond.length, without.length + 1);
-    assert.deepStrictEqual(withSecond[withSecond.length - 2], { id: 'second', question: 'Second start', answer: second });
-    assert.deepStrictEqual(withSecond[withSecond.length - 1], { id: 'method', question: 'Method', answer: 'new' });
+    assert.deepStrictEqual(withSecond[withSecond.length - 1], { id: 'second', question: 'Second start', answer: second });
     assert.deepStrictEqual(withSecond.filter(a => a.id !== 'second'), without);
   }
 });

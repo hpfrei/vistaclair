@@ -1,5 +1,5 @@
-// bin/session-baseline.js: the measures of an orchestration run, per method.
-// A fixture app in a temp dir holds two runs (one current, one new), each with
+// bin/session-baseline.js: the measures of an orchestration run, and of every run of an app pooled.
+// A fixture app in a temp dir holds two runs (the second's run.json carries a `method` field), each with
 // its own git repo, worker transcripts, an orchestrator transcript and owner
 // messages; every number the script prints is asserted here.
 //
@@ -13,7 +13,6 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'bin', 'session-baseline.js');
-const { compare } = require(SCRIPT);
 
 const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -89,7 +88,7 @@ function makeRun(app, id, spec) {
 function fixtureApp() {
   const app = tmpDir();
 
-  // current method (no `method` in run.json): 3 workers, 70 dollars over 2 days, 2 landed commits
+  // the first run: 3 workers, 70 dollars over 2 days, 2 landed commits
   const w1 = line('a', asst(2, 1000, 500)) + line('a', asst(10, 5000, 2000))
     + line('a', asst(900000, 900000, 900000, { parent_tool_use_id: 'toolu_sub' }))   // a sub-agent: not the worker's own context
     + line('a', compactBoundary)
@@ -110,8 +109,7 @@ function fixtureApp() {
       { cost: 30, launchedAt: '2026-01-02T01:00:00Z', exitedAt: '2026-01-03T00:00:00Z', transcript: w3 },
     ],
     orchTranscript: line('s1', result(5)) + line('s1', result(8)) + line('s1', compactBoundary) + line('s2', result(2)),
-    // BOARD.md is not read by the current method
-    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 200, 'TODO.md': 50, 'BOARD.md': 999 },
+    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 200, 'TODO.md': 50 },
     owner: [
       { at: '2026-01-01T05:00:00Z', kind: 'prompt', id: 'p1', text: "what's the status?" },
       { at: '2026-01-01T06:00:00Z', kind: 'prompt', id: 'p2', text: 'ok thanks, go on' },
@@ -120,19 +118,18 @@ function fixtureApp() {
     ],
   });
 
-  // new method: 1 worker, 10 dollars over 1 day, 2 landed commits
+  // the second run (a record with a `method` field): 1 worker, 10 dollars over 1 day, 2 landed commits
   const x1 = line('x', asst(1, 500, 299)) + line('x', asst(5, 1000, 995))
     + line('x', report('t9', { status: 'done', summary: 's', verified: 'node --test passes' }));
-  const neu = makeRun(app, 'new001', {
+  const two = makeRun(app, 'two001', {
     method: 'new', createdAt: '2026-02-01T00:00:00.000Z', commitDates: ['2026-02-01T10:00:00Z', '2026-02-01T11:00:00Z'],
     refreshes: 1,
     workers: [{ cost: 6, launchedAt: '2026-02-01T01:00:00Z', exitedAt: '2026-02-02T00:00:00Z', transcript: x1 }],
     orchTranscript: line('s9', result(4)),
-    // NOTES.md and TODO.md are not read by the new method
-    orchFiles: { 'RESTART.md': 100, 'BOARD.md': 40, 'domains/a.md': 10, 'domains/b.md': 20, 'NOTES.md': 5000, 'TODO.md': 77 },
+    orchFiles: { 'RESTART.md': 100, 'NOTES.md': 40, 'TODO.md': 30 },
     owner: [{ at: '2026-02-01T05:00:00Z', kind: 'prompt', id: 'q1', text: 'carry on' }],
   });
-  return { app, cur, neu };
+  return { app, cur, two };
 }
 
 function snapshot(dir) {
@@ -152,15 +149,13 @@ function runCli(args) {
   return r;
 }
 
-test('--app --json: every number, per method', () => {
-  const { app, cur, neu } = fixtureApp();
+test('--run --json: every number of one run', () => {
+  const { app, cur } = fixtureApp();
   const before = snapshot(path.join(app, '.vistaclair'));
-  const r = runCli(['--app', app, '--json', '--compare']);
+  const r = runCli(['--run', cur.runDir, '--json']);
   assert.strictEqual(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout);
-  assert.deepStrictEqual(Object.keys(out.groups).sort(), ['current', 'new']);
+  const c = JSON.parse(r.stdout);
 
-  const c = out.groups.current;
   assert.deepStrictEqual(c.runs, ['cur001']);
   assert.strictEqual(c.workers, 3);
   assert.strictEqual(c.days, 2);                                   // 2026-01-01 to the last worker exit, 2026-01-03
@@ -181,29 +176,34 @@ test('--app --json: every number, per method', () => {
   assert.deepStrictEqual(c.statusMessages.map(m => m.id), ['p1']); // only a short owner prompt that asks
   assert.strictEqual(c.statusMessagesPerDay, 0.5);
 
-  const n = out.groups.new;
-  assert.deepStrictEqual(n.runs, ['new001']);
-  assert.strictEqual(n.days, 1);
-  assert.strictEqual(n.costUsd, 10);
-  assert.strictEqual(n.costPerDay, 10);
-  assert.strictEqual(n.commits, 2);
-  assert.strictEqual(n.costPerCommit, 5);
-  assert.strictEqual(n.medianPeakContext, 2000);
-  assert.strictEqual(n.p90PeakContext, 2000);
-  assert.strictEqual(n.firstCallContext, 800);
-  assert.strictEqual(n.restartBytes, 170);                         // RESTART.md + BOARD.md + domains/*.md
-  assert.strictEqual(n.refreshes, 1);
-  assert.strictEqual(n.doneReports, 1);
-  assert.strictEqual(n.emptyVerified, 0);
-  assert.strictEqual(n.statusMessages.length, 0);
 
-  // the compare: new against current, every measure at least 20 % lower
-  assert.strictEqual(out.compare.passesTheBar, true);
-  const row = (k) => out.compare.rows.find(x => x.key === k);
-  assert.strictEqual(row('costPerDay').passes, true);
-  assert.ok(Math.abs(row('costPerDay').change - (-25 / 35)) < 1e-9);
-  assert.strictEqual(row('restartBytes').passes, true);
-  assert.strictEqual(row('runJsonBytes').passes, true);
+  // nothing was written into the app
+  assert.deepStrictEqual(snapshot(path.join(app, '.vistaclair')), before);
+});
+
+test('--app --json: every run pooled, also one whose run.json carries a method', () => {
+  const { app, two } = fixtureApp();
+  const before = snapshot(path.join(app, '.vistaclair'));
+  const r = runCli(['--app', app, '--json']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const p = JSON.parse(r.stdout);
+  assert.deepStrictEqual(p.runs, ['cur001', 'two001']);
+  assert.strictEqual(p.workers, 4);
+  assert.strictEqual(p.days, 3);
+  assert.strictEqual(p.costUsd, 80);
+  assert.strictEqual(p.costPerDay, 80 / 3);
+  assert.strictEqual(p.commits, 4);
+  assert.strictEqual(p.costPerCommit, 20);
+  assert.strictEqual(p.medianPeakContext, 5005);                   // peaks 2000, 3000, 7010, 9000
+  assert.strictEqual(p.p90PeakContext, 9000);
+  assert.strictEqual(p.firstCallContext, 1251);                    // firsts 800, 1000, 1502, 2000
+  assert.strictEqual(p.restartBytes, 260);                         // the mean of 350 and 170
+  assert.strictEqual(p.runJsonBytes, (fs.statSync(path.join(app, '.vistaclair', 'orchestrator', 'cur001', 'run.json')).size + fs.statSync(path.join(two.runDir, 'run.json')).size) / 2);
+  assert.strictEqual(p.refreshes, 4);
+  assert.strictEqual(p.doneReports, 4);
+  assert.strictEqual(p.emptyVerified, 2);
+  assert.deepStrictEqual(p.statusMessages.map(m => m.id), ['p1']);
+  assert.strictEqual(p.statusMessagesPerDay, 1 / 3);
 
   // nothing was written into the app
   assert.deepStrictEqual(snapshot(path.join(app, '.vistaclair')), before);
@@ -213,24 +213,13 @@ test('--run prints one run as text, with the listed status messages', () => {
   const { cur } = fixtureApp();
   const r = runCli(['--run', cur.runDir]);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Method: current/);
+  assert.match(r.stdout, /^Runs: cur001   workers: 3   days: 2\.0/);
   assert.match(r.stdout, /cost per day\s+\$35\.00/);
   assert.match(r.stdout, /cost per landed commit\s+\$35\.00 over 2 commits/);
   assert.match(r.stdout, /worker peak context, median\s+7k tokens/);
   assert.match(r.stdout, /bytes read at an orchestrator restart\s+350 B/);
   assert.match(r.stdout, /empty "verified"\s+2 of 3/);
   assert.match(r.stdout, /asking for status\s+1\n\s+2026-01-01T05:00\s+what's the status\?/);
-  assert.doesNotMatch(r.stdout, /Method: new/);
-});
-
-test('--compare in text: the verdict per measure and the overall line', () => {
-  const { app } = fixtureApp();
-  const r = runCli(['--app', app, '--compare']);
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Method: current/);
-  assert.match(r.stdout, /Method: new/);
-  assert.match(r.stdout, /cost per day\s+35 -> 10 \(-71\.4 %\)\s+passes the bar/);
-  assert.match(r.stdout, /The new method passes the bar\./);
 });
 
 test('--repo overrides the repository the commits are counted in', () => {
@@ -238,21 +227,7 @@ test('--repo overrides the repository the commits are counted in', () => {
   const other = path.join(app, 'other-repo');
   makeRepo(other, ['2026-01-05T10:00:00Z', '2026-01-06T10:00:00Z', '2026-01-07T10:00:00Z', '2026-01-08T10:00:00Z']);
   const out = JSON.parse(runCli(['--run', cur.runDir, '--repo', other, '--json']).stdout);
-  assert.strictEqual(out.groups.current.commits, 4);
-});
-
-test('the bar: 19 % better does not pass, 20 % does; a worse measure fails the whole', () => {
-  const g = (v) => ({ costPerDay: v, costPerCommit: v, medianPeakContext: v, p90PeakContext: v, firstCallContext: v, restartBytes: v, runJsonBytes: v, statusMessagesPerDay: 0 });
-  assert.strictEqual(compare({ current: g(100), new: g(81) }).rows[0].passes, false);
-  assert.strictEqual(compare({ current: g(100), new: g(80) }).rows[0].passes, true);
-  assert.strictEqual(compare({ current: g(100), new: g(80) }).passesTheBar, true);
-  const worse = { ...g(50), costPerCommit: 120 };
-  const c = compare({ current: g(100), new: worse });
-  assert.strictEqual(c.passesTheBar, false);
-  assert.strictEqual(c.rows.find(r => r.key === 'costPerCommit').passes, false);
-  // a measure that is zero in the current method is not judged
-  assert.strictEqual(c.rows.find(r => r.key === 'statusMessagesPerDay').passes, null);
-  assert.strictEqual(compare({ current: g(100) }), null);
+  assert.strictEqual(out.commits, 4);
 });
 
 test('errors: unreadable run, no arguments', () => {
@@ -261,4 +236,5 @@ test('errors: unreadable run, no arguments', () => {
   assert.strictEqual(runCli(['--app', empty]).status, 1);
   assert.strictEqual(runCli([]).status, 2);
   assert.strictEqual(runCli(['--bogus']).status, 2);
+  assert.strictEqual(runCli(['--app', empty, '--compare']).status, 2);
 });
