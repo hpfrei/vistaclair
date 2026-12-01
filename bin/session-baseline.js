@@ -64,13 +64,39 @@ function readJsonl(file) {
   return out;
 }
 
+// A returned-after-idle call: more than IDLE_MS after the call before it,
+// which had more than IDLE_MIN_CTX tokens of context, and read under half of
+// that from the cache.
+const IDLE_MS = 3600000;
+const IDLE_MIN_CTX = 30000;
+
+// A Bash command that runs a file under tools/ of the launch directory `cwd`:
+// `tools/x.sh`, `bash tools/x.sh`, `node <cwd>/tools/x.mjs` ... (a path of
+// another directory does not count).
+const TOOL_RUN_RE = /(?:^|[\s;&|(`"'])((?:[^\s;&|()`"']*\/)?tools\/[^\s;&|()`"']+\.(?:sh|mjs|js|py))(?=$|[\s;&|)`"'])/g;
+function runsTool(cmd, cwd) {
+  TOOL_RUN_RE.lastIndex = 0;
+  let m;
+  while ((m = TOOL_RUN_RE.exec(cmd))) {
+    const p = m[1];
+    if (p.startsWith('tools/') || p.startsWith('./tools/')) return true;
+    if (cwd && p.startsWith(cwd.replace(/\/+$/, '') + '/tools/')) return true;
+  }
+  return false;
+}
+
 const ctxOf = (u) => (u ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0);
 
 // One transcript: peak and first-call context of the session's own assistant
 // messages (a sub-agent's carry parent_tool_use_id), compactions, done reports.
-function scanTranscript(file) {
-  const r = { exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {} };
-  const seenReports = new Set();
+function scanTranscript(file, { cwd = null } = {}) {
+  const r = {
+    exists: fileSize(file) > 0, peak: 0, first: 0, compactions: 0, doneReports: 0, emptyVerified: 0, cost: 0, bySess: {},
+    toolRuns: 0, modelCalls: 0, toolCalls: 0, toolCallsInCalls: 0, singleToolCalls: 0, idleReturns: 0, idleRewritten: 0,
+  };
+  const seenReports = new Set(), seenRuns = new Set(), seenTools = new Set();
+  // main-thread model calls by message id: { sess, ts, tools (ids), usage (max of each field) }
+  const calls = new Map();
   eachLine(file, (line) => {
     const isAsst = line.includes('"type":"assistant"');
     const isCompact = line.includes('compact_boundary');
@@ -88,7 +114,27 @@ function scanTranscript(file) {
     }
     if (s.type !== 'assistant' || !s.message) return;
     const content = Array.isArray(s.message.content) ? s.message.content : [];
+    // commands that run a tool file, in the session's own messages and its sub-agents'
+    if (line.includes('tools/')) {
+      for (const b of content) {
+        if (b && b.type === 'tool_use' && b.name === 'Bash' && b.input && typeof b.input.command === 'string' && !seenRuns.has(b.id) && runsTool(b.input.command, cwd)) {
+          seenRuns.add(b.id);
+          r.toolRuns++;
+        }
+      }
+    }
     if (s.parent_tool_use_id) return;
+    {
+      const id = s.message.id || null;
+      const u = s.message.usage || {};
+      const key = id ? `${o.sessId || ''}:${id}` : null;
+      let c = key ? calls.get(key) : null;
+      if (!c) { c = { sess: o.sessId || '', ts: Number(o.ts) || null, tools: new Set(), usage: { cr: 0, cc: 0, ctx: 0 } }; if (key) calls.set(key, c); else calls.set(`anon${calls.size}`, c); }
+      for (const b of content) if (b && b.type === 'tool_use' && b.id) c.tools.add(b.id);
+      c.usage.cr = Math.max(c.usage.cr, u.cache_read_input_tokens || 0);
+      c.usage.cc = Math.max(c.usage.cc, u.cache_creation_input_tokens || 0);
+      c.usage.ctx = Math.max(c.usage.ctx, ctxOf(u));
+    }
     const c = ctxOf(s.message.usage);
     if (c > 0) { if (!r.first) r.first = c; if (c > r.peak) r.peak = c; }
     for (const b of content) {
@@ -100,6 +146,21 @@ function scanTranscript(file) {
     }
   });
   r.cost = Object.values(r.bySess).reduce((a, b) => a + b, 0);
+  // model calls: tool calls per call, and the returns after a long idle (per session id)
+  const prev = {};
+  for (const c of calls.values()) {
+    if (!c.usage.ctx) continue;
+    r.modelCalls++;
+    const n = [...c.tools].filter(t => !seenTools.has(t)).length;
+    c.tools.forEach(t => seenTools.add(t));
+    if (n) { r.toolCallsInCalls++; r.toolCalls += n; if (n === 1) r.singleToolCalls++; }
+    const p = prev[c.sess];
+    if (p && p.ctx > IDLE_MIN_CTX && c.usage.cr < p.ctx / 2 && c.ts && p.ts && c.ts - p.ts > IDLE_MS) {
+      r.idleReturns++;
+      r.idleRewritten += c.usage.cc;
+    }
+    prev[c.sess] = { ctx: c.usage.ctx, ts: c.ts };
+  }
   return r;
 }
 
@@ -139,11 +200,14 @@ function measureRun(runDir, opts = {}) {
   // transcripts
   const peaks = [], firsts = [];
   let workerCost = 0, workerCompactions = 0, doneReports = 0, emptyVerified = 0, transcripts = 0;
+  const calls = { toolRuns: 0, modelCalls: 0, toolCalls: 0, toolCallsInCalls: 0, singleToolCalls: 0, idleReturns: 0, idleRewritten: 0 };
+  const addCalls = (t) => { for (const k of Object.keys(calls)) calls[k] += t[k] || 0; };
   const dailyCost = {};
   const stamps = [Date.parse(run.createdAt), Date.parse(run.refreshedAt)];
   for (const w of workers) {
     const dir = (w.sessionDir && fs.existsSync(w.sessionDir)) ? w.sessionDir : path.join(sessionsRoot, w.name || '');
-    const t = scanTranscript(path.join(dir, 'transcript.jsonl'));
+    const t = scanTranscript(path.join(dir, 'transcript.jsonl'), { cwd: w.cwd });
+    addCalls(t);
     if (t.exists) transcripts++;
     if (t.peak) peaks.push(t.peak);
     if (t.first) firsts.push(t.first);
@@ -157,7 +221,8 @@ function measureRun(runDir, opts = {}) {
     stamps.push(Date.parse(w.launchedAt), Date.parse(w.exitedAt), Date.parse(w.closedAt), Date.parse(w.lastReport && w.lastReport.at));
   }
   // the orchestrator's own sessions: the highest total of each session id
-  const orch = scanTranscript(path.join(orchDir, 'transcript.jsonl'));
+  const orch = scanTranscript(path.join(orchDir, 'transcript.jsonl'), { cwd: run.root });
+  addCalls(orch);
   const totalCost = workerCost + orch.cost;
 
   const start = Date.parse(run.createdAt);
@@ -197,6 +262,7 @@ function measureRun(runDir, opts = {}) {
     compactions: workerCompactions + (orch.exists ? orch.compactions : (Number(run.compactions) || 0)),
     doneReports,
     emptyVerified,
+    ...calls,
     ownerMessages: messages.filter(m => m.kind === 'prompt').length,
     statusMessages,
   };
@@ -215,6 +281,7 @@ function aggregate(runs) {
   const done = runs.reduce((a, r) => a + r.doneReports, 0);
   const empty = runs.reduce((a, r) => a + r.emptyVerified, 0);
   const sum = (k) => runs.reduce((a, r) => a + r[k], 0);
+  const toolCallsInCalls = sum('toolCallsInCalls');
   return {
     runs: runs.map(r => r.runId),
     workers: sum('workers'),
@@ -233,6 +300,13 @@ function aggregate(runs) {
     compactions: sum('compactions'),
     doneReports: done,
     emptyVerified: empty,
+    toolRuns: sum('toolRuns'),
+    modelCalls: sum('modelCalls'),
+    toolCalls: sum('toolCalls'),
+    toolCallsPerCall: toolCallsInCalls ? sum('toolCalls') / toolCallsInCalls : null,
+    singleToolShare: toolCallsInCalls ? sum('singleToolCalls') / toolCallsInCalls : null,
+    idleReturns: sum('idleReturns'),
+    idleRewrittenTokens: sum('idleRewritten'),
     statusMessages: runs.flatMap(r => r.statusMessages),
     statusMessagesPerDay: days ? runs.reduce((a, r) => a + r.statusMessages.length, 0) / days : 0,
   };
@@ -261,6 +335,9 @@ function render(g) {
   row('worker restarts', fmtNum(g.workerRestarts));
   row('compactions', fmtNum(g.compactions));
   row('done reports with an empty "verified"', `${g.emptyVerified} of ${g.doneReports}`);
+  row('tool runs (a file under tools/)', String(g.toolRuns));
+  row('tool calls per model call', g.toolCallsPerCall == null ? 'n/a' : `${g.toolCallsPerCall.toFixed(2)} over ${g.toolCalls} tool calls in the model calls that use a tool; ${Math.round(g.singleToolShare * 100)}% carry exactly one`);
+  row('returns after over 60 min idle', `${g.idleReturns}, ${fmtTok(g.idleRewrittenTokens)} re-written`);
   row('owner messages asking for status', String(g.statusMessages.length));
   for (const m of g.statusMessages) L.push(`      ${String(m.at || '').slice(0, 16)}  ${m.text}`);
   return L.join('\n');

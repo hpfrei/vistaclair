@@ -173,6 +173,7 @@ const agyConfig = require('./agy-worker-config');
 const agyAuth = require('./agy-auth');
 const { createSessionPrefs } = require('./session-prefs');
 const { launchDirOf } = require('./launch-dir');
+const { toolsBlock, withTools } = require('./session-tools');
 const { resolveAgyModel, isAgyModelName, agyNamesText, NEON_MODEL } = require('./agy-session');
 
 // How many workers of a run may run at once: run.maxWorkers, set by the owner
@@ -431,7 +432,7 @@ function maxWorkersOf(run) {
 }
 
 // `hosts`: the host provider's machines (hostList); none → no remote rule.
-function orchestratorCard(run, { hosts = [], agyModels = null } = {}) {
+function orchestratorCard(run, { hosts = [], agyModels = null, tools = '' } = {}) {
   const dir = orchestratorDir(run);
   const remote = hosts.length
     ? `Remote workers: launch_cli \`host\` runs a worker on another machine: ${hosts.map(h => `\`${h.name}\`${h.available ? '' : ` (unavailable now: ${h.reason || 'no reason given'})`}`).join(', ')}. The owner approves each remote launch on a card first (the platform, not a question for you), so launch_cli returns at once (state pending-approval) and a "remote" event says when it started or why not. It runs in an app's directory there (\`app\`, default the run's app); give no cwd, isolation, area or tools. It reports and takes SendMessage like any worker; close_worker or end_run stops it. It cannot be resumed: launch a new one with its brief and last report.`
@@ -442,8 +443,8 @@ function orchestratorCard(run, { hosts = [], agyModels = null } = {}) {
   // [heading, rules[]]; rules are numbered through the card.
   const groups = [
     ['A. Ground rules', [
-      `You coordinate; workers do the work. Never edit code or project files. You write only TODO.md, NOTES.md and ARCHIVE.md in ${dir} (edits elsewhere are blocked). Reading, searching and read-only commands are fine; run at most ${MAX_SUBAGENTS} read-only subagents at once, never to edit code.`,
-      `All work goes to workers through \`launch_cli\` (mcp__orchestrator__launch_cli). It takes title (short name, no wN- prefix; required), task (the full brief; required), area (files/dirs/globs it will change; give it in every run, also isolation none), model, isolation, after, cwd, tools (and host/app for remote workers) — not the Agent tool's name/prompt/description. At most ${maxWorkersOf(run)} workers run at once (the owner may change it; an "[orchestration]" event says so). Extra launches queue and start when a slot frees; \`after\` (workers or queue ids) orders them; \`closeWhenDone: true\` closes a worker once it is done, landed and clean, and a finished, landed, clean idle worker may be closed to make room. A follow-up for a running worker goes by SendMessage, never a relaunch. After a refresh or compaction, load launch_cli's schema (ToolSearch "select:mcp__orchestrator__launch_cli") before the first launch.`,
+      `You coordinate; workers do the work. Never edit code or project files. You write only TODO.md, NOTES.md and ARCHIVE.md in ${dir} (edits elsewhere are blocked). Reading, searching and read-only commands are fine; run at most ${MAX_SUBAGENTS} read-only subagents at once, never to edit code. Commands that do not depend on each other go in one message (several tool calls at once), reads and searches above all.`,
+      `All work goes to workers through \`launch_cli\` (mcp__orchestrator__launch_cli). It takes title (short name, no wN- prefix; required), task (the full brief; required), area (files/dirs/globs it will change; give it in every run, also isolation none), model, isolation, after, cwd, tools (and host/app for remote workers) — not the Agent tool's name/prompt/description. At most ${maxWorkersOf(run)} workers run at once (the owner may change it; an "[orchestration]" event says so). Extra launches queue and start when a slot frees; \`after\` (workers or queue ids) orders them; \`closeWhenDone: true\` closes a worker once it is done, landed and clean, and a finished, landed, clean idle worker may be closed to make room. A follow-up for a running worker goes by SendMessage, never a relaunch. A step that only runs listed helper tools goes to a haiku worker (isolation none). After a refresh or compaction, load launch_cli's schema (ToolSearch "select:mcp__orchestrator__launch_cli") before the first launch.`,
     ]],
     ['B. Memory', [
       'NOTES.md holds the current spec only (aim for about 10 KB): open work, decisions in force with their reasons (owner decisions word for word), promises to the owner, the next step. Replace an overridden decision; never add below it.',
@@ -472,7 +473,7 @@ function orchestratorCard(run, { hosts = [], agyModels = null } = {}) {
       'During a live test the owner talks to the worker directly; it sends you one summary at the end, including the owner\'s decisions. Update NOTES.md and tell the other affected workers.',
     ]],
     ['G. Worker lifecycle', [
-      'A worker going the wrong way: `stop_worker` ends its turn and leaves it idle; then SendMessage it or close_worker it. A paused worker: `resume_worker` ("continue" keeps its context; "fresh" starts clean from its brief and notes), never a relaunch. Close finished workers you won\'t reuse with `close_worker` or `closeWhenDone` at launch (they stay listed and resumable). A defect or follow-up in a worker\'s own deliverable goes back to that worker with resume_worker ("continue" if its context is under ~150k tokens, else "fresh"), not to a new worker; unrelated work goes to a new worker.',
+      'A worker going the wrong way: `stop_worker` ends its turn and leaves it idle; then SendMessage it or close_worker it. A paused worker: `resume_worker` ("continue" keeps its context; "fresh" starts clean from its brief and notes), never a relaunch. Close finished workers you won\'t reuse with `close_worker` or `closeWhenDone` at launch (they stay listed and resumable). A defect or follow-up in a worker\'s own deliverable goes back to that worker with resume_worker ("continue" if its context is under ~150k tokens, else "fresh"), not to a new worker; unrelated work goes to a new worker. A worker idle for over an hour re-writes its whole context on its next turn: above about 100k tokens of context (`list_workers` shows "idle 2 h, 180k"), a follow-up goes by resume_worker "fresh", unless it needs what only its context holds.',
       ...(remote ? [remote] : []),
     ]],
     ['H. The owner', [
@@ -488,12 +489,13 @@ function orchestratorCard(run, { hosts = [], agyModels = null } = {}) {
     '',
     `You are the ORCHESTRATOR of a multi-session run. Your cross-session address is \`${run.orchestrator}\`. These instructions stay in force for the whole session, including after any compaction.`,
     ...rules,
+    ...(tools ? ['', tools] : []),
   ].join('\n');
 }
 
 function workerCard(run, worker) {
   const where = worker.branch
-    ? `You work in a git worktree at ${worker.cwd} on branch \`${worker.branch}\`. Commit your work on this branch before you report "done" (links the server made to the main checkout's dependencies are not yours to commit); your done report lands it: the server rebases it onto \`${worker.base || 'its base'}\`, runs the repo's check and merges it. If something stops the landing, a "[vistaclair landing]" message (or the report's answer) says what to fix: fix it, commit, and report done again.${worker.worktree?.gap ? ` ${landing.gapSentence(worker.worktree.gap)}` : ''}`
+    ? `You work in a git worktree at ${worker.cwd} on branch \`${worker.branch}\`. Commit your work on this branch before you report "done" (not the links the server made to the main checkout's dependencies); your done report lands it: the server rebases it onto \`${worker.base || 'its base'}\`, runs the repo's check and merges it. If something stops the landing, a "[vistaclair landing]" message (or the report's answer) says what to fix: fix it, commit, and report done again.${worker.worktree?.gap ? ` ${landing.gapSentence(worker.worktree.gap)}` : ''}`
     : `Your working directory is ${worker.cwd}. Other workers share it: touch only the files your brief names.`;
   return [
     `# Role: worker \`${worker.name}\` — orchestration run ${run.runId}`,
@@ -503,16 +505,20 @@ function workerCard(run, worker) {
     'Rules',
     `1. Report to the orchestrator only when you are done, failed, blocked (name whom you wait for and what) or paused, with the \`report\` tool (mcp__orchestrator__report): summary, filesChanged, verified (the command you ran and its result in one line, or "none: <why>") and open. The report is the LAST action of the turn: work, check, commit, then report. No "started" or progress reports. A turn ends only after one of these reports in that turn, or a message to the orchestrator; never end a turn waiting on someone. Their message starts your next turn. Your TODO.md rows are your steps (short descriptions, detail in NOTES.md); the orchestrator reads them.`,
     `2. Subagents, at most ${MAX_SUBAGENTS} running at once (your brief may narrow this list): \`runner\` (Haiku) for commands, logs, screenshots and installs; it returns a conclusion plus an excerpt. \`explorer\` (Sonnet, read-only) for searches across many files; use it rather than the built-in Explore. \`coder\` (Sonnet) for code changes, one at a time; you don't edit files while it runs. \`architect\` (Opus) for hard problems and escalation. Do small edits and single lookups yourself. A subagent's summary is trusted: do not repeat its checks.`,
-    '3. Escalation: give the coder the objective check from your brief. After 2 failed attempts it returns a failure packet (what it tried, the diff, the failing output). Give that packet once to the architect. If the architect fails too, report failed or blocked with the packet. Never hand your whole task to the architect; only a sub-task marked "hard" goes to it. A hard whole task is yours: work in your main thread, delegate mechanical steps to runner, surveys to explorer. Before you report done, run the check yourself.',
+    '3. Escalation: give the coder the objective check from your brief. After 2 failed attempts it returns a failure packet. Give that packet once to the architect. If the architect fails too, report failed or blocked with the packet. Never hand your whole task to the architect; only a sub-task marked "hard" goes to it. A hard whole task is yours: work in your main thread, delegate mechanical steps to runner, surveys to explorer. Before you report done, run the check yourself.',
     '4. A fix for something the owner saw: first reproduce it offline from the owner\'s evidence, and prove the fix with a check that fails without it, before any device build. Not reproducible: report blocked and say why.',
     '5. Stay within your brief. If the scope must grow, ask the orchestrator.',
     '6. Peers: message only the peers your brief names, about what it names. Send on every outcome (success and failure). While you wait, report blocked naming the peer.',
     `7. Messages from \`${run.orchestrator}\`, or typed by the owner straight into this session, are new instructions: first bring TODO.md and NOTES.md in line with them (rewrite the affected rows, replace the decisions they override), then act. Pass an owner instruction the orchestrator did not send on to it (SendMessage, or in your next report). In a live test, work with the owner directly and send the orchestrator one summary at the end, including every decision or requirement change the owner made.${run.mirror ? ` Your orchestrator runs on another machine (${run.mirror.host}): your reports and your messages to it reach it there.` : ''}`,
     `8. ${where}`,
-    `9. Where the instructions above this card tell the session to ask the user, ask \`${run.orchestrator}\` instead (SendMessage, report "blocked"). Project-wide finishing steps they ask for (a check that rewrites shared files, a docs update) are yours only when your brief assigns them; otherwise list what they need in your "done" report. Anything only the owner can do (Stop→Start, Build, Make live, Rebuild client, an approval) or decide goes into report's \`ownerItems\` ({ what, why, kind: "action" | "decision", options, recommended }), never only in prose: it lands on the owner's "your turn" checklist, and you are told when the owner has done or decided it.`,
-    `10. A shared machine resource (GPU, a memory-heavy job) is taken with a lock, not by message: run the command as \`node ${path.join(__dirname, '..', 'bin', 'vistaclair-lock.js')} <name> -- <cmd>\` (\`-s\` for a shared hold; names are [a-z0-9._-]; it waits its turn and releases when the command exits).`,
+    `9. Where the instructions above this card tell the session to ask the user, ask \`${run.orchestrator}\` instead (SendMessage, report "blocked"). Project-wide finishing steps they ask for (a check that rewrites shared files, a docs update) are yours only when your brief assigns them; otherwise list what they need in your "done" report. Anything only the owner can do (Stop→Start, Build, Make live, Rebuild client, an approval) or decide goes into report's \`ownerItems\`, never only in prose: it lands on the owner's "your turn" checklist.`,
+    `10. A shared machine resource (GPU, a memory-heavy job) is taken with a lock, not by message: run the command as \`node ${path.join(__dirname, '..', 'bin', 'vistaclair-lock.js')} <name> -- <cmd>\` (\`-s\` for a shared hold; it waits its turn).`,
     `11. Keep context small (aim under ~150k): clip command output (\`| tail -40\`, grep), read big files in slices, batch independent tool calls in one turn, send multi-file surveys to parallel explorers and long builds or gate runs to runner.${worker.engine === 'agy' ? '' : ' A wait over ~50 min: run it in the background so its exit wakes you, ending that command at 50 min so you wake at least that often; never sit idle past an hour or poll every few minutes (each re-bills your whole context).'}`,
     '12. If the task looks unnecessary, mismatched to the use case, more complex than needed, or a simpler route exists, say so in one message to the orchestrator, then continue with the part that is safe either way.',
+    '13. Helper tools in `tools/` (listed below when present):',
+    '- Use a listed tool before typing its steps; a procedure you run twice becomes one; report new tools.',
+    '- A tool\'s first line is a comment saying what it does; it prints at most ~20 lines (pass or fail), writes full output to a file it names, exits non-zero on failure.',
+    '- Secrets come from the environment, never typed in a command; a broken tool is fixed, not bypassed.',
   ].join('\n');
 }
 
@@ -1061,7 +1067,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
 
   // What an orchestrator's card is drawn from (the current card reads hosts and agyModels).
   function cardOpts(run) {
-    return { hosts: hostList(), agyModels: agyLiveIds(), maxWorkers: maxWorkersOf(run), workerModels: WORKER_MODELS };
+    return { hosts: hostList(), agyModels: agyLiveIds(), maxWorkers: maxWorkersOf(run), workerModels: WORKER_MODELS, tools: toolsBlock(run.root) };
   }
 
   // An agy orchestrator's launch settings over the Claude ones: the engine,
@@ -2105,7 +2111,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // restart, so the restart keeps its address, role card and folder. `write`
   // false: nothing written (a check before the launch).
   function workerSettings(run, worker, { write = true } = {}) {
-    const card = workerCard(run, worker);
+    const card = withTools(workerCard(run, worker), worker.cwd);
     // The lean prompt (when the caller gave one) is the default; a worker
     // launched with profile "full" gets the orchestrator's full prompt.
     const workerPrompt = worker.profile === 'full' ? run.base.appendSystemPrompt : (run.base.workerAppendSystemPrompt || run.base.appendSystemPrompt);
@@ -2212,6 +2218,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // exactly those workers instead of the lines. The GUI reads describeRun
   // itself (GET /run), never this.
   const LIST_SUMMARY = 100;      // chars of a running worker's last report in its line
+  const IDLE_SHOWN_MIN = 10;     // a worker idle for less than this shows no idle time (its cache is warm)
   const LIST_SUMMARY_GONE = 40;  // ... of a closed, stopped or exited worker's
 
   function listWorkers(instanceId, { detail } = {}) {
@@ -2235,7 +2242,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         ...header,
         queue: d.queue.map(q => ({ id: q.id, position: q.position, title: q.title, waitingFor: q.waitingFor, ...(q.after.length ? { after: q.after } : {}) })),
         workers: d.workers.map(w => shortWorker(run, w)),
-        note: 'workers: one line each, "address | state | model | last report | [branch, when not orch/<runId>/<id> |] landing". Full entries (paths of TODO.md and NOTES.md, brief, progress, cost): list_workers({ detail: ["<address or id>", …] }) or detail "open" (every running or paused worker).',
+        note: 'workers: one line each, "address | state [idle time, context of an idle or stopped worker] | model | last report | [branch, when not orch/<runId>/<id> |] landing". Full entries (paths of TODO.md and NOTES.md, brief, progress, cost): list_workers({ detail: ["<address or id>", …] }) or detail "open" (every running or paused worker).',
       };
     }
     const picked = [];
@@ -2256,6 +2263,20 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     };
   }
 
+  // "idle 2 h, 180k" for a worker that is idle or not running, when the
+  // server knows its last activity; the context is the live one, else the
+  // most it has had (w.contextPeak). Busy and awaiting workers: ''.
+  function idleText(w) {
+    if (w.running && w.state !== 'idle') return '';
+    const at = Date.parse(w.lastActivityAt || '');
+    if (!Number.isFinite(at)) return '';
+    const min = Math.max(0, Math.round((Date.now() - at) / 60000));
+    if (min < IDLE_SHOWN_MIN) return '';
+    const span = min < 60 ? `${min} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
+    const tokens = w.context?.tokens || w.contextPeak || 0;
+    return `idle ${span}${tokens > 0 ? `, ${Math.round(tokens / 1000)}k` : ''}`;
+  }
+
   // One worker's line for list_workers.
   function shortWorker(run, w) {
     const gone = !w.running && !w.paused;
@@ -2265,7 +2286,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const landed = !w.branch ? '' : !l ? '' : l.state === 'not-landed' ? `NOT LANDED${l.reason ? ` (${clip(l.reason, 60)})` : ''}` : `${l.state}${l.undone ? ' (undone)' : ''}${l.current === false ? ' (older report)' : ''}`;
     const branch = w.branch && w.branch !== `orch/${run.runId}/${w.id}` ? `branch ${w.branch}` : '';
     const flags = [w.turnStopped ? 'stopped turn' : '', w.available ? 'can close' : '', w.closeWhenDone && !w.closed ? 'closeWhenDone' : '', w.host ? `host ${w.host}` : ''].filter(Boolean).join(', ');
-    return [w.name, flags ? `${w.state} (${flags})` : w.state, w.model || '-', last, branch, landed].filter((x, i) => i < 4 || x).join(' | ');
+    const idle = idleText(w);
+    const stateText = [idle && w.state !== 'idle' ? `${w.state}, ${idle}` : (idle || w.state), flags ? `(${flags})` : ''].filter(Boolean).join(' ');
+    return [w.name, stateText, w.model || '-', last, branch, landed].filter((x, i) => i < 4 || x).join(' | ');
   }
 
   function compactWorker(w) {
