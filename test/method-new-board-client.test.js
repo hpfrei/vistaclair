@@ -185,7 +185,7 @@ test('a full run: groups in order, every card kind drawn from the fixture', () =
   assert.strictEqual(byClass(body, 'mboard-card-domain').length, 2);
   // orchestrator card: note, owner items, to-look-at
   const orch = byClass(body, 'mboard-card-orch')[0];
-  assert.deepStrictEqual(byClass(orch, 'mboard-clbl').map(textOf), ['Orchestrator note', 'Owner items · 1', 'To look at · 1']);
+  assert.deepStrictEqual(byClass(orch, 'mboard-clbl').map(textOf), ['Orchestrator note', 'Owner items · 1', 'To look at · 1', 'Tools · 0']);
   for (const t of ['the orchestrator note', 'q-1', 'Which colour?', 'blocks r-b', 'r-old', 'check the margins', 'closed 2026-11-30']) assert.ok(textOf(orch).includes(t), t);
   // row card
   const a = byClass(body, 'mboard-card-row')[0];
@@ -439,4 +439,142 @@ test('hook: without the view script a run of method new changes nothing in the p
   assert.strictEqual(p.panelEl.children.length, 1);
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'sdk-panel.js'), 'utf8');
   assert.strictEqual((src.match(/methodViews/g) || []).length, 1, 'one hook');
+});
+
+// ---- the tools of the orchestrator and of the domains ---------------------------
+
+const LONG_RUN = `node tools/${'x'.repeat(400)}.js --all`;
+function toolsRun() {
+  const run = fullRun();
+  run.board.tools = [
+    { key: 'o-tool', what: 'lists the board', run: 'node o.js', kind: 'script', where: '', at: '2026-11-29T10:00:00Z', checkMe: false },
+  ];
+  run.domains[0].tools = [
+    { key: 't-build', what: `builds ${EVIL}`, run: LONG_RUN, kind: 'script', where: '', at: '2026-11-30T08:15:00Z', checkMe: false },
+    { key: 't-app', what: 'asks the app', run: 'app_tool {}', kind: 'app', where: 'mail_send', at: '', checkMe: true },
+  ];
+  run.workers[1].domain = 'api';   // the loose session w2 works in the domain with tools
+  return run;
+}
+
+test('tools: the orchestrator card and a domain card draw keys, what, run line, kind, check me and the written date', () => {
+  const ctx = setup();
+  const body = opened(ctx, toolsRun());
+  const orch = byClass(body, 'mboard-card-orch')[0];
+  assert.deepStrictEqual(byClass(orch, 'mboard-clbl').map(textOf), ['Orchestrator note', 'Owner items · 1', 'To look at · 1', 'Tools · 1']);
+  const ot = byClass(orch, 'mboard-tool');
+  assert.strictEqual(ot.length, 1);
+  for (const t of ['o-tool', 'script', 'lists the board', 'node o.js', 'written 2026-11-29']) assert.ok(textOf(ot[0]).includes(t), t);
+  const api = byClass(body, 'mboard-card-domain')[0];
+  const labels = byClass(api, 'mboard-clbl').map(textOf);
+  assert.ok(labels.indexOf('Tools · 2') < labels.indexOf('Entries · 2'));
+  const tools = byClass(api, 'mboard-tool');
+  assert.deepStrictEqual(tools.map((t) => textOf(byClass(t, 'mboard-key')[0])), ['t-build', 't-app']);
+  for (const t of ['script', 'written 2026-11-30', `builds ${EVIL}`]) assert.ok(textOf(tools[0]).includes(t), t);
+  assert.ok(!textOf(tools[0]).includes('check me'));
+  assert.ok(!tools[0].classList.contains('mboard-entry-check'));
+  for (const t of ['app tool mail_send', 'asks the app', 'app_tool {}']) assert.ok(textOf(tools[1]).includes(t), t);
+  assert.ok(!textOf(tools[1]).includes('written'), 'no date, no chip');
+  assert.ok(tools[1].classList.contains('mboard-entry-check'));
+  assert.deepStrictEqual(byClass(tools[1], 'mboard-checkme').map(textOf), ['check me']);
+  // the run line is clipped for display, the whole line is its title
+  const runLine = byClass(tools[0], 'mboard-run')[0];
+  assert.strictEqual(runLine.title, LONG_RUN);
+  assert.ok(textOf(runLine).length <= 300 && textOf(runLine).endsWith('…'));
+  // the domain card head counts them
+  assert.ok(byClass(byClass(api, 'mboard-chead')[0], 'mboard-chip').map(textOf).includes('2 tools'));
+  assert.ok(!byClass(byClass(byClass(body, 'mboard-card-domain')[1], 'mboard-chead')[0], 'mboard-chip').map(textOf).some((x) => /tool/.test(x)));
+});
+
+test('tools: a domain without tools shows "No tools."', () => {
+  const ctx = setup();
+  const body = opened(ctx, toolsRun());
+  const ui = byClass(body, 'mboard-card-domain')[1];
+  assert.strictEqual(byClass(ui, 'mboard-tool').length, 0);
+  assert.ok(byClass(ui, 'mboard-clbl').map(textOf).includes('Tools · 0'));
+  assert.ok(textOf(ui).includes('No tools.'));
+  const body2 = opened(setup(), fullRun());   // no tools field anywhere
+  assert.ok(textOf(byClass(body2, 'mboard-card-orch')[0]).includes('No tools.'));
+});
+
+test('tools: the card of a row whose owner has tools lists them as chips; others show nothing', () => {
+  const ctx = setup();
+  const body = opened(ctx, toolsRun());
+  const a = byClass(body, 'mboard-card-row')[0];
+  const sec = byClass(a, 'mboard-csec').find((c) => /^Tools of api/.test(textOf(c)));
+  assert.ok(sec, 'the section');
+  assert.strictEqual(textOf(byClass(sec, 'mboard-clbl')[0]), 'Tools of api · 2');
+  assert.ok(sec.classList.contains('mboard-chips'));
+  const chips = byClass(sec, 'mboard-chip-mono');
+  assert.deepStrictEqual(chips.map(textOf), ['t-build', 't-app']);
+  assert.strictEqual(chips[0].title, `builds ${EVIL}\n${LONG_RUN}`);
+  assert.ok(!chips[0].classList.contains('mboard-checkme'));
+  assert.ok(chips[1].classList.contains('mboard-checkme'), 'a check me tool is marked');
+  const clbls = byClass(a, 'mboard-clbl').map(textOf);
+  assert.ok(clbls.indexOf('Domains') + 1 === clbls.indexOf('Tools of api · 2'), 'right after Domains');
+  assert.ok(!textOf(byClass(body, 'mboard-card-row')[1]).includes('Tools of'), 'the row of a domain without tools');
+});
+
+test('tools: a loose session card shows how many tools its domain has', () => {
+  const ctx = setup();
+  const body = opened(ctx, toolsRun());
+  const loose = byClass(body, 'mboard-card-session');
+  assert.strictEqual(loose.length, 1);
+  const chips = byClass(loose[0], 'mboard-chip').map(textOf);
+  assert.deepStrictEqual(chips.slice(0, 3), ['domain api', '2 tools', 'no row']);
+  assert.strictEqual(byClass(loose[0], 'mboard-chip').find((c) => textOf(c) === '2 tools').title, 't-build, t-app');
+  const body2 = opened(setup(), fullRun());
+  assert.ok(!textOf(byClass(body2, 'mboard-card-session')[0]).includes('tool'), 'a session with no domain: no chip');
+});
+
+test('tools: Remove asks first and posts the domain tool with its domain, the orchestrator tool without one', async () => {
+  let ctx = setup({ answers: okAnswers() });
+  let body = opened(ctx, toolsRun());
+  const dom = byClass(byClass(body, 'mboard-card-domain')[0], 'mboard-tool')[0];
+  await afterClick(ctx, buttons(dom, 'Remove')[0]);
+  assert.deepStrictEqual(ctx.confirms, ['Remove the tool "t-build" from api?']);
+  assert.deepStrictEqual(JSON.parse(ctx.calls[0].opts.body), { runId: 'r1', action: 'remove_tool', domain: 'api', key: 't-build' });
+  assert.strictEqual(ctx.calls[1].url, '/api/orchestration/run?runId=r1');
+
+  ctx = setup({ answers: okAnswers() });
+  body = opened(ctx, toolsRun());
+  const orchTool = byClass(byClass(body, 'mboard-card-orch')[0], 'mboard-tool')[0];
+  await afterClick(ctx, buttons(orchTool, 'Remove')[0]);
+  assert.deepStrictEqual(ctx.confirms, ['Remove the tool "o-tool" from the orchestrator\'s tools?']);
+  const sent = JSON.parse(ctx.calls[0].opts.body);
+  assert.deepStrictEqual(sent, { runId: 'r1', action: 'remove_tool', key: 'o-tool' });
+  assert.ok(!('domain' in sent));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.view._bodies.removeTool('r1', 'api', 'k'))), { runId: 'r1', action: 'remove_tool', key: 'k', domain: 'api' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.view._bodies.removeTool('r1', null, 'k'))), { runId: 'r1', action: 'remove_tool', key: 'k' });
+
+  ctx = setup({ answers: okAnswers() });
+  ctx.window.confirm = () => false;
+  body = opened(ctx, toolsRun());
+  await afterClick(ctx, buttons(byClass(body, 'mboard-card-domain')[0], 'Remove').find((b) => b.classList.contains('mboard-small') && textOf(b.parentNode).startsWith('t-build')));
+  assert.strictEqual(ctx.calls.length, 0, 'a "no" posts nothing');
+});
+
+test('a row\'s note shows on its card', () => {
+  const ctx = setup();
+  const body = opened(ctx);
+  const a = byClass(body, 'mboard-card-row')[0];
+  const sec = byClass(a, 'mboard-csec').find((c) => textOf(byClass(c, 'mboard-clbl')[0] || { textContent: '' }) === 'Note');
+  assert.ok(sec && textOf(sec).includes('half done'));
+  assert.ok(!byClass(byClass(body, 'mboard-card-row')[1], 'mboard-clbl').map(textOf).includes('Note'), 'no note, no section');
+});
+
+test('tools: text of a tool stays text (textContent only)', () => {
+  const run = toolsRun();
+  run.board.tools[0].what = EVIL;
+  run.board.tools[0].run = EVIL;
+  run.board.tools[0].key = EVIL;
+  run.domains[0].tools[1].where = EVIL;
+  const ctx = setup();
+  const body = opened(ctx, run);
+  const orch = textOf(byClass(body, 'mboard-card-orch')[0]);
+  assert.ok(orch.includes(EVIL));
+  assert.ok(textOf(byClass(body, 'mboard-card-domain')[0]).includes(`app tool ${EVIL}`));
+  assert.strictEqual(walk(ctx.doc.body).filter((c) => c.tagName === 'IMG').length, 0);
+  assert.ok(walk(ctx.doc.body).every((c) => !c.innerHTML), 'no innerHTML was set anywhere');
+  assert.ok(walk(ctx.doc.body).every((c) => !Object.keys(c.style).length), 'no inline style');
 });

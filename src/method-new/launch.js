@@ -5,11 +5,13 @@
 // Requires only the files beside it.
 //
 //   launchParams                      -> { name: JSON-schema property } (added to launch_cli's schema)
-//   launchFields(run, args, api)      -> { args, commit() }; throws an Error on a refusal
+//   launchFields(run, args, api)      -> { args, note?, commit() }; throws an Error on a refusal
+//                                        the domain's app tools join `tools` when the run may grant them (note: what was handed over or skipped)
 //                                        commit() writes the row through the board tool and answers
 //                                        the worker's method record { domain, row[, touches] }
 //
-// api = { launchDirOf(cwd), excludeFromGit(dir), addOwnerItems(run, items) } (src/orchestration.js methodApi).
+// api = { launchDirOf(cwd), excludeFromGit(dir), addOwnerItems(run, items), grantableTools(run, names, { model, engine }) }
+// (src/orchestration.js methodApi).
 
 const { openRecords, LIMITS } = require('./records');
 const tool = require('./tool');
@@ -54,6 +56,27 @@ function nextFreeKey(records) {
   let n = 1;
   while (taken.has(`r${n}`)) n += 1;
   return `r${n}`;
+}
+
+// The app tools of a domain a launch may hand its worker: { out, note } where `tools` is the list to
+// set (absent: leave as given). A name goes through the normal grant path (api.grantableTools only probes).
+function domainTools(run, domain, records, rest, api) {
+  if (given(rest.tools) && !Array.isArray(rest.tools)) return {}; // the grant path refuses its shape
+  const have = Array.isArray(rest.tools) ? rest.tools : [];
+  const list = (records.domains[domain].tools || []).filter((t) => t && t.kind === 'app' && isText(t.where)).map((t) => t.where.trim());
+  const names = [...new Set(list)].filter((n) => !have.includes(n));
+  if (!names.length) return {};
+  if (given(rest.host) && rest.host !== '') {
+    return { note: `domain "${domain}" app tools (${names.join(', ')}) are not handed to a remote worker.` };
+  }
+  if (typeof api.grantableTools !== 'function') {
+    return { note: `domain ${domain}'s app tools (not handed over): ${names.join(', ')}; pass them in tools` };
+  }
+  const { ok, skipped } = api.grantableTools(run, names, { model: rest.model, engine: rest.engine });
+  const parts = [];
+  if (ok.length) parts.push(`domain "${domain}" app tools handed over: ${ok.join(', ')}.`);
+  if (skipped.length) parts.push(`Not granted (skipped): ${skipped.map((s) => `${s.name} (${String(s.why).slice(0, 160)})`).join(', ')}.`);
+  return { ...(ok.length ? { tools: [...have, ...ok] } : {}), note: parts.join(' ') };
 }
 
 function launchFields(run, args, api) {
@@ -115,8 +138,12 @@ function launchFields(run, args, api) {
   const remote = given(rest.host) && rest.host !== '';
   if (out.closeWhenDone === undefined && !remote) out.closeWhenDone = true;
 
+  const dt = domainTools(run, domain, records, rest, api);
+  if (dt.tools) out.tools = dt.tools;
+
   return {
     args: out,
+    ...(dt.note ? { note: dt.note } : {}),
     commit() {
       const call = { action: 'row', key, ...patch, owner: domain, state: 'doing' };
       const res = tool.callTool(run, { role: 'orchestrator', worker: null }, 'board', call, api);

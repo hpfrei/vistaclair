@@ -26,12 +26,21 @@ const OWNER_ACTIONS = Object.freeze({
   decision: Object.freeze(['key', 'text', 'source']),
   remove_decision: Object.freeze(['key']),
   remove_entry: Object.freeze(['domain', 'key']),
+  remove_tool: Object.freeze(['domain', 'key']),
   looked: Object.freeze(['key']),
 });
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const str = (v) => (typeof v === 'string' ? v : '');
 const list = (v) => (Array.isArray(v) ? [...v] : []);
+
+// A script tool whose stored file is not a regular file.
+function toolGone(t) {
+  if (!t || t.kind !== 'script') return false;
+  try { return fs.statSync(t.where).isFile() !== true; } catch { return true; }
+}
+const toolView = (t) => ({ key: t.key, what: str(t.what), run: str(t.run), kind: str(t.kind), where: str(t.where), at: str(t.at), checkMe: toolGone(t) });
+const toolBullet = (t) => `- **${t.key}** ${str(t.what)} — \`${str(t.run)}\`${toolGone(t) ? ' — check me' : ''}`;
 
 const boardFile = (launchDir) => path.join(launchDir, RECORDS_DIR, 'BOARD.md');
 
@@ -55,12 +64,14 @@ function runView(run, api) {
     items: records.items.map((i) => ({ key: i.key, question: str(i.question), blocks: list(i.blocks), at: str(i.at) })),
     look: records.look.map((l) => ({ row: l.row, what: str(l.what), closedAt: str(l.closedAt) })),
     note: str(records.orchestratorNote),
+    tools: list(records.tools).map(toolView),
   };
   const domains = Object.keys(records.domains).sort().map((name) => {
     const d = records.domains[name];
     return {
       name, area: str(d.area), files: list(d.files), usedAt: str(d.usedAt),
       file: path.join(launchDir, RECORDS_DIR, 'domains', `${name}.md`),
+      tools: list(d.tools).map(toolView),
       entries: list(d.entries).map((e) => ({ key: e.key, text: str(e.text), source: str(e.source), at: str(e.at), checkMe: checkMe(e, launchDir) })),
     };
   });
@@ -95,6 +106,7 @@ function opOf(body) {
     case 'decision': return { op: 'decision.put', ...f, source: f.source === undefined ? 'owner' : f.source };
     case 'remove_decision': return { op: 'decision.remove', ...f };
     case 'remove_entry': return { op: 'entry.remove', ...f };
+    case 'remove_tool': return { op: 'tool.remove', key: f.key, ...(typeof f.domain === 'string' && f.domain ? { domain: f.domain } : {}) };
     default: return { op: 'look.remove', row: f.key };
   }
 }
@@ -168,7 +180,8 @@ function panes(run, { role, worker } = {}, api) {
       const lines = [`## Domain ${domain}`];
       if (str(d.area).trim()) lines.push(str(d.area).trim());
       const entries = list(d.entries).map((e) => `- **${e.key}** ${str(e.text)}${paren(e.source)}${checkMe(e, launchDir) ? ' — check me' : ''}`);
-      parts.push(lines.join('\n\n') + (entries.length ? `\n\n${entries.join('\n')}` : ''));
+      const tools = list(d.tools).map(toolBullet);
+      parts.push(lines.join('\n\n') + (entries.length ? `\n\n${entries.join('\n')}` : '') + (tools.length ? `\n\n### Tools\n\n${tools.join('\n')}` : ''));
     }
     return {
       rows: row ? [paneRow(row)] : [],
@@ -182,6 +195,7 @@ function panes(run, { role, worker } = {}, api) {
 
   const sections = [];
   if (str(records.orchestratorNote).trim()) sections.push(`## Orchestrator note\n\n${str(records.orchestratorNote).trim()}`);
+  if (list(records.tools).length) sections.push(`## Your tools\n\n${list(records.tools).map(toolBullet).join('\n')}`);
   if (records.decisions.length) {
     sections.push(`## Decisions in force\n\n${records.decisions.map((x) => `- **${x.key}** ${str(x.text)}${paren(x.source, day(x.at))}`).join('\n')}`);
   }

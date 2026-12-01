@@ -40,6 +40,7 @@ function orchestratorCard(run, { hosts = [], maxWorkers = 5, workerModels = CLAU
     '',
     'State',
     '- Read .cli_sessions/BOARD.md and the domains its open rows name first; after a refresh, the seed first.',
+    '- Tools: repetitive work becomes a tool of its domain; its workers get it first, keep it working. Yours (status reads, landing checks): board tool, no domain; end of BOARD.md. A row needing a missing tool makes it, or its own row does. A domain\'s app tools reach its workers without `tools` (the launch names any not granted). A script others (sessions, apps, the assistant) should call becomes an app tool the app\'s way; record kind "app".',
     '- Write the board only through the `board` tool (mcp__orchestrator__board). An edited .md file is overwritten.',
     '- One key per topic: the same key replaces the old text. Remove what is no longer true; keep only what helps the next session.',
     '- Over a limit the tool answers "shorten or replace": do that.',
@@ -54,7 +55,7 @@ function orchestratorCard(run, { hosts = [], maxWorkers = 5, workerModels = CLAU
     `6. Rows that do not wait on each other run at the same time, up to ${maxWorkers} workers; order the rest with \`after\`.`,
     '',
     'Workers',
-    `- Worker models (launch_cli \`model\`): ${workerModels.join(', ')}. haiku for mechanical rows, sonnet for most rows, opus for hard design.`,
+    `- Worker models (launch_cli \`model\`): ${workerModels.join(', ')}. haiku for mechanical rows and rows that only run tools, sonnet for most rows, opus for hard design.`,
     '- A Gemini worker only when the owner asked for one; the launch refuses it otherwise; never ask the owner to switch it on.',
     '- Workers talk to each other directly; an agreement becomes a board decision.',
     '- Instructions, scope changes and conflicts go through you (SendMessage).',
@@ -104,8 +105,10 @@ function workerCard(run, worker) {
     `9. ${whereLine(worker)}`,
     `10. Where the instructions above this card tell you to ask the user, ask \`${run.orchestrator}\` (SendMessage, report blocked). What only the owner can do or decide goes into report's \`ownerItems\`, never only in prose.`,
     `11. A shared machine resource (GPU, a memory-heavy job) is taken with a lock: run the command as \`node ${LOCK_SCRIPT} <name> -- <cmd>\` (\`-s\` for a shared hold).`,
-    '12. Keep context small: clip command output, read big files in slices, send long builds to runner. When the server asks you to pause, first write your resume note as your row\'s note (board action note: done, open, next, changed files).',
+    '12. Keep context small: clip command output, read big files in slices, send long builds to runner. When the server asks you to pause, first write your resume note as your row\'s note (board action note: done, open, next, changed files); it replaces your progress line.',
     '13. The task looks wrong, or a simpler route exists: say so in one message to the orchestrator, then do the part that is safe either way.',
+    '14. Tools of your domain are in your first message: use one before doing its steps by hand. A procedure you run a second time, or that the next session of your domain will clearly repeat (a build, a check, a harness, a data pull), becomes a tool of your domain: write the script, try it, record it (board action tool: key, what, kind "script", file; or kind "command" with run). A tool that fails or is outdated is fixed or removed in the same row, its record with it. A tool takes its paths from the working directory or its arguments, never a fixed worktree path; long output goes to a file, the tool prints a short result.',
+    '15. At each milestone write ONE short line as your row\'s note (board action note), replacing the line before, e.g. "cause found: the session list blocks at start-up; writing the fix". Not at every step, never a log.',
   ].join('\n');
 }
 

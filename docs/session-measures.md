@@ -2,7 +2,7 @@
 
 `bin/session-baseline.js` prints the measures of orchestration runs, grouped by
 the run's method. It reads files only: no server call, nothing written into a
-run directory. Test: `test/session-baseline.test.js`.
+run directory. Tests: `test/session-baseline.test.js`, `test/session-baseline-tool-runs.test.js`.
 
 ```
 node bin/session-baseline.js --run <runDir>      # one run (…/.vistaclair/orchestrator/<id>)
@@ -39,6 +39,7 @@ percentiles over all their workers; the mean of the per-run byte sizes.
 | refreshes | `run.refreshes` |
 | worker restarts | each worker's `restarts` (number or list) plus `worker-restart` events of the run |
 | compactions | `compact_boundary` records in the workers' transcripts and the orchestrator's (`run.compactions` when it has no transcript) |
+| tool runs | `Bash` tool calls in the workers' and the orchestrator's transcripts, sub-agent messages included, whose command contains `.cli_sessions/tools/<name>` (a file of the tools store) and does not start with `cat`, `less`, `head`, `tail`, `sed`, `grep`, `ls`, `wc`, `stat`, `file`, `rm`, `cp`, `mv`, `chmod`, `diff` or `git`: a command that only names a store path in a read is not counted. Each tool call once; summed per run, with the mean per run in the group. 0 when none. No runtime counter |
 | done reports with an empty "verified" | `report` tool calls with `status: "done"` in the workers' transcripts (each tool call once) whose `verified` is missing or blank |
 | owner messages asking for status | `kind: "prompt"` messages of at most 300 characters that match `STATUS_RE` (status, news, update, how far, where are we, how's it going, are you done, and the German "wie weit", "Stand der Dinge"); the matches are listed in the output so the owner can check them |
 
