@@ -40,3 +40,10 @@
 .sdk-turn { position: absolute; z-index: 30; right: 8px; top: 34px; width: min(560px, calc(100% - 16px)); max-height: 70%; overflow: auto; box-shadow: 0 6px 24px rgba(0,0,0,.35); background: var(--bg); }
 .sdk-tb-turn.on { color: var(--yellow); border-color: color-mix(in srgb, var(--yellow) 55%, var(--border)); }
 @media (max-width: 700px) { .oi-item { flex-wrap: wrap; } .oi-main { flex-basis: calc(100% - 30px); } .oi-ctl { flex-basis: 100%; max-width: none; justify-content: flex-start; } }
+/* The Sessions tab: buttons in the toolbar, a badge on a run's card, one popover
+   under the toolbar (public/cli.js, "Your turn"). */
+.sc-turn-btn.on { color: var(--yellow); border-color: color-mix(in srgb, var(--yellow) 55%, var(--border)); }
+.sc-turn-btn.sc-turn-locks { font-variant-numeric: tabular-nums; }
+#cliSessions { position: relative; }
+.sc-turn-pop { position: absolute; z-index: 30; right: 0; top: 64px; width: min(620px, 100%); max-height: min(70vh, 640px); overflow: auto; box-shadow: 0 6px 24px rgba(0,0,0,.35); background: var(--bg); margin: 0; }
+@media (max-width: 700px) { .sc-turn-pop { position: fixed; left: 8px; right: 8px; top: 56px; width: auto; max-height: calc(100vh - 120px); } }
