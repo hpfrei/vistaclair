@@ -23,13 +23,19 @@
  *
  *   window.newCliDialog.render(newCli, { uid, onSubmit(answer), onCancel() })
  *     -> { el, focus() }
- *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, answerOf, NEON }  (pure)
+ *   window.newCliDialog.{ orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, carryOverShown, answerOf, NEON }  (pure)
  *
  * newCli.running (a manual start in a directory that already has running
  * sessions: [{ tabId, title, kind, engine }]) adds a first block, "Already
  * running here": open a running one or start a separate one. The choice is
  * answered as { id: 'second', answer: <tabId> | 'separate' } and nothing is
  * preselected; an "open" answer launches nothing (the server returns the tab).
+ *
+ * newCli.carryOver ({ method, from, question }: the server's offer to carry an
+ * earlier run's open work onto the board) adds a "Carry over" block, shown
+ * while the selected method is the one that offers it: Yes / No, nothing
+ * preselected, answered as { id: 'carryOver', answer: 'yes' | 'no' } before
+ * the method entry, only when shown and chosen.
  */
 (function () {
   'use strict';
@@ -102,8 +108,14 @@
     return opts;
   }
 
-  // The form's answer from the dialog's state (labels: newCli.labels).
-  function answerOf(state, labels) {
+  // Whether the "Carry over" block is shown: the server offered it and the selected method is the offering one.
+  function carryOverShown(nc, state) {
+    const c = nc && nc.carryOver;
+    return !!(c && c.question && c.method && state && state.method === c.method);
+  }
+
+  // The form's answer from the dialog's state (labels: newCli.labels; nc: for the carry-over block).
+  function answerOf(state, labels, nc) {
     const answer = [{ id: 'mode', question: 'Session type', answer: labels.mode[state.mode] }];
     if (state.engine === 'sdk' && state.auth) answer.push({ id: 'auth', question: 'Billing', answer: labels.auth[state.auth] });
     if (state.mode === 'orchestrator' && state.model) answer.push({ id: 'model', question: 'Orchestrator model', answer: state.model });
@@ -111,6 +123,7 @@
     for (const f of FAMILIES) if (state.map && state.map[f]) modelMap[f] = state.map[f];
     if (Object.keys(modelMap).length) answer.push({ id: 'modelMap', question: 'Model routing', answer: modelMap });
     if (state.second) answer.push({ id: 'second', question: 'Second start', answer: state.second });
+    if (state.carry && carryOverShown(nc, state)) answer.push({ id: 'carryOver', question: 'Carry over', answer: state.carry });
     if (state.method) answer.push({ id: 'method', question: 'Method', answer: state.method });
     return answer;
   }
@@ -135,6 +148,7 @@
       model: nc.orchestratorModel || orchModels[0]?.value || null,
       method: methodState(nc),
       second: null,
+      carry: null,
       remapOpen: false,
       map: { fable: '', opus: '', sonnet: '', haiku: '' },
     };
@@ -187,6 +201,12 @@
       <div class="ncd-section" data-section="second">
         <div class="ncd-label">Already running here</div>
         ${seg('second', secondOpts, state.second)}
+      </div>` : ''}
+      ${nc.carryOver && nc.carryOver.question ? `
+      <div class="ncd-section" data-section="carry" hidden>
+        <div class="ncd-label">Carry over</div>
+        <div class="ncd-note">${esc(nc.carryOver.question)}</div>
+        ${seg('carry', [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }], state.carry)}
       </div>` : ''}
       ${state.method ? `
       <div class="ncd-section" data-section="method">
@@ -298,6 +318,8 @@
         const n = $(sel);
         if (n) n.style.opacity = opening ? '0.45' : '';
       }
+      const carrySection = $('[data-section="carry"]');
+      if (carrySection) carrySection.hidden = !carryOverShown(nc, state);
       const isOrch = state.mode === 'orchestrator';
       const modeSection = $('[data-section="mode"]');
       if (modeSection) modeSection.hidden = !!state.method && oneKind(nc, state.method);
@@ -367,6 +389,7 @@
     el.addEventListener('change', (e) => {
       const t = e.target;
       if (t.name === `${uid}-second`) state.second = t.value;
+      else if (t.name === `${uid}-carry`) state.carry = t.value;
       else if (t.name === `${uid}-method`) {
         state.method = t.value;
         if (oneKind(nc, t.value)) {
@@ -399,7 +422,7 @@
       if (done || blocked()) return;
       done = true;
       document.removeEventListener('agy-auth:state', onAgy);
-      onSubmit && onSubmit(answerOf(state, labels));
+      onSubmit && onSubmit(answerOf(state, labels, nc));
     }
     function cancel() {
       if (done) return;
@@ -418,5 +441,5 @@
     return { el, focus: () => $('.ncd-open').focus() };
   }
 
-  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, answerOf, NEON };
+  window.newCliDialog = { render, orchestratorOptions, agyBlock, methodState, oneKind, secondOptions, carryOverShown, answerOf, NEON };
 })();

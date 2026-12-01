@@ -2,7 +2,7 @@
 // The new method's handover texts, seed state, recap and pause texts (members B10-B15 of
 // src/session-methods.js). Its notes live on the board (records.js, tool.js): the orchestrator's
 // resume note is the board's note without a row, a worker's is the note of its row. Reads the board;
-// writes it only through the `board` tool (callTool) and writes one marker file (carryOver).
+// writes it only through the `board` tool (callTool) and writes one marker file (carryAnswer).
 // Requires only fs, path and the files beside it.
 
 const fs = require('fs');
@@ -137,26 +137,62 @@ function workerGap(run, w, since, api) {
   return null;
 }
 
-// Offered once per launch directory: open work an earlier run left in its TODO.md / NOTES.md.
-function carryOver(run, api) {
+// The carry-over: open work an earlier run left in its TODO.md / NOTES.md, offered by the start modal as a question
+// (never typed in the owner's name). The marker <launch dir>/.cli_sessions/carry-over.json holds the owner's answers,
+// { answers: { <earlier run id>: { answer, at, run } } }; a marker of any other shape counts as answered for every run.
+const markerOf = (launchDir) => path.join(launchDir, RECORDS_DIR, CARRY_FILE);
+function readMarker(launchDir) {
+  const file = markerOf(launchDir);
+  if (!fs.existsSync(file)) return { exists: false, answers: {} };
   try {
-    const b = boardOf(run, api);
-    if (!b) return null;
-    const rec = b.records;
+    const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (m && typeof m === 'object' && m.answers && typeof m.answers === 'object' && !Array.isArray(m.answers)) return { exists: true, answers: m.answers };
+  } catch { /* unreadable: as an old marker */ }
+  return { exists: true, answers: null };
+}
+const dateOf = (createdAt) => (/^\d{4}-\d\d-\d\d/.test(String(createdAt || '')) ? String(createdAt).slice(0, 10) : 'at an unknown time');
+
+// null, or the offer for a start in `cwd`: the newest earlier run with open rows or a resume section whose orchestrator
+// is gone and that the owner has not answered about, while the launch directory's board is still empty. Writes nothing.
+function carryOffer(cwd, api) {
+  try {
+    const launchDir = api.launchDirOf(cwd);
+    if (!launchDir) return null;
+    const rec = openRecords(launchDir).read();
     if (rec.rows.length || rec.decisions.length || rec.items.length || rec.look.length || Object.keys(rec.domains).length || !blank(rec.orchestratorNote)) return null;
-    const marker = path.join(b.launchDir, RECORDS_DIR, CARRY_FILE);
-    if (fs.existsSync(marker)) return null;
-    const from = (api.earlierRuns(run) || []).find((e) => e.open > 0 || e.resume);
+    const marker = readMarker(launchDir);
+    if (!marker.answers) return null;
+    const from = (api.earlierRuns({ cwd }) || []).find((e) => (e.open > 0 || e.resume) && !e.alive && !marker.answers[e.runId]);
     if (!from) return null;
-    const dir = path.join(b.launchDir, RECORDS_DIR);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(marker, JSON.stringify({ offeredAt: new Date().toISOString(), run: run.runId, from: from.runId }, null, 2));
-    api.excludeFromGit(dir);
-    return `Carry-over (once): this directory has open work from an earlier run ${from.runId}${from.createdAt ? ` (${from.createdAt})` : ''}. Read its orchestrator's ${from.todo} (${from.open} open row(s)) and ${from.notes}${from.resume ? ' (with a `## Resume` section)' : ''} once, then write onto the board with the board tool, before anything else: each open row as a row (title, task, check; leave out what is done or dropped) and each decision still in force as a decision. Copy no history. This is offered once: those files are not read again.`;
+    return {
+      from: from.runId, open: from.open, startedAt: from.createdAt || null,
+      question: `This directory has open work from run ${from.runId} (${from.open} open rows, started ${dateOf(from.createdAt)}). Carry it onto the board?`,
+    };
   } catch { return null; }
 }
 
-const handover = { refresh, gaps, warmup, fresh, relay, final, workerGap, carryOver };
+// The owner's answer { from, answer: 'yes' | 'no', withPrompt }: written to the marker; for a yes, the platform message
+// that asks the new orchestrator to carry the open work over (without the closing wait when the owner's start has a prompt).
+function carryAnswer(run, { from, answer, withPrompt } = {}, api) {
+  try {
+    if (answer !== 'yes' && answer !== 'no') return null;
+    const launchDir = launchDirOf(run, api);
+    if (!launchDir || typeof from !== 'string') return null;
+    const marker = readMarker(launchDir);
+    if (marker.answers) {
+      const dir = path.join(launchDir, RECORDS_DIR);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(markerOf(launchDir), JSON.stringify({ answers: { ...marker.answers, [from]: { answer, at: new Date().toISOString(), run: run.runId } } }, null, 2));
+      api.excludeFromGit(dir);
+    }
+    if (answer !== 'yes') return null;
+    const e = (api.earlierRuns(run) || []).find((x) => x.runId === from);
+    if (!e) return null;
+    return `[vistaclair carry-over] The owner agreed to carry over the open work of the earlier run ${from} (started ${dateOf(e.createdAt)}). Read its orchestrator's ${e.todo} (${e.open} open row(s)) and ${e.notes}${e.resume ? ' (with a `## Resume` section)' : ''} once, then write onto the board with the board tool: each open row as a row (title, task, check; leave out what is done or dropped) and each decision still in force as a decision. Copy no history; those files are not read again.${withPrompt ? '' : ' Then wait for the owner\'s first message.'}`;
+  } catch { return null; }
+}
+
+const handover = { refresh, gaps, warmup, fresh, relay, final, workerGap, carryOffer, carryAnswer };
 
 // What a seed (RESTART.md) reports about the run's state.
 function seedState(run, { dir, refresh: rf } = {}, api) {

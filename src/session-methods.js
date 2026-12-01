@@ -38,14 +38,15 @@ const POINTS = {
   // The handover texts (B10). handover.refresh(run, api) -> text typed at a refresh; gaps(run, api) -> text|null (what the
   // resume note leaves out, asked once more); warmup(run, api) -> text of a continued resume; fresh(run, seed, { reason,
   // refresh, unanswered }, api) -> a fresh orchestrator's first prompt; relay(run, names, api) / final(run, api) -> the
-  // orchestrator's pause texts; workerGap(run, w, since, api) -> text|null (a worker's note gap); carryOver(run, api) ->
-  // text|null (what a new orchestrator session is told at its start).
+  // orchestrator's pause texts; workerGap(run, w, since, api) -> text|null (a worker's note gap); carryOffer(cwd, api) ->
+  // null | { from, open, startedAt, question } (an earlier run's open work the start modal may offer to carry over);
+  // carryAnswer(run, { from, answer, withPrompt }, api) -> text|null (the platform message of a yes, sent at the start).
   handover: {
-    id: 'B10', askedIn: ['startRefresh', 'pauseRun', 'onMemberFinalized', 'resumeRun', 'freshOrchestrator', 'openCli', 'startWorkerRestart'], type: 'object',
+    id: 'B10', askedIn: ['startRefresh', 'pauseRun', 'onMemberFinalized', 'resumeRun', 'freshOrchestrator', 'openCli', 'askMode', 'startWorkerRestart'], type: 'object',
     fill: () => ({
       refresh: () => null, gaps: () => null, warmup: () => null,
       fresh: (run, seed) => `[vistaclair resume] Read ${seed} first, then continue the run.`,
-      relay: () => null, final: () => null, workerGap: () => null, carryOver: () => null,
+      relay: () => null, final: () => null, workerGap: () => null, carryOffer: () => null, carryAnswer: () => null,
     }),
   },
   // The state a seed (RESTART.md) reports: seedState(run, { dir, refresh }, api) -> { where, noteFresh, resume, noRequest,

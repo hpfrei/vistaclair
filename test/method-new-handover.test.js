@@ -1,7 +1,7 @@
 // The handover points of the session methods (B10-B15 of src/session-methods.js) in the new
 // method: the refresh, the re-ask, the seed, the fresh prompt, the warm-up, the recap, the
 // events text, the pause texts of a worker, the restart of a worker, the session flags
-// (folderNotes: false), the folders, the pause plumbing and the carry-over; and the current
+// (folderNotes: false), the folders, the pause plumbing and the carry-over question; and the current
 // method's texts, byte for byte, against test/fixtures/method-new-handover-current.json.
 // A fake session manager stands in for the PTYs and the real session control drives the pauses
 // — nothing here spawns `claude`.
@@ -683,41 +683,221 @@ test('through the orchestration: a new run\'s refresh re-asks once by the method
 
 // --- 12: the carry-over ---
 
-test('carry-over: the first new run in a directory with an earlier current run\'s open TODO row is told once; a second run and a board with a row are not', { skip: needs('current', 'new') }, async () => {
+// The carry-over is a question of the start modal, answered by the owner; nothing is typed in the owner's name.
+// An earlier current run with an open TODO row, its session in a world of its own (so not alive in the next one).
+async function earlierRun(cwd, w = world(), rows = [['t1', 'Parse the files', '', 'doing'], ['t2', 'Done one', '', 'done']]) {
+  const old = await openRun(w, { method: 'current', cwd });
+  fs.writeFileSync(path.join(old.session.settings.sessionDir, 'TODO.md'), TODO(rows));
+  fs.writeFileSync(path.join(old.session.settings.sessionDir, 'NOTES.md'), '# Notes\n\n## Resume\n\nnext: tests\n');
+  return old;
+}
+const CARRY = /\[vistaclair carry-over\]/g;
+const carryMarker = (cwd) => path.join(cwd, '.cli_sessions', 'carry-over.json');
+const asked = (w) => w.b.sent.filter((m) => m.type === 'ask:question');
+// A manual start (the start modal): resolves with { p, q } once the form is pending; `q` is the form's newCli.
+function manual(w, cwd, extra = {}) {
+  const p = w.orch.openCli({ cwd, engine: 'cli', isolation: 'none', askMethod: true, ...extra });
+  const q = asked(w).at(-1).forms[0].formData.newCli;
+  return { p, q };
+}
+const answerForm = (w, entries) => { const [e] = w.pq.values(); assert.ok(e, 'a question is pending'); e.resolve(entries.map((x) => ({ question: 'x', ...x }))); };
+const askWorld = (extra = {}) => { const pq = new Map(); return { ...world({ pendingQuestions: pq, ...extra }), pq }; };
+const launchOf = (w, r) => w.mgr.launches.find((l) => l.tabId === r.tabId).opts;
+
+test('carry-over (the owner\'s rule): a new-method start with no owner prompt submits nothing, and no marker is written', { skip: needs('current', 'new') }, async () => {
   const cwd = tmpDir('vc-mn-handover-carry-');
-  const old = await openRun(world(), { method: 'current', cwd });
-  const oldTodo = path.join(old.session.settings.sessionDir, 'TODO.md');
-  const oldNotes = path.join(old.session.settings.sessionDir, 'NOTES.md');
-  fs.writeFileSync(oldTodo, TODO([['t1', 'Parse the files', '', 'doing'], ['t2', 'Done one', '', 'done']]));
-  fs.writeFileSync(oldNotes, '# Notes\n\n## Resume\n\nnext: tests\n');
-
-  const first = await openRun(world(), { method: 'new', cwd });
-  const prompt = first.mgr.launches[0].opts.prompt;
-  assert.ok(prompt, 'the first new run\'s first prompt');
-  assert.ok(prompt.includes(oldTodo), prompt);
-  assert.ok(prompt.includes(oldNotes), prompt);
-  assert.match(prompt, /Carry-over \(once\)/);
-  assert.match(prompt, /1 open row\(s\)/);
-  assert.match(prompt, /once/);
-  assert.strictEqual(first.mgr.launches[0].opts.autoSubmit, true, 'it is submitted without the owner typing');
-
-  const second = await openRun(world(), { method: 'new', cwd });
-  assert.ok(!second.mgr.launches[0].opts.prompt, `a second new run in the directory gets none: ${second.mgr.launches[0].opts.prompt}`);
-  assert.ok(!second.mgr.launches[0].opts.autoSubmit);
-
-  // A directory whose board already holds a row: none, though the earlier run is there.
-  const cwd2 = tmpDir('vc-mn-handover-carry-');
-  const base = await openRun(world(), { method: 'new', cwd: cwd2 });
-  assert.ok(!base.mgr.launches[0].opts.prompt, 'no earlier run yet');
-  const r = base.board({ action: 'row', key: 'r1', title: 'A row', owner: 'core' });
-  assert.strictEqual(r.ok, true, JSON.stringify(r));
-  const old2 = await openRun(world(), { method: 'current', cwd: cwd2 });
-  fs.writeFileSync(path.join(old2.session.settings.sessionDir, 'TODO.md'), TODO([['t1', 'Open work', '', 'todo']]));
-  const third = await openRun(world(), { method: 'new', cwd: cwd2 });
-  assert.ok(!third.mgr.launches[0].opts.prompt, `a board with a row: ${third.mgr.launches[0].opts.prompt}`);
+  await earlierRun(cwd);
+  const w = world();
+  const r = await w.orch.openCli({ cwd, mode: 'orchestrator', engine: 'cli', isolation: 'none', method: 'new' });
+  const launch = launchOf(w, r);
+  assert.ok(!launch.prompt && !launch.autoSubmit, `submitted: ${launch.prompt}`);
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false, 'no marker at the offer');
+  assert.strictEqual(w.mgr.writes.length, 0);
 });
 
-test('carry-over: the first new run in a directory with an earlier current run\'s open TODO row is told once; a second run and a board with a row are not (current part)', { skip: needs('current') }, async () => {
+test('carry-over: a change-request-like start (mode, engine, auth given, a prompt) gets no question and its prompt byte for byte', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  await earlierRun(cwd);
+  const w = askWorld();
+  const r = await w.orch.openCli({ cwd, mode: 'orchestrator', engine: 'sdk', auth: 'apikey', isolation: 'none', method: 'new', prompt: 'CHANGE REQUEST\n\nbody ', autoSubmit: true });
+  assert.strictEqual(asked(w).length, 0, 'no question');
+  assert.strictEqual(w.pq.size, 0);
+  const launch = launchOf(w, r);
+  assert.strictEqual(launch.prompt, 'CHANGE REQUEST\n\nbody ');
+  assert.strictEqual(launch.autoSubmit, true);
+  assert.ok(!('promptFrom' in launch));
+  assert.strictEqual(w.mgr.submits.length, 0);
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false);
+});
+
+test('carry-over: the start modal offers the question; nothing is launched, written or typed before the answer, and a reload gets the question again', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const old = await earlierRun(cwd);
+  const w = askWorld();
+  const { p, q } = manual(w, cwd);
+  assert.strictEqual(q.carryOver.method, 'new');
+  assert.strictEqual(q.carryOver.from, old.runId);
+  assert.match(q.carryOver.question, new RegExp(`^This directory has open work from run ${old.runId} \\(1 open rows, started \\d{4}-\\d\\d-\\d\\d\\)\\. Carry it onto the board\\?$`));
+  assert.strictEqual(w.mgr.launches.length, 0);
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false);
+  // A reconnecting dashboard is sent the pending entry's message: it still carries the offer.
+  const [entry] = w.pq.values();
+  assert.deepStrictEqual(entry.message.forms[0].formData.newCli.carryOver, q.carryOver);
+  assert.strictEqual(entry.formData.newCli.carryOver.from, old.runId);
+  answerForm(w, [{ id: 'method', answer: 'new' }]);
+  await p;
+});
+
+test('carry-over: Yes delivers the labelled platform message once, as vistaclair; the marker holds the answer', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const old = await earlierRun(cwd);
+  const w = askWorld();
+  const { p } = manual(w, cwd);
+  answerForm(w, [{ id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  const launch = launchOf(w, r);
+  assert.match(launch.prompt, /^\[vistaclair carry-over\] The owner agreed to carry over the open work of the earlier run /);
+  assert.ok(launch.prompt.includes(path.join(old.session.settings.sessionDir, 'TODO.md')));
+  assert.ok(launch.prompt.includes(path.join(old.session.settings.sessionDir, 'NOTES.md')));
+  assert.match(launch.prompt, /\(1 open row\(s\)\)/);
+  assert.match(launch.prompt, /\(with a `## Resume` section\)/);
+  assert.match(launch.prompt, /Then wait for the owner's first message\.$/);
+  assert.strictEqual(launch.promptFrom, 'vistaclair');
+  assert.strictEqual(launch.autoSubmit, true);
+  assert.strictEqual(w.mgr.writes.map((x) => x.data).join('\n').match(CARRY).length, 1, 'delivered once');
+  assert.strictEqual(w.mgr.submits.length, 0, 'no owner prompt: nothing else');
+  const marker = JSON.parse(read(carryMarker(cwd)));
+  assert.deepStrictEqual(Object.keys(marker), ['answers']);
+  assert.strictEqual(marker.answers[old.runId].answer, 'yes');
+  assert.strictEqual(marker.answers[old.runId].run, r.tabId && w.mgr.sessions.get(r.tabId).settings.orchestration.runId);
+  assert.ok(marker.answers[old.runId].at);
+});
+
+test('carry-over: Yes with an owner prompt that auto-submits: the text first as vistaclair, the owner\'s prompt right after as the owner\'s', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  await earlierRun(cwd);
+  const w = askWorld();
+  const { p } = manual(w, cwd, { prompt: 'Fix the parser', autoSubmit: true });
+  answerForm(w, [{ id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  const launch = launchOf(w, r);
+  assert.match(launch.prompt, /^\[vistaclair carry-over\]/);
+  assert.ok(!/Then wait for the owner/.test(launch.prompt), 'the owner has a prompt: no wait');
+  assert.strictEqual(launch.promptFrom, 'vistaclair');
+  assert.deepStrictEqual(w.mgr.submits.map((x) => [x.tabId, x.data, x.opts]), [[r.tabId, 'Fix the parser', undefined]]);
+});
+
+test('carry-over: Yes with an owner prompt that does not auto-submit: the prompt is left as it is and the text is submitted as vistaclair', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  await earlierRun(cwd);
+  const w = askWorld();
+  const { p } = manual(w, cwd, { prompt: 'Fix the parser' });
+  answerForm(w, [{ id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  const launch = launchOf(w, r);
+  assert.strictEqual(launch.prompt, 'Fix the parser');
+  assert.ok(!launch.autoSubmit && !('promptFrom' in launch));
+  assert.strictEqual(w.mgr.submits.length, 1);
+  assert.match(w.mgr.submits[0].data, /^\[vistaclair carry-over\]/);
+  assert.deepStrictEqual(w.mgr.submits[0].opts, { from: 'vistaclair' });
+});
+
+test('carry-over: No delivers nothing and is remembered per run; the next start offers nothing for it', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const old = await earlierRun(cwd);
+  const w = askWorld();
+  const { p } = manual(w, cwd);
+  answerForm(w, [{ id: 'carryOver', answer: 'no' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  const launch = launchOf(w, r);
+  assert.ok(!launch.prompt && !launch.autoSubmit);
+  assert.strictEqual(w.mgr.writes.length, 0);
+  assert.strictEqual(JSON.parse(read(carryMarker(cwd))).answers[old.runId].answer, 'no');
+  const w2 = askWorld();
+  const again = manual(w2, cwd);
+  assert.ok(!('carryOver' in again.q), 'nothing offered for that run again');
+  answerForm(w2, [{ id: 'method', answer: 'new' }]);
+  await again.p;
+});
+
+test('carry-over: no answer delivers nothing, writes no marker, and the next start offers again', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const old = await earlierRun(cwd);
+  const w = askWorld();
+  const { p } = manual(w, cwd);
+  answerForm(w, [{ id: 'carryOver', answer: 'maybe' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  assert.ok(!launchOf(w, r).prompt);
+  assert.strictEqual(w.mgr.writes.length, 0);
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false);
+  const w2 = askWorld();
+  const again = manual(w2, cwd);
+  assert.strictEqual(again.q.carryOver.from, old.runId);
+  answerForm(w2, [{ id: 'method', answer: 'new' }]);
+  await again.p;
+});
+
+test('carry-over: an earlier run whose orchestrator is alive is not offered', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const w = askWorld();
+  const old = await earlierRun(cwd, w);
+  assert.strictEqual(w.mgr.sessions.get(old.tabId).running, true);
+  const first = manual(w, cwd);
+  assert.ok(!('carryOver' in first.q), 'alive: no offer');
+  answerForm(w, [{ id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'new' }]);
+  const r = await first.p;
+  assert.ok(!launchOf(w, r).prompt, 'a stray answer to no offer counts for nothing');
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false);
+  // Its session gone (paused, left without end_run): offered.
+  w.mgr.sessions.get(old.tabId).running = false;
+  const second = manual(w, cwd);
+  assert.strictEqual(second.q.carryOver.from, old.runId);
+  answerForm(w, [{ id: 'method', answer: 'new' }]);
+  await second.p;
+});
+
+test('carry-over: an old-shape marker ({ offeredAt, run, from }) means no offer there, ever', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const old = await earlierRun(cwd);
+  fs.mkdirSync(path.join(cwd, '.cli_sessions'), { recursive: true });
+  const text = JSON.stringify({ offeredAt: '2026-01-01T00:00:00.000Z', run: 'aaaaaa', from: old.runId });
+  fs.writeFileSync(carryMarker(cwd), text);
+  const w = askWorld();
+  const { p, q } = manual(w, cwd);
+  assert.ok(!('carryOver' in q));
+  answerForm(w, [{ id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'new' }]);
+  const r = await p;
+  assert.ok(!launchOf(w, r).prompt);
+  assert.strictEqual(read(carryMarker(cwd)), text, 'the old marker is left as it is');
+});
+
+test('carry-over: a board that already has a row is not offered a carry-over', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  const base = await openRun(world(), { method: 'new', cwd });
+  assert.strictEqual(base.board({ action: 'row', key: 'r1', title: 'A row', owner: 'core' }).ok, true);
+  await earlierRun(cwd);
+  const w = askWorld();
+  const { p, q } = manual(w, cwd);
+  assert.ok(!('carryOver' in q));
+  answerForm(w, [{ id: 'method', answer: 'new' }]);
+  await p;
+});
+
+test('carry-over: with the current method selected an answer counts for nothing; the current run is told nothing', { skip: needs('current', 'new') }, async () => {
+  const cwd = tmpDir('vc-mn-handover-carry-');
+  await earlierRun(cwd);
+  const w = askWorld();
+  const { p, q } = manual(w, cwd);
+  assert.ok(q.carryOver);
+  answerForm(w, [{ id: 'mode', answer: 'Orchestrator CLI' }, { id: 'carryOver', answer: 'yes' }, { id: 'method', answer: 'current' }]);
+  const r = await p;
+  assert.strictEqual(w.mgr.sessions.get(r.tabId).settings.orchestration.role, 'orchestrator');
+  assert.ok(!launchOf(w, r).prompt && !launchOf(w, r).autoSubmit);
+  assert.strictEqual(w.mgr.writes.length, 0);
+  assert.strictEqual(fs.existsSync(carryMarker(cwd)), false);
+});
+
+test('carry-over: a current run never gets it (current part)', { skip: needs('current') }, async () => {
   // A current run never gets it.
   const cwd3 = tmpDir('vc-mn-handover-carry-');
   const o3 = await openRun(world(), { method: 'current', cwd: cwd3 });

@@ -632,7 +632,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     orchestratorCard, agyOrchestrator: agyOrchestratorNote, workerCard, launchParams: {}, launchFields: () => null,
     workerPrompt: (run, w, opts = {}) => (opts.resume ? `${resumeText(w.sessionDir || '(your session folder)', { interrupted: !!opts.interrupted })}${opts.message ? `\n${opts.message}` : ''}` : opts.restart ? workerFreshText(run, w, opts) : w.task),
     checkReport: () => null, editDecision: currentEditDecision,
-    handover: { refresh: refreshText, gaps: (run) => resumeGaps(run.runId), warmup: warmupText, fresh: freshPrompt, relay: relayText, final: finalText, workerGap: () => null, carryOver: () => null },
+    handover: { refresh: refreshText, gaps: (run) => resumeGaps(run.runId), warmup: warmupText, fresh: freshPrompt, relay: relayText, final: finalText, workerGap: () => null, carryOffer: () => null, carryAnswer: () => null },
     seedState: currentSeedState, recapState: currentRecapState, eventsHint: 'update TODO.md',
     workerPause: (run, w, o = {}) => (o.why ? workerRestartText(run, w, o.why) : workerPauseText(run, w)),
     sessionFlags: {},
@@ -775,7 +775,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // Resolves { mode, engine, auth, model, modelMap } (the asked ones filled in;
   // auth null for a CLI terminal; model only for an orchestrator), plus
   // `method` when `askMethod` offered it, or null when cancelled.
-  async function askMode({ cwd, title, mode = null, engine, auth = null, askMethod = false, method = null, askSecond = false }) {
+  async function askMode({ cwd, title, mode = null, engine, auth = null, askMethod = false, method = null, askSecond = false, runsDir = null }) {
     const questions = [];
     let description = null;
     let onlyAuth = null;
@@ -826,6 +826,17 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // A manual start in a directory that already has a running session also
     // offers it (`newCli.running`); only a form drawn anyway gets it.
     const running = askSecond ? runningInDir(cwd) : [];
+    // A method may offer to carry an earlier run's open work (handover.carryOffer): the first offer, asked only
+    // of the form that offers the method; the answer counts only when that method is the one chosen.
+    let offer = null;
+    if (offerMethod) {
+      const api = runsDir ? { ...methodApi, earlierRuns: (a) => methodApi.earlierRuns(a && a.runDir ? a : { ...a, runsDir }) } : methodApi;
+      for (const m of methods.list()) {
+        let o = null;
+        try { o = m.handover.carryOffer(cwd, api); } catch { o = null; }
+        if (o) { offer = { method: m.name, from: o.from, question: o.question }; break; }
+      }
+    }
     const targets = remapTargets();
     let defaultModel = 'opus';
     try { defaultModel = require('./capabilities').getCliModelPref(dataHome) || 'opus'; } catch { /* the fallback */ }
@@ -845,6 +856,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       labels: { engine: ENGINE_LABELS, auth: AUTH_LABELS, mode: { simple: 'Simple CLI', orchestrator: 'Orchestrator CLI' } },
       ...(offerMethod ? { methods: methods.list().map(({ name, label, detail, oneSessionKind }) => ({ name, label, detail, oneSessionKind })), method } : {}),
       ...(running.length ? { running } : {}),
+      ...(offer ? { carryOver: offer } : {}),
     };
     let answer;
     try {
@@ -867,6 +879,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       chosen = (picked && methodOf(picked)) || methodOf(method);
       if (chosen?.oneSessionKind) mode = 'orchestrator';
     }
+    const carried = answer.find(a => a?.id === 'carryOver')?.answer;
+    const carryOver = offer && chosen?.name === offer.method && (carried === 'yes' || carried === 'no') ? { from: offer.from, answer: carried } : null;
     if (!mode) {
       const value = String(answer.find(a => a?.id === 'mode')?.answer || '');
       if (/orchestrat/i.test(value)) mode = 'orchestrator';
@@ -883,7 +897,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const picked = String(answer.find(a => a?.id === 'model')?.answer || '');
     const model = mode === 'orchestrator' && (ORCHESTRATOR_MODELS.some(m => m.value === picked) || picked === AGY_ORCHESTRATOR.value) ? picked : null;
     const modelMap = parseModelMap(answer.find(a => a?.id === 'modelMap')?.answer, targets);
-    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap, ...(offerMethod && chosen ? { method: chosen.name } : {}), ...(separate ? { separate: true } : {}) };
+    return { mode, engine, auth: engine === 'sdk' ? auth : null, model, modelMap, ...(offerMethod && chosen ? { method: chosen.name } : {}), ...(carryOver ? { carryOver } : {}), ...(separate ? { separate: true } : {}) };
   }
 
   // The running sessions of the launch directory of `cwd` that a second start
@@ -1053,10 +1067,15 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // Create a run and return the settings that make a launch its orchestrator.
   // `settings` is the caller's own launch settings: its system prompt, settings
   // file and stamps become the base every worker inherits.
+  // The runs directory a start in `cwd` uses (prepareRun, and the earlier runs the carry-over offers).
+  function runsDirFor(cwd, runsDir) {
+    return realpathOr(runsDir || path.join(realpathOr(cwd), '.orchestrator'));
+  }
+
   function prepareRun({ cwd, runsDir, isolation, maxBudgetUsd, engine, auth, orchestratorEngine = null, settings = {}, method = null }) {
     const root = realpathOr(cwd);
     const runId = crypto.randomBytes(3).toString('hex');
-    const dir = realpathOr(runsDir || path.join(root, '.orchestrator'));
+    const dir = runsDirFor(cwd, runsDir);
     const runDir = path.join(dir, runId);
     fs.mkdirSync(runDir, { recursive: true });
     excludeFromGit(dir);
@@ -1179,11 +1198,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     // A manual start (askMethod) in a directory with a running session asks whether to open that one (setting secondStartAsk).
     const askSecond = opts.askMethod === true && prefs.get('secondStartAsk') === true;
     let separate = false;
+    let carryOver = null;
     if (!mode || (engine === 'sdk' && !auth) || askMethod) {
       // One pending question per target: a double click joins the open ask.
       const key = opts.tabId || `cwd:${opts.cwd}`;
       if (!pendingAsks.has(key)) {
-        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth, askMethod, method, askSecond }).finally(() => pendingAsks.delete(key)));
+        pendingAsks.set(key, askMode({ cwd: opts.cwd, title: opts.title, mode, engine, auth, askMethod, method, askSecond, runsDir: opts.runsDir }).finally(() => pendingAsks.delete(key)));
       } else {
         return { cancelled: true, duplicate: true };
       }
@@ -1194,6 +1214,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       ({ mode, auth } = picked);
       model = picked.model || model;
       modelMap = picked.modelMap || null;
+      carryOver = picked.carryOver || null;
       if (askMethod && picked.method) { method = picked.method; methods.remember(opts.cwd, method); }
     }
     if (engine !== 'sdk') auth = null;
@@ -1208,6 +1229,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     const agyOrch = mode === 'orchestrator' && model === AGY_ORCHESTRATOR.value;
     if (agyOrch && !agyAuth.findAgyBin()) throw new Error('agy (the Antigravity CLI) is not installed on this machine: pick a Claude orchestrator');
     if (model) callerSettings.model = agyOrch ? NEON_MODEL : model;
+    let afterLaunch = null;   // the owner's prompt, submitted after a carry-over text that goes first
+    let carryAfter = null;    // a carry-over text delivered after a prompt that does not auto-submit
     const launch = {
       cwd: opts.cwd, cols: opts.cols, rows: opts.rows, title: opts.title,
       settings: { ...callerSettings, engine, ...(auth ? { auth } : {}) }, hidden: opts.hidden, autoMemory: opts.autoMemory,
@@ -1225,10 +1248,12 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
         orchestratorEngine: agyOrch ? 'agy' : null, method,
       });
       const run = loadRun(launch.settings.orchestration.runDir);
-      const carry = run ? methodOf(run).handover.carryOver(run, methodApi) : null;
+      // The owner's answer to the carry-over question, as a platform message (never as the owner's own).
+      const carry = carryOver && run ? methodOf(run).handover.carryAnswer(run, { ...carryOver, withPrompt: !!launch.prompt }, methodApi) : null;
       if (carry) {
-        if (!launch.prompt) launch.autoSubmit = true;
-        launch.prompt = launch.prompt ? `${carry}\n\n${launch.prompt}` : carry;
+        if (launch.prompt && launch.autoSubmit) { afterLaunch = launch.prompt; launch.prompt = carry; launch.promptFrom = 'vistaclair'; }
+        else if (launch.prompt) carryAfter = carry;
+        else { launch.prompt = carry; launch.promptFrom = 'vistaclair'; launch.autoSubmit = true; }
       }
       if (agyOrch) launch.cwd = launch.settings.sessionDir;
       launch.spawnOpts = {};   // a fresh transcript: never resume a plain session into the role
@@ -1236,6 +1261,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     }
     if (opts.beforeLaunch) opts.beforeLaunch(tabId);
     mgr.launchSession(tabId, launch);
+    // The owner's own prompt follows the carry-over text; a prompt that does not submit stays as it is and the text goes in after the launch.
+    if (afterLaunch) mgr.get(tabId)?.submit(afterLaunch);
+    if (carryAfter) mgr.get(tabId)?.submit(carryAfter, { from: 'vistaclair' });
     return { tabId, mode, engine, auth, ...(mode === 'orchestrator' ? { method } : {}), ...(model ? { model } : {}), ...(agyOrch ? { orchestratorEngine: 'agy' } : {}), ...(modelMap ? { modelMap } : {}) };
   }
 
@@ -2295,15 +2323,19 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       if (r.added || r.updated) saveRun(run);
       return r;
     },
-    // The other runs in this run's runs directory that left a TODO.md or NOTES.md
-    // in their orchestrator folder, newest first.
-    earlierRuns: (run) => {
+    // The other runs in a runs directory that left a TODO.md or NOTES.md in their orchestrator folder, newest
+    // first: of `run`'s runs directory, or of the one a start in { cwd, runsDir } would use (no run yet). `alive`:
+    // the run's orchestrator session is running.
+    earlierRuns: (arg) => {
+      const own = arg && typeof arg.runDir === 'string' ? arg : null;
+      const runsDir = own ? path.dirname(own.runDir) : arg && typeof arg.cwd === 'string' ? runsDirFor(arg.cwd, arg.runsDir) : null;
+      if (!runsDir) return [];
       let names = [];
-      try { names = fs.readdirSync(path.dirname(run.runDir)); } catch { return []; }
+      try { names = fs.readdirSync(runsDir); } catch { return []; }
       const out = [];
       for (const n of names) {
-        const r = readJsonOr(runFile(path.join(path.dirname(run.runDir), n)), null);
-        if (!r || typeof r.runId !== 'string' || r.runId === run.runId) continue;
+        const r = readJsonOr(runFile(path.join(runsDir, n)), null);
+        if (!r || typeof r.runId !== 'string' || r.runId === own?.runId) continue;
         const dir = orchestratorDir(r);
         const f = folders.readFolder(dir);
         if (!f) continue;
@@ -2311,6 +2343,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
           runId: r.runId, createdAt: r.createdAt || null, method: r.method || null, orchestratorDir: dir,
           todo: path.join(dir, 'TODO.md'), notes: path.join(dir, 'NOTES.md'),
           open: f.items.filter(i => !folders.isDone(i.status)).length, resume: !!f.resume,
+          alive: !!orchestratorSession(r)?.session.running,
         });
       }
       return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
