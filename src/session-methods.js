@@ -16,7 +16,8 @@ const POINTS = {
   prefs: { id: 'B20', askedIn: ['report', 'geminiSetting', 'workerRestartSetting'], type: 'string', fill: (m) => m.name },
   // The method's own MCP tools: tools(run, role) -> [{ name, description, inputSchema }].
   tools: { id: 'B2', askedIn: ['toolParams', 'methodTool'], type: 'function', fill: () => () => [] },
-  // callTool(run, { role, worker }, name, args, api) -> the tool's JSON answer ({ error } on a refusal).
+  // callTool(run, { role, worker }, name, args, api) -> the tool's JSON answer ({ error } on a refusal). An answer that
+  // carries `rendered` (the files the call wrote) makes the run's sessions re-ask their panes (methodTool).
   callTool: { id: 'B2', askedIn: ['methodTool'], type: 'function', fill: () => (run, caller, name) => ({ error: `no such tool: ${name}` }) },
   // The orchestrator's card: orchestratorCard(run, { hosts, agyModels, maxWorkers, workerModels }) -> text.
   orchestratorCard: { id: 'B3', askedIn: ['prepareRun', 'agyOrchestratorOf', 'orchestratorSettings'], type: 'function', fill: () => (...a) => require('./orchestration').orchestratorCard(...a) },
@@ -78,6 +79,9 @@ const POINTS = {
     id: 'B16', askedIn: ['describeRun', 'describeRemote', 'listWorkers'], type: 'object',
     fill: () => ({ run: () => null, worker: () => null, listNote: null }),
   },
+  // The TODO and NOTES panes of a run's session (sdk:todo): panes(run, { role, worker }, api) -> null (the session
+  // folder's TODO.md / NOTES.md, as they are read) or { rows, notes, empty: { todo, notes } } (empty: the panes' empty texts).
+  panes: { id: 'B16', askedIn: ['sessionPanes'], type: 'function', fill: () => () => null },
 };
 
 // The method a run without `run.method` was made with (runs from before the methods existed). prepareRun()

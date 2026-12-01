@@ -36,8 +36,9 @@
 // "Load earlier" at its top puts the page before them back. A box hidden for RELEASE_MS (its tab not active, or a
 // worker on the shelf) drops its feed and only keeps its caption up to
 // date; shown again, it asks for the newest page. TODO.md
-// and NOTES.md come from `sdk:todo`, re-asked on the session's own edits to
-// them (`platform.files`), run membership from GET /api/orchestration/run.
+// and NOTES.md (or the panes the run's method answers instead) come from
+// `sdk:todo`, re-asked on the session's own edits to them (`platform.files`)
+// and on `cli:progress`, run membership from GET /api/orchestration/run.
 // The composer has no remembered target: every message is sent through one
 // dialog that shows the session map with the orchestrator selected; Tab moves
 // the selection, a fresh Enter sends.
@@ -130,7 +131,7 @@
     : c && typeof c === 'object' ? (c.usd ?? c.costUsd ?? c.totalUsd ?? c.total ?? null) : null;
   // The TODO table: the open rows, then (a session with an ARCHIVE.md) a
   // toggle that shows the archived rows as done rows.
-  function todoTableHtml(rows, archived, open) {
+  function todoTableHtml(rows, archived, open, emptyTodo) {
     const tr = (r, forceDone) => {
       const st = String(r.status || '');
       const cls = forceDone ? 'done' : isDoing(st) ? 'doing' : isDone(st) ? 'done' : isBlocked(st) ? 'blocked' : 'open';
@@ -140,7 +141,7 @@
         + `<td class="sdk-todo-st"><span class="sdk-chip sdk-todo-chip sdk-todo-chip-${cls}" title="${escHtml(st)}">${escHtml(clip(st || '—', 40))}</span></td></tr>`;
     };
     const table = (list, forceDone) => `<table class="sdk-todo"><colgroup><col class="sdk-todo-c-id"><col><col class="sdk-todo-c-st"></colgroup><tbody>${list.map(r => tr(r, forceDone)).join('')}</tbody></table>`;
-    if (!rows.length && !archived.length) return '<div class="sdk-empty">No TODO.md yet.</div>';
+    if (!rows.length && !archived.length) return '<div class="sdk-empty">' + escHtml(emptyTodo || 'No TODO.md yet.') + '</div>';
     return (rows.length ? table(rows, false) : '<div class="sdk-empty">No open rows.</div>')
       + (archived.length
         ? `<button type="button" class="sdk-todo-arch" aria-expanded="${open}" title="Finished rows moved to ARCHIVE.md">${open ? '▾' : '▸'} ${archived.length} done (archive)</button>${open ? table(archived, true) : ''}`
@@ -937,11 +938,13 @@
       const rows = Array.isArray(msg.rows) ? msg.rows : [];
       const notes = typeof msg.notes === 'string' ? msg.notes : '';
       const archived = Array.isArray(msg.archived) ? msg.archived : [];
-      const sig = JSON.stringify([rows, archived, notes]);
+      const e = msg.empty && typeof msg.empty === 'object' ? msg.empty : null;
+      const empty = e ? { ...(typeof e.todo === 'string' ? { todo: e.todo } : {}), ...(typeof e.notes === 'string' ? { notes: e.notes } : {}) } : null;
+      const sig = JSON.stringify([rows, archived, notes, empty]);
       if (sig === this._todoSig) return;
       this._todoSig = sig;
-      const notesChanged = notes !== this.todo?.notes;
-      this.todo = { rows, archived, notes };
+      const notesChanged = notes !== this.todo?.notes || empty?.notes !== this.todo?.empty?.notes;
+      this.todo = { rows, archived, notes, empty };
       this.renderTodo();
       if (notesChanged) this.renderNotes({ scroll: true });
       this.renderHeader();
@@ -956,7 +959,7 @@
       const sig = `${this._todoSig || ''}|${this.archiveOpen ? 1 : 0}`;
       if (this._todoDrawn !== sig) {
         this._todoDrawn = sig;
-        this.todoEl.innerHTML = todoTableHtml(rows, archived, !!this.archiveOpen);
+        this.todoEl.innerHTML = todoTableHtml(rows, archived, !!this.archiveOpen, this.todo?.empty?.todo);
       }
     }
 
@@ -965,9 +968,10 @@
       // Shown in the box, or maximized (the pane keeps updating in the dialog).
       if (this.view !== 'notes' && _max?.pane !== this.notesPane) return;
       const notes = this.todo?.notes || '';
-      if (this._notesShown === notes) return;
-      this._notesShown = notes;
-      if (!notes) { this.notesEl.innerHTML = '<div class="sdk-empty">No NOTES.md yet.</div>'; return; }
+      const shown = notes || `\u0000${this.todo?.empty?.notes || ''}`;
+      if (this._notesShown === shown) return;
+      this._notesShown = shown;
+      if (!notes) { this.notesEl.innerHTML = '<div class="sdk-empty">' + escHtml(this.todo?.empty?.notes || 'No NOTES.md yet.') + '</div>'; return; }
       renderMarkdown(notes, this.notesEl, { file: true });
       if (!scroll) return;
       const resume = [...this.notesEl.querySelectorAll('h1, h2, h3')].find(h => /^\s*resume\b/i.test(h.textContent));

@@ -7,8 +7,9 @@
 //   runView(run, api)           -> { todoText, board, domains }
 //   ownerAction(run, body, api) -> the library answer + rendered, or { error[, op, collection, keys] }
 //   stateRefs                   -> { run(run, api), worker(run, w), listNote }
+//   panes(run, { role, worker }, api) -> { rows, notes, empty: { todo, notes } } (the session panel's TODO / NOTES)
 //
-// api = { launchDirOf(cwd), excludeFromGit(dir), now? }. The launch directory is only
+// api = { launchDirOf(cwd), excludeFromGit(dir), now?, stateChanged?(run) }. The launch directory is only
 // api.launchDirOf(run.root), never from the body.
 
 const fs = require('fs');
@@ -118,10 +119,86 @@ function ownerAction(run, body, api) {
       excluded.add(abs);
     }
     const { written } = writeRendered(launchDir, { name: path.basename(launchDir) });
+    if (typeof api.stateChanged === 'function') api.stateChanged(run);
     return { ...res, rendered: written };
   } catch (e) {
     return { error: e.message };
   }
 }
 
-module.exports = { runView, ownerAction, stateRefs, OWNER_ACTIONS };
+const oneLine = (v) => str(v).replace(/\s+/g, ' ').trim();
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+const day = (iso) => str(iso).slice(0, 10);
+const paren = (...xs) => { const t = xs.map(str).filter(Boolean).join(', '); return t ? ` (${t})` : ''; };
+
+// A board row as a TODO row of the panel. The state stays first: the panel colours by the status prefix.
+function paneRow(r) {
+  const note = oneLine(r.note);
+  const state = str(r.state);
+  return {
+    id: r.key,
+    description: str(r.title),
+    dependsOn: [str(r.owner), ...list(r.touches).filter((t) => t !== r.owner)].filter(Boolean).join(', '),
+    status: note ? `${state} — ${clip(note, 200)}` : state,
+  };
+}
+
+// The TODO and NOTES panes of a session of a run: this method keeps no TODO.md / NOTES.md, its state is the board.
+function panes(run, { role, worker } = {}, api) {
+  const launchDir = api.launchDirOf(run.root);
+  const gone = (why) => ({ rows: [], notes: '', empty: { todo: why, notes: why } });
+  if (!launchDir) return gone('No board: this run\'s root has no launch directory.');
+  let records;
+  try { records = openRecords(launchDir).read(); } catch (e) { return gone(`The board cannot be read: ${e.message}`); }
+
+  if (role === 'worker') {
+    const key = worker && worker.method && worker.method.row;
+    const domain = worker && worker.method && worker.method.domain;
+    const row = key ? records.rows.find((r) => r.key === key) : null;
+    const parts = [];
+    if (row) {
+      const head = [`## Row ${row.key}: ${str(row.title)}`];
+      if (str(row.check)) head.push(`Check: ${str(row.check)}`);
+      parts.push(head.join('\n\n'));
+      if (str(row.task).trim()) parts.push(`### Task\n\n${str(row.task).trim()}`);
+      if (str(row.note).trim()) parts.push(`### Note\n\n${str(row.note).trim()}`);
+    }
+    const d = domain && has(records.domains, domain) ? records.domains[domain] : null;
+    if (d) {
+      const lines = [`## Domain ${domain}`];
+      if (str(d.area).trim()) lines.push(str(d.area).trim());
+      const entries = list(d.entries).map((e) => `- **${e.key}** ${str(e.text)}${paren(e.source)}${checkMe(e, launchDir) ? ' — check me' : ''}`);
+      parts.push(lines.join('\n\n') + (entries.length ? `\n\n${entries.join('\n')}` : ''));
+    }
+    return {
+      rows: row ? [paneRow(row)] : [],
+      notes: parts.join('\n\n'),
+      empty: {
+        todo: key ? `Row ${key} is not open on the board (closed or removed).` : 'This session has no board row.',
+        notes: 'No row text or domain entries on the board yet.',
+      },
+    };
+  }
+
+  const sections = [];
+  if (str(records.orchestratorNote).trim()) sections.push(`## Orchestrator note\n\n${str(records.orchestratorNote).trim()}`);
+  if (records.decisions.length) {
+    sections.push(`## Decisions in force\n\n${records.decisions.map((x) => `- **${x.key}** ${str(x.text)}${paren(x.source, day(x.at))}`).join('\n')}`);
+  }
+  if (records.items.length) {
+    sections.push(`## Owner items\n\n${records.items.map((i) => `- **${i.key}** ${str(i.question)}${list(i.blocks).length ? ` (blocks: ${list(i.blocks).join(', ')})` : ''}`).join('\n')}`);
+  }
+  if (records.look.length) {
+    sections.push(`## To look at\n\n${records.look.map((l) => `- **${l.row}** ${str(l.what)}${day(l.closedAt) ? ` (closed ${day(l.closedAt)})` : ''}`).join('\n')}`);
+  }
+  return {
+    rows: records.rows.map(paneRow),
+    notes: sections.join('\n\n'),
+    empty: {
+      todo: 'No open rows on the board.',
+      notes: 'No orchestrator note, decisions, owner items or rows to look at on the board yet.',
+    },
+  };
+}
+
+module.exports = { runView, ownerAction, stateRefs, panes, OWNER_ACTIONS };
