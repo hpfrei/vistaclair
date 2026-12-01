@@ -67,6 +67,15 @@ function fakeMgr() {
     },
     listSaved: () => history,
     findSaved: (id) => history.find(h => h.id === id) || null,
+    // As src/cli-sessions.js has them.
+    getBySessId(sessId) {
+      for (const s of sessions.values()) if (sessId && s.sessId === sessId) return s;
+      return null;
+    },
+    sessionDirOf(sessId) {
+      const live = mgr.getBySessId(sessId);
+      return live ? live.getSettings().sessionDir || null : mgr.findSaved(sessId)?.settings?.sessionDir || null;
+    },
     broadcastTabs() {},
     noteSessionState() {},
   };
@@ -75,7 +84,9 @@ function fakeMgr() {
 
 function makeOrch() {
   const mgr = fakeMgr();
-  const broadcaster = { broadcast() {} };
+  // `sent`: every message broadcast, in order.
+  const sent = [];
+  const broadcaster = { sent, broadcast(m) { sent.push(m); } };
   const { createOrchestration } = require('../src/orchestration');
   const { createSessionControl } = require('../src/session-control');
   const control = createSessionControl({ mgr, broadcaster, finalizeDelayMs: 5, interruptSettleMs: 5 });
@@ -86,7 +97,7 @@ function makeOrch() {
     models: () => [],
     pushDebounceMs: 20, relayFallbackMs: 40,
   });
-  return { mgr, orch };
+  return { mgr, orch, sent };
 }
 
 // An orchestrator run (isolation none) in `root` (a temp dir outside the repo); `method`: 'new' or none (current).
@@ -650,4 +661,164 @@ test('list_workers, new run: detail of a worker has domain and row, not todo / n
   for (const k of ['todo', 'notes', 'progress']) assert.ok(!(k in compact), `compact ${k}`);
   assert.strictEqual(live.domain, 'work');
   assert.ok(!('todo' in live));
+});
+
+// --- g: the session panel's TODO / NOTES panes (sdk:todo) and their freshness ---
+
+const { handleMessage } = require('../src/ws/cli-handler');
+const PANES_FIXTURE = path.join(__dirname, 'fixtures', 'method-new-panes-current.json');
+
+// What the panel's `sdk:todo` gets back, through the real handler.
+function todoOf(c, sessId) {
+  const out = [];
+  const ws = { readyState: 1, send(s) { out.push(JSON.parse(s)); } };
+  handleMessage(ws, { type: 'sdk:todo', sessId }, { cliSessionManager: c.mgr, orchestration: c.orch });
+  assert.strictEqual(out.length, 1, 'one answer');
+  return out[0];
+}
+const asWorker = (c, w, args) => viaRouter(c.orch, '/method-tool', { instanceId: w.iid, name: 'board', args });
+const progressOf = (c) => c.sent.filter((m) => m.type === 'cli:progress').map((m) => m.sessId).sort();
+
+test('sdk:todo, new run: the orchestrator\'s panes are the board (rows, decisions, owner items), the worker\'s its row and domain', async () => {
+  const c = makeOrch();
+  const o = await newRun(c);
+  const w = o.worker('w', { domain: 'work', row: 'r1' });
+  const call = async (args) => { const r = await board(c.orch, o, args); assert.strictEqual(r.ok, true, JSON.stringify(r)); return r; };
+  await call({ action: 'row', key: 'r1', title: 'First row', owner: 'work', check: 'run it', state: 'doing', task: 'do the first thing' });
+  await call({ action: 'row', key: 'r2', title: 'Second row', owner: 'work' });
+  await call({ action: 'decision', key: 'd1', text: 'use X everywhere', source: 'owner chat' });
+  await call({ action: 'item', key: 'q1', question: 'Which colour?', blocks: ['r1'] });
+  await call({ action: 'entry', domain: 'work', key: 'e1', text: 'entry one', source: 'board d1' });
+  await call({ action: 'entry', domain: 'work', key: 'e2', text: 'entry two', source: 'board d1' });
+  assert.strictEqual((await asWorker(c, w, { action: 'note', row: 'r1', text: 'half way\nthrough' })).ok, true);
+
+  const a = todoOf(c, o.session.sessId);
+  assert.strictEqual(a.type, 'sdk:todo');
+  assert.strictEqual(a.sessId, o.session.sessId);
+  assert.deepStrictEqual(a.rows.map((r) => [r.id, r.description]), [['r1', 'First row'], ['r2', 'Second row']]);
+  assert.ok(a.rows[0].status.startsWith('doing'), a.rows[0].status);
+  assert.ok(a.rows[0].status.endsWith(' — half way through'), a.rows[0].status);
+  assert.ok(!a.rows[1].status.includes('—'), a.rows[1].status);
+  assert.match(a.notes, /## Decisions in force/);
+  assert.match(a.notes, /\*\*d1\*\* use X everywhere/);
+  assert.match(a.notes, /## Owner items/);
+  assert.match(a.notes, /\*\*q1\*\* Which colour\?/);
+  assert.ok(a.empty && typeof a.empty.todo === 'string' && typeof a.empty.notes === 'string', JSON.stringify(a.empty));
+  assert.ok(!('archived' in a));
+
+  const b = todoOf(c, w.session.sessId);
+  assert.deepStrictEqual(b.rows.map((r) => r.id), ['r1'], 'its row only');
+  assert.match(b.notes, /## Row r1/);
+  assert.match(b.notes, /do the first thing/);
+  assert.match(b.notes, /## Domain work/);
+  assert.match(b.notes, /entry one/);
+  assert.match(b.notes, /entry two/);
+  assert.ok(typeof b.empty.todo === 'string' && typeof b.empty.notes === 'string');
+  assert.ok(!b.notes.includes('Decisions in force'), 'the worker\'s notes are its row and domain');
+
+  // A worker whose session is no longer live is answered from its saved stamp.
+  c.mgr.sessions.delete(w.tabId);
+  assert.deepStrictEqual(todoOf(c, w.session.sessId).rows.map((r) => r.id), ['r1']);
+});
+
+test('sdk:todo, new run: a worker whose row was closed has no rows and its empty text names the row', async () => {
+  const c = makeOrch();
+  const o = await newRun(c);
+  const w = o.worker('w', { domain: 'work', row: 'r1' });
+  assert.strictEqual((await board(c.orch, o, { action: 'row', key: 'r1', title: 'Only row', owner: 'work', task: 'the task' })).ok, true);
+  assert.deepStrictEqual(todoOf(c, w.session.sessId).rows.map((r) => r.id), ['r1']);
+  assert.strictEqual((await asWorker(c, w, { action: 'close_row', key: 'r1', look: 'open it' })).ok, true);
+  const b = todoOf(c, w.session.sessId);
+  assert.deepStrictEqual(b.rows, []);
+  assert.match(b.empty.todo, /r1/);
+  assert.ok(!b.notes.includes('the task'), 'the closed row\'s text is gone');
+  // The orchestrator's rows are empty too, and its empty text says so.
+  const a = todoOf(c, o.session.sessId);
+  assert.deepStrictEqual(a.rows, []);
+  assert.ok(a.empty.todo.length > 0);
+});
+
+test('sdk:todo, new run: an empty board answers no rows, no notes and the empty texts; nothing is created', async () => {
+  const c = makeOrch();
+  const o = await openRun(c, { method: 'new' });
+  const a = todoOf(c, o.session.sessId);
+  assert.deepStrictEqual(a.rows, []);
+  assert.strictEqual(a.notes, '');
+  assert.ok(a.empty.todo && a.empty.notes);
+  assert.strictEqual(fs.existsSync(boardDir(o.root)), false, 'a read creates nothing');
+});
+
+test('sdk:todo, current run, a session that is no run\'s member and an unknown id: the answers equal the fixture made before the panes point', { skip: needs('current') }, async () => {
+  const { capture: capturePanes } = require('./fixtures/method-new-panes-capture');
+  const want = JSON.parse(fs.readFileSync(PANES_FIXTURE, 'utf8'));
+  const got = await capturePanes(CORE);
+  assert.deepStrictEqual(Object.keys(got), Object.keys(want));
+  for (const k of Object.keys(want)) assert.strictEqual(JSON.stringify(got[k]), JSON.stringify(want[k]), `${k} differs from the fixture`);
+  // What the fixture holds: the open rows, the archive, the notes file as it is, and no `empty`.
+  assert.deepStrictEqual(want.orchestrator[0].rows.map((r) => r.id), ['t1', 't2']);
+  assert.deepStrictEqual(want.orchestrator[0].archived.map((r) => r.id), ['t0']);
+  assert.match(want.orchestrator[0].notes, /## Resume/);
+  assert.deepStrictEqual(want.worker[0].rows.map((r) => r.id), ['a1', 'a2']);
+  assert.deepStrictEqual(want.plain[0].rows.map((r) => r.id), ['p1']);
+  assert.deepStrictEqual(want.unknown[0].rows, []);
+  for (const k of Object.keys(want)) assert.ok(!('empty' in want[k][0]), k);
+});
+
+test('freshness: a successful board write by a worker or an owner action tells every running session of the run to re-ask', async () => {
+  const c = makeOrch();
+  const o = await newRun(c);
+  const w = o.worker('w', { domain: 'work', row: 'r1' });
+  const both = [o.session.sessId, w.session.sessId].sort();
+  c.sent.length = 0;
+  assert.strictEqual((await board(c.orch, o, { action: 'row', key: 'r1', title: 'Row', owner: 'work' })).ok, true);
+  assert.deepStrictEqual(progressOf(c), both, 'the orchestrator\'s own write');
+
+  c.sent.length = 0;
+  assert.strictEqual((await asWorker(c, w, { action: 'note', row: 'r1', text: 'a note' })).ok, true);
+  assert.deepStrictEqual(progressOf(c), both, 'the worker\'s write');
+
+  c.sent.length = 0;
+  const r = await act(c.orch, o, { action: 'decision', key: 'd1', text: 'by the owner' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(progressOf(c), both, 'an owner action');
+  // What a re-ask finds.
+  assert.match(todoOf(c, o.session.sessId).notes, /by the owner/);
+
+  // A session of another run is not told.
+  const other = await newRun(c);
+  c.sent.length = 0;
+  assert.strictEqual((await board(c.orch, o, { action: 'decision', key: 'd2', text: 'again' })).ok, true);
+  assert.ok(!progressOf(c).includes(other.session.sessId));
+});
+
+test('freshness: a board read and a refused write tell nobody', async () => {
+  const c = makeOrch();
+  const o = await newRun(c);
+  const w = o.worker('w', { domain: 'work', row: 'r1' });
+  assert.strictEqual((await board(c.orch, o, { action: 'row', key: 'r1', title: 'Row', owner: 'work' })).ok, true);
+  c.sent.length = 0;
+  assert.strictEqual((await board(c.orch, o, { action: 'read' })).ok, true);
+  assert.strictEqual((await asWorker(c, w, { action: 'read' })).ok, true);
+  const before = snap(o.root);
+  const refused = [
+    await board(c.orch, o, { action: 'row', key: 'r1', title: 'x'.repeat(301) }),
+    await board(c.orch, o, { action: 'nonsense' }),
+    await asWorker(c, w, { action: 'item', key: 'q1', question: 'not a worker\'s' }),
+    await act(c.orch, o, { action: 'decision', key: 'd1', text: 'y'.repeat(2000) }),
+    await act(c.orch, o, { action: 'no-such-action' }),
+  ];
+  for (const r of refused) assert.ok(r.error, JSON.stringify(r));
+  assert.deepStrictEqual(snap(o.root), before, 'nothing was written');
+  assert.deepStrictEqual(progressOf(c), []);
+});
+
+test('freshness: a call on a run of the current method tells nobody', { skip: needs('current') }, async () => {
+  const c = makeOrch();
+  const o = await openRun(c);
+  c.sent.length = 0;
+  const r = await viaRouter(c.orch, '/method-tool', { instanceId: o.iid, name: 'board', args: { action: 'row', key: 'r1', title: 'x' } });
+  assert.ok(r.error, JSON.stringify(r));
+  assert.deepStrictEqual(progressOf(c), []);
+  assert.ok(!(await act(c.orch, o, { action: 'decision', key: 'd1', text: 'x' })).ok);
+  assert.deepStrictEqual(progressOf(c), []);
 });

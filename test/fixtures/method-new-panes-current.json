@@ -1,0 +1,75 @@
+{
+ "orchestrator": [
+  {
+   "type": "sdk:todo",
+   "sessId": "<UUID>",
+   "rows": [
+    {
+     "id": "t1",
+     "description": "Parse files",
+     "dependsOn": "",
+     "status": "doing"
+    },
+    {
+     "id": "t2",
+     "description": "Write docs",
+     "dependsOn": "t1",
+     "status": "todo"
+    }
+   ],
+   "archived": [
+    {
+     "id": "t0",
+     "description": "Set up the repo",
+     "dependsOn": "",
+     "status": "done"
+    }
+   ],
+   "notes": "# Notes\n\nSome notes.\n\n## Resume\n\nContinue with t2.\n"
+  }
+ ],
+ "worker": [
+  {
+   "type": "sdk:todo",
+   "sessId": "<UUID>",
+   "rows": [
+    {
+     "id": "a1",
+     "description": "Open parser",
+     "dependsOn": "",
+     "status": "doing"
+    },
+    {
+     "id": "a2",
+     "description": "Tests",
+     "dependsOn": "a1",
+     "status": "todo"
+    }
+   ],
+   "notes": "Worker notes.\n"
+  }
+ ],
+ "plain": [
+  {
+   "type": "sdk:todo",
+   "sessId": "<UUID>",
+   "rows": [
+    {
+     "id": "p1",
+     "description": "Plain row",
+     "dependsOn": "",
+     "status": "done"
+    }
+   ],
+   "notes": ""
+  }
+ ],
+ "unknown": [
+  {
+   "type": "sdk:todo",
+   "sessId": "<UUID>",
+   "rows": [],
+   "notes": ""
+  }
+ ]
+}

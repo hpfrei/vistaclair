@@ -637,7 +637,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     workerPause: (run, w, o = {}) => (o.why ? workerRestartText(run, w, o.why) : workerPauseText(run, w)),
     sessionFlags: {},
     runView: (run) => ({ todoText: readTodo(run) }), ownerAction: () => ({ error: 'no such action' }),
-    stateRefs: { run: () => null, worker: () => null, listNote: null },
+    stateRefs: { run: () => null, worker: () => null, listNote: null }, panes: () => null,
   };
   const methods = createMethods({ dataHome, coreRoot });
   methods.register(CURRENT);
@@ -2312,6 +2312,8 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   // What a method's own tools may use of the orchestration (callTool's `api`).
   const methodApi = Object.freeze({
     launchDirOf: (cwd) => launchDirOf(cwd, launchDirOpts),
+    // The method wrote the run's state: its sessions' panes re-ask (sessionPanes).
+    stateChanged: (run) => { try { announceState(run); } catch (e) { console.error('[orchestration] announce state:', e.message); } },
     excludeFromGit,
     orchestratorDir,
     // The names of the run's workers whose session runs here.
@@ -2369,6 +2371,27 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return method ? method.ownerAction(run, rest, methodApi) : { error: 'no such action' };
   }
 
+  // B16: the TODO / NOTES panes of a session (sdk:todo, src/ws/cli-handler.js): null when the session is no
+  // run's member or its method reads the session folder as it is; else the method's { rows, notes, empty }.
+  function sessionPanes(sessId) {
+    const live = mgr.getBySessId?.(sessId);
+    const st = live ? stampOf(live) : mgr.findSaved?.(sessId)?.settings?.orchestration || null;
+    if (!st?.runDir) return null;
+    const run = loadRun(st.runDir);
+    const method = run && methodOf(run);
+    if (!method) return null;
+    const worker = st.role === 'worker' ? run.workers.find(w => w.id === st.workerId) || null : null;
+    if (st.role === 'worker' && !worker) return null;
+    return method.panes(run, { role: st.role, worker }, methodApi);
+  }
+
+  // The run's running sessions re-read their panes (the panel re-asks sdk:todo on cli:progress).
+  function announceState(run) {
+    for (const s of mgr.sessions.values()) {
+      if (s.running && s.sessId && stampOf(s)?.runId === run.runId) broadcaster.broadcast({ type: 'cli:progress', sessId: s.sessId });
+    }
+  }
+
   // POST /method-tool: the run's method's own tools (B2). Without `name`, the
   // caller's list; with it, the call. The caller (run, role, worker) is the
   // session the instance id names (a session token binds it), never the body.
@@ -2386,7 +2409,10 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     if (!method) return { error: `no such tool: ${name}` };
     const worker = role === 'worker' ? run.workers.find(w => w.id === stamp.workerId) || null : null;
     if (role === 'worker' && !worker) throw new Error('worker not found in run');
-    return method.callTool(run, { role, worker }, name, args || {}, methodApi);
+    const answer = method.callTool(run, { role, worker }, name, args || {}, methodApi);
+    // A call that wrote the run's state: its sessions' panes re-ask.
+    if (answer && !answer.error && answer.rendered !== undefined) announceState(run);
+    return answer;
   }
 
   // A new session (fresh transcript) for a worker, with `prompt` auto-submitted.
@@ -6172,7 +6198,7 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
   try { dropRetiredEntries(); } catch (e) { console.error('[orchestration] retired entries:', e.message); }
 
   return {
-    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams, methodTool, runAnswer, methodAction,
+    router, openCli, askUser, prepareRun, launchWorker, cancelLaunch, listWorkers, endRun, undoLanding, landingOf, checkOverlaps, checkWatch, report, ownerItems, ownerList, ownerResolve, ownerDelete, sendMessage, listAgents, sendToSession, toolParams, methodTool, runAnswer, methodAction, sessionPanes,
     handleHook, onSessionExit, askAddress, isRefreshing, deliverLate, noteLate, ownerSubmit, getRun, describeRun, describeRunById, listRuns, findByStamp, writeSessionSettings,
     pauseRun, refreshOrchestrator, resumeRun, resumeWorker, closeWorker, stopWorker, resumeSavedWorker, deleteRun, closeCheck, noteMemberDeleted, memberDirty,
     memberModelChanged, setRunModelMap, setRunAuth, setRunModel, setRunMaxWorkers, setRunAutoRefresh, setRunGeminiWorkers, registerHostProvider, hostList, openMirrorRun,

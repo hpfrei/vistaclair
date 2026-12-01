@@ -51,6 +51,7 @@ The owner picks one in the start modal; the run records it; the launch directory
 | B16 | `runView` | `runAnswer()` (GET `/run`) | `{ todoText }`: the orchestrator folder's TODO.md ("(TODO.md missing)") | `{ todoText, board, domains }` (below) |
 | B16 | `ownerAction` | `methodAction()` (POST `/method-action`) | `{ error: 'no such action' }` | the owner's edits of the board (below) |
 | B16 | `stateRefs` `{ run, worker, listNote }` | `describeRun()`, `describeRemote()`, `listWorkers()` | null / null / null: the `todo`, `notes`, `progress` fields and the short note as they are | `run`: `boardFile`; `worker`: `domain`, `row`; `listNote` names the board row; replace the fields they stand for |
+| B16 | `panes` | `sessionPanes()` (`sdk:todo`, `src/ws/cli-handler.js`) | `null`: the session folder's TODO.md / NOTES.md, as they are read | `{ rows, notes, empty }` from the board ("The session panes") |
 | B20 | `prefs` | `report()`, `geminiSetting()`, `workerRestartSetting()` | `'current'` | `'new'`: the name its per-method settings are stored under (`src/session-prefs.js`, `docs/session-limits.md`) |
 | B17 | the method radios | `public/new-cli.js` (`render()`, `answerOf()`) | choice | choice |
 | B18 | the method view hook | `public/sdk-panel.js` (`fetchRun()`) | no view registered: nothing | `public/method-new-board.js` draws the board section |
@@ -137,6 +138,27 @@ rights; the launch directory is `launchDirOf(run.root)`, never from the body):
 All answer HTTP 200, as the other dashboard routes. The route is the owner's alone: it is not in `src/session-tokens.js`
 (`ENDPOINTS`), so the gate (`src/auth.js`) answers 401 to every session token (worker, orchestrator, plain) before it;
 the route also refuses a request that carries `req.vcSession` (401), so a gate change alone cannot open it.
+
+## The session panes (`panes`, B16)
+
+The panel's TODO / NOTES panes ask `sdk:todo { sessId }`. The handler first asks `sessionPanes(sessId)`: the run's method's
+`panes(run, { role, worker }, api)` for a session that carries a run stamp (live or saved), else `null`. `null` (a `current`
+run, a session that is no run's member, an unknown id) answers from the session folder exactly as before:
+`{ rows, archived?, notes }`. An answer of `panes` is `{ type: 'sdk:todo', sessId, rows, notes, empty: { todo, notes } }`.
+
+| Session of a `new` run | TODO pane (`rows`) | NOTES pane (`notes`, markdown) | `empty` when nothing to show |
+|---|---|---|---|
+| orchestrator | the open rows: `id` = key, `description` = title, `status` = the state, then ` — <note>` when the row has a note | orchestrator note, "Decisions in force", "Owner items", "To look at" (those that exist) | todo: no open rows; notes: nothing on the board yet |
+| worker | its own row only | "Row <key>" (title, check, task, note), "Domain <name>" (area, entries, `check me`) | todo: names its row (closed or removed) or says it has none; notes: no row text or domain entries |
+
+An unreadable board or a run without a launch directory answers no rows and the reason in both `empty` texts. The panel
+(`public/sdk-panel.js`, `onTodo`) shows `empty.todo` / `empty.notes` (escaped) in an empty pane, else "No TODO.md yet." /
+"No NOTES.md yet."; `empty` is part of what it compares, so a change of only an empty text redraws the pane.
+
+Freshness: after a write that succeeded, `announceState(run)` broadcasts `{ type: 'cli:progress', sessId }` for every session of
+the run in the manager, and the panel re-asks `sdk:todo`. It is sent after a `method-tool` call whose answer has `rendered`
+(a `board` write; not a `read`, not a refusal) and after an owner action (`methodApi.stateChanged`). The row `launch_cli`
+writes itself does not announce; the worker's panes show it at their next ask. A `current` run announces nothing.
 
 ## The board in the dashboard (`public/method-new-board.js`, B18)
 
