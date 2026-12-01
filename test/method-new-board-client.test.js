@@ -578,3 +578,76 @@ test('tools: text of a tool stays text (textContent only)', () => {
   assert.ok(walk(ctx.doc.body).every((c) => !c.innerHTML), 'no innerHTML was set anywhere');
   assert.ok(walk(ctx.doc.body).every((c) => !Object.keys(c.style).length), 'no inline style');
 });
+
+// ---- notes of a domain --------------------------------------------------------
+
+const LONG_NOTE = 'x'.repeat(500);
+function notesRun() {
+  const run = fullRun();
+  run.domains[0].notes = [
+    { key: 'n-ui', text: `needs the field ${EVIL}`, from: 'ui, row u1', fromDomain: 'ui', fromRow: 'u1', at: '2026-11-30T10:00:00.000Z' },
+    { key: 'n-orch', text: LONG_NOTE, from: 'the orchestrator', fromDomain: null, fromRow: null, at: '2026-12-01T08:00:00.000Z' },
+  ];
+  return run;
+}
+
+test('notes: the section of a domain shows key, from, day and text of each note, textContent only', () => {
+  const ctx = setup();
+  const body = opened(ctx, notesRun());
+  const api = byClass(body, 'mboard-card-domain')[0];
+  assert.ok(byClass(api, 'mboard-clbl').map(textOf).includes('Notes · 2'));
+  const notes = byClass(api, 'mboard-note');
+  assert.strictEqual(notes.length, 2);
+  assert.strictEqual(textOf(byClass(notes[0], 'mboard-key')[0]), 'n-ui');
+  const chips = byClass(notes[0], 'mboard-chip').map(textOf);
+  assert.deepStrictEqual(chips, ['from ui, row u1', '2026-11-30']);
+  assert.strictEqual(textOf(byClass(notes[0], 'mboard-text')[0]), `needs the field ${EVIL}`);
+  assert.deepStrictEqual(byClass(notes[1], 'mboard-chip').map(textOf), ['from the orchestrator', '2026-12-01']);
+  assert.strictEqual(textOf(byClass(notes[1], 'mboard-text')[0]), LONG_NOTE);
+  assert.ok(textOf(api).includes("Left by other sessions; the domain's worker settles each before it closes its row."));
+  assert.ok(!textOf(api).includes('No notes from other domains.'));
+  const labels = byClass(api, 'mboard-clbl').map(textOf);
+  assert.ok(labels.indexOf('Tools · 0') + 1 === labels.indexOf('Notes · 2') && labels.indexOf('Notes · 2') + 1 === labels.indexOf('Entries · 2'), 'between tools and entries');
+  assert.strictEqual(walk(ctx.doc.body).filter((c) => c.tagName === 'IMG').length, 0);
+  assert.ok(walk(ctx.doc.body).every((c) => !c.innerHTML), 'no innerHTML was set anywhere');
+  assert.ok(walk(ctx.doc.body).every((c) => !Object.keys(c.style).length), 'no inline style');
+});
+
+test('notes: the count chip in the head only with notes, singular for one', () => {
+  const run = notesRun();
+  run.domains[1].notes = [{ key: 'only', text: 't', from: 'api', at: '2026-12-01T00:00:00Z' }];
+  const body = opened(setup(), run);
+  const [api, ui] = byClass(body, 'mboard-card-domain');
+  assert.deepStrictEqual(byClass(api, 'mboard-chip-notes').map(textOf), ['2 notes']);
+  assert.deepStrictEqual(byClass(ui, 'mboard-chip-notes').map(textOf), ['1 note']);
+  const body2 = opened(setup(), fullRun());
+  assert.strictEqual(byClass(body2, 'mboard-chip-notes').length, 0);
+});
+
+test('notes: a domain without notes (an old run, no field) draws "Notes · 0" and the empty text', () => {
+  const ctx = setup();
+  const body = opened(ctx, fullRun());
+  for (const card of byClass(body, 'mboard-card-domain')) {
+    assert.ok(byClass(card, 'mboard-clbl').map(textOf).includes('Notes · 0'));
+    assert.ok(textOf(card).includes('No notes from other domains.'));
+    assert.strictEqual(byClass(card, 'mboard-note').length, 0);
+    assert.ok(!textOf(card).includes('Left by other sessions'), 'no hint without notes');
+  }
+});
+
+test('notes: Remove asks first; "no" posts nothing, "yes" posts remove_domain_note', async () => {
+  let ctx = setup({ answers: okAnswers() });
+  ctx.window.confirm = (m) => { ctx.confirms.push(m); return false; };
+  let body = opened(ctx, notesRun());
+  await afterClick(ctx, buttons(byClass(body, 'mboard-note')[0], 'Remove')[0]);
+  assert.deepStrictEqual(ctx.confirms, ['Remove the note "n-ui" for api? Settle it first: an entry, a fix, or a row.']);
+  assert.strictEqual(ctx.calls.length, 0, 'a "no" posts nothing');
+
+  ctx = setup({ answers: okAnswers() });
+  body = opened(ctx, notesRun());
+  await afterClick(ctx, buttons(byClass(body, 'mboard-note')[1], 'Remove')[0]);
+  assert.deepStrictEqual(ctx.confirms, ['Remove the note "n-orch" for api? Settle it first: an entry, a fix, or a row.']);
+  assert.deepStrictEqual(JSON.parse(ctx.calls[0].opts.body), { runId: 'r1', action: 'remove_domain_note', domain: 'api', key: 'n-orch' });
+  assert.strictEqual(ctx.calls[1].url, '/api/orchestration/run?runId=r1');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.view._bodies.removeDomainNote('r1', 'api', 'k'))), { runId: 'r1', action: 'remove_domain_note', domain: 'api', key: 'k' });
+});

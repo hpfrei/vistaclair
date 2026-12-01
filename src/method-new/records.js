@@ -28,6 +28,9 @@
 //    an app tool (name in `where`) or a repo command. A worker writes the tools of its own domain only.
 //    Files are written and moved after the checks, before the record is saved; then a sweep removes
 //    everything under `.cli_sessions/tools/` that no record names.
+//  - Notes for a domain: `dnote.put` / `dnote.remove`. A session leaves a note for ANOTHER domain (what it
+//    changed there and why, or what it found); the server keys it (`n<seq>`, never reused) and stamps `from`
+//    from the caller. A worker may not close its row while its domain has notes (`notesGateText`).
 
 const fs = require('fs');
 const path = require('path');
@@ -50,6 +53,7 @@ const LIMITS = Object.freeze({
   toolScript: 65536,     // bytes of a stored tool script
   toolsPerDomain: 20,    // tools per domain, and in the orchestrator's own list
   run: 600,              // a tool's run line
+  notesPerDomain: 10,    // notes left for a domain by other sessions
 });
 
 const OPS = Object.freeze([
@@ -61,6 +65,7 @@ const OPS = Object.freeze([
   'item.put', 'item.remove',   // owner items (question for the owner, blocks rows)
   'look.remove',               // the owner has looked
   'tool.put', 'tool.remove',   // tools of a domain (domain absent: the orchestrator's list)
+  'dnote.put', 'dnote.remove', // notes other sessions leave for a domain
 ]);
 
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
@@ -90,6 +95,8 @@ function normalize(raw) {
         entries: Array.isArray(d.entries) ? d.entries : [],
         usedAt: typeof d.usedAt === 'string' ? d.usedAt : '',
         tools: Array.isArray(d.tools) ? d.tools : [],
+        notes: Array.isArray(d.notes) ? d.notes : [],
+        ...(Number.isInteger(d.noteSeq) && d.noteSeq >= 0 ? { noteSeq: d.noteSeq } : {}),
       };
     }
   }
@@ -143,6 +150,24 @@ function touchDomains(rec, names, at) {
 
 const idx = (list, key) => list.findIndex((x) => x.key === key);
 
+// Who left a note, as text: `<domain>, row <row>` | the orchestrator | the owner.
+function noteFromText(from) {
+  if (!from || typeof from !== 'object') return 'unknown';
+  if (from.role === 'orchestrator') return 'the orchestrator';
+  if (from.role === 'owner') return 'the owner';
+  return from.row ? `${from.domain}, row ${from.row}` : String(from.domain || 'unknown');
+}
+
+const clipText = (t, n) => { const c = [...String(t).replace(/\s+/g, ' ').trim()]; return c.length > n ? `${c.slice(0, n - 1).join('').trimEnd()}…` : c.join(''); };
+
+// The refusal text of a worker closing its row while its domain has notes.
+function notesGateText(domain, notes) {
+  const list = notes.map((n) => `${n.key} (from ${noteFromText(n.from)}): ${clipText(n.text, 80)}`).join('; ');
+  return `your domain ${domain} has ${notes.length} note(s) left by other sessions: settle each before you close your row. ${list}. `
+    + 'Settle a note: write it as an entry (board action entry), fix what it reports, or drop it; work beyond your row goes to the orchestrator in one message. '
+    + `Then remove it: board { action: "remove", kind: "domain_note", domain: "${domain}", key: "<key>" }.`;
+}
+
 // ---- handlers: (rec, op, caller, at) -> answer; they mutate rec only after every check passed ----
 
 const isWorker = (c) => c.role === 'worker';
@@ -184,6 +209,10 @@ function rowClose(rec, op, caller, at) {
   if (isWorker(caller) && op.key !== caller.row) return fail(`a worker closes only its own row (${caller.row || 'none'})`);
   const i = idx(rec.rows, op.key);
   if (i < 0) return fail(`no such row: ${op.key}`);
+  if (isWorker(caller) && caller.domain && has(rec.domains, caller.domain) && rec.domains[caller.domain].notes.length) {
+    const notes = rec.domains[caller.domain].notes;
+    return fail(notesGateText(caller.domain, notes), { collection: 'notes', keys: notes.map((n) => n.key) });
+  }
   let look = null;
   if (op.look !== undefined && op.look !== null && op.look !== '') {
     const e = checkText('look', op.look, LIMITS.short, { required: true });
@@ -251,7 +280,7 @@ function domainPut(rec, op, caller, at) {
   const e0 = checkDomainName(op.name);
   if (e0) return fail(e0);
   const old = has(rec.domains, op.name) ? rec.domains[op.name] : null;
-  const next = old ? { ...old } : { area: '', files: [], entries: [], usedAt: at, tools: [] };
+  const next = old ? { ...old } : { area: '', files: [], entries: [], usedAt: at, tools: [], notes: [] };
   if (op.area !== undefined) {
     const e = checkText('area', op.area, LIMITS.area);
     if (e) return fail(e);
@@ -275,6 +304,13 @@ function renameInRows(rec, from, to) {
   }
 }
 
+// Notes name the domain of the session that left them: a rename or merge keeps them true.
+function renameInNotes(rec, from, to) {
+  for (const d of Object.values(rec.domains)) {
+    for (const n of d.notes) if (n.from && n.from.domain === from) n.from = { ...n.from, domain: to };
+  }
+}
+
 function domainRename(rec, op, caller, at, ctx) {
   const e = firstError(checkDomainName(op.name), checkDomainName(op.to));
   if (e) return fail(e);
@@ -289,6 +325,7 @@ function domainRename(rec, op, caller, at, ctx) {
   rec.domains = out;
   rec.domains[op.to].usedAt = at;
   renameInRows(rec, op.name, op.to);
+  renameInNotes(rec, op.name, op.to);
   return { ok: true, collection: 'domains', renamed: { from: op.name, to: op.to } };
 }
 
@@ -319,13 +356,20 @@ function domainMerge(rec, op, caller, at, ctx) {
     if (j >= 0) tools[j] = t; else tools.push(t); // the moved tool replaces the same key, file included
   }
   if (tools.length > LIMITS.toolsPerDomain) return overTotal(`tools in ${op.into}`, tools.length, LIMITS.toolsPerDomain, tools.map((x) => x.key));
+  // The moved notes take the next keys of the receiving domain.
+  let seq = Number.isInteger(into.noteSeq) ? into.noteSeq : 0;
+  const notes = into.notes.concat(from.notes.map((n) => ({ ...n, key: `n${++seq}` })));
+  if (notes.length > LIMITS.notesPerDomain) return overTotal(`notes in ${op.into}`, notes.length, LIMITS.notesPerDomain, notes.map((x) => x.key));
   ctx.pending.push(...moved.pending);
+  into.notes = notes;
+  if (from.notes.length) into.noteSeq = seq;
   into.tools = tools;
   into.entries = entries;
   into.files = files;
   into.usedAt = at;
   delete rec.domains[op.name];
   renameInRows(rec, op.name, op.into);
+  renameInNotes(rec, op.name, op.into);
   return { ok: true, collection: 'domains', merged: { from: op.name, into: op.into }, entries: entries.length };
 }
 
@@ -373,6 +417,43 @@ function entryRemove(rec, op, caller, at) {
   d.entries.splice(i, 1);
   d.usedAt = at;
   return { ok: true, collection: 'entries', removed: op.key };
+}
+
+// A note for another domain: the key and `from` are the server's, never the op's.
+function dnotePut(rec, op, caller, at) {
+  if (op.from !== undefined) return fail('from: set by the server from the caller');
+  if (op.key !== undefined) return fail('key: set by the server');
+  if (isWorker(caller)) {
+    if (!caller.domain) return fail('a worker without a domain cannot leave a note');
+    if (op.domain === caller.domain) return fail(`for your own domain (${op.domain}) write an entry (board action entry), not a note`);
+  }
+  const { d, err } = domainOf(rec, op.domain);
+  if (err) return err;
+  const e = checkText('note', op.text, LIMITS.entry, { required: true });
+  if (e) return fail(e);
+  if (d.notes.length >= LIMITS.notesPerDomain) {
+    return fail(`domain ${op.domain} has ${d.notes.length} unsettled notes: tell the orchestrator (one message: what, where, what you found)`, { keys: d.notes.map((x) => x.key) });
+  }
+  const seq = (Number.isInteger(d.noteSeq) ? d.noteSeq : 0) + 1;
+  const from = isWorker(caller) ? { role: 'worker', domain: caller.domain, row: caller.row || '' } : { role: caller.role };
+  const next = { key: `n${seq}`, text: op.text.trim(), from, at };
+  d.notes.push(next);
+  d.noteSeq = seq;
+  d.usedAt = at;
+  return { ok: true, collection: 'notes', note: clone(next), keys: d.notes.map((x) => x.key) };
+}
+
+function dnoteRemove(rec, op, caller, at) {
+  if (isWorker(caller) && op.domain !== caller.domain) return fail(`a worker removes only the notes left for its own domain (${caller.domain || 'none'})`);
+  const { d, err } = domainOf(rec, op.domain);
+  if (err) return err;
+  const e = checkKey(op.key, 'note key');
+  if (e) return fail(e);
+  const i = idx(d.notes, op.key);
+  if (i < 0) return fail(`no such note: ${op.key} in ${op.domain}`);
+  d.notes.splice(i, 1);
+  d.usedAt = at;
+  return { ok: true, collection: 'notes', removed: op.key, keys: d.notes.map((x) => x.key) };
 }
 
 // A worker's note is the resume note of its row. The orchestrator's note is the one without `row`.
@@ -593,12 +674,13 @@ const HANDLERS = {
   'item.put': itemPut, 'item.remove': itemRemove,
   'look.remove': lookRemove,
   'tool.put': toolPut, 'tool.remove': toolRemove,
+  'dnote.put': dnotePut, 'dnote.remove': dnoteRemove,
 };
 
 // What a worker may not touch at all, whatever the keys.
 const ORCHESTRATOR_ONLY = new Set(['domain.put', 'domain.rename', 'domain.merge', 'domain.remove', 'item.put', 'item.remove', 'look.remove']);
 
-const COLLECTION_OF = { row: 'rows', decision: 'decisions', item: 'items', domain: 'domains', entry: 'entries', look: 'look', note: 'note', tool: 'tools' };
+const COLLECTION_OF = { row: 'rows', decision: 'decisions', item: 'items', domain: 'domains', entry: 'entries', look: 'look', note: 'note', tool: 'tools', dnote: 'notes' };
 
 function keysOf(rec, collection, op, caller) {
   switch (collection) {
@@ -608,6 +690,7 @@ function keysOf(rec, collection, op, caller) {
     case 'domains': return Object.keys(rec.domains);
     case 'look': return rec.look.map((x) => x.row);
     case 'entries': return op && typeof op.domain === 'string' && has(rec.domains, op.domain) ? rec.domains[op.domain].entries.map((x) => x.key) : [];
+    case 'notes': return op && typeof op.domain === 'string' && has(rec.domains, op.domain) ? rec.domains[op.domain].notes.map((x) => x.key) : [];
     case 'tools': {
       let dom = op && op.domain !== undefined && op.domain !== null ? op.domain : null;
       if (dom === null && caller && isWorker(caller)) dom = caller.domain;
@@ -677,4 +760,4 @@ function openRecords(launchDir, opts = {}) {
   return { file, read, apply };
 }
 
-module.exports = { openRecords, emptyRecords, LIMITS, OPS, RECORDS_DIR, RECORDS_FILE, TOOLS_DIR, ORCH_DIR, TOOL_KINDS };
+module.exports = { openRecords, emptyRecords, LIMITS, OPS, RECORDS_DIR, RECORDS_FILE, TOOLS_DIR, ORCH_DIR, TOOL_KINDS, notesGateText, noteFromText };

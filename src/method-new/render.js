@@ -8,14 +8,17 @@
 //   writeRendered(launchDir, { name, stat })    -> { written: [...], removed: [...] } (paths relative to launchDir)
 //   unusedDomains(records, weeks, now)          -> [{ name, usedAt, idleWeeks }]
 //   checkMe(entry, launchDir, stat)             -> true when the entry's source file changed after the entry
+//   domainIndex(records)                        -> [{ name, area, entries, tools, notes, usedAt, rows }] by name
+//   clipFirstLine(text, max)                    -> the first line of text, cut to max characters with …
 //
 // A table has a header line and its rows, no separator line, as in the design's samples.
 // An empty section reads "(none)"; the Tools sections appear only when there is a tool. "check me" is
-// appended to an entry's text, and to a script tool's text when its stored file is gone.
+// appended to an entry's text, and to a script tool's text when its stored file is gone. The notes
+// section of a domain file appears only when the domain has notes; BOARD.md lists every domain.
 
 const fs = require('fs');
 const path = require('path');
-const { openRecords, LIMITS, RECORDS_DIR } = require('./records');
+const { openRecords, LIMITS, RECORDS_DIR, noteFromText } = require('./records');
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,6 +43,31 @@ function toolsTable(list, stat = fs.statSync) {
   );
 }
 
+const countOf = (v) => (Array.isArray(v) ? v.length : 0);
+
+// The first line of a text, cut to `max` characters (code points) with … when it was cut.
+function clipFirstLine(text, max) {
+  const first = String(text == null ? '' : text).split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  const c = [...first];
+  return c.length > max ? `${c.slice(0, max - 1).join('').trimEnd()}…` : first;
+}
+
+// One entry per domain, in name order: what the index of domains shows.
+function domainIndex(records) {
+  return Object.keys(records.domains).sort().map((name) => {
+    const d = records.domains[name];
+    return {
+      name,
+      area: typeof d.area === 'string' ? d.area : '',
+      entries: countOf(d.entries),
+      tools: countOf(d.tools),
+      notes: countOf(d.notes),
+      usedAt: typeof d.usedAt === 'string' ? d.usedAt : '',
+      rows: records.rows.filter((r) => r.owner === name).map((r) => r.key),
+    };
+  });
+}
+
 function renderBoard(records, opts = {}) {
   const name = opts.name || 'board';
   const rows = table(
@@ -58,9 +86,14 @@ function renderBoard(records, opts = {}) {
     ['row', 'what to look at', 'closed'],
     records.look.map((l) => [l.row, l.what, day(l.closedAt)]),
   );
+  const domains = table(
+    ['domain', 'area', 'entries', 'tools', 'notes', 'used', 'open rows'],
+    domainIndex(records).map((x) => [x.name, clipFirstLine(x.area, 80), x.entries, x.tools, x.notes, day(x.usedAt), x.rows]),
+  );
   return [
     `# Board: ${name} (rendered; write through the board tool)`, '',
     '## Open rows', rows, '',
+    '## Domains', domains, '',
     '## Decisions in force', decisions, '',
     '## Owner items', items, '',
     '## To look at', look, '',
@@ -101,6 +134,10 @@ function renderDomain(records, domainName, opts = {}) {
     `# Domain: ${domainName} (rendered; write through the domain tool)`, '',
     '## Area', area.length ? area.join('\n') : '(none)', '',
     ...(d.tools && d.tools.length ? [`## Tools (${d.tools.length} of ${LIMITS.toolsPerDomain})`, toolsTable(d.tools, opts.stat), ''] : []),
+    ...(Array.isArray(d.notes) && d.notes.length
+      ? [`## Notes left by other domains (${d.notes.length} of ${LIMITS.notesPerDomain})`,
+        table(['key', 'note', 'from', 'written'], d.notes.map((n) => [n.key, n.text, noteFromText(n.from), day(n.at)])), '']
+      : []),
     `## Entries (${d.entries.length} of ${LIMITS.entriesPerDomain})`, entries, '',
   ].join('\n');
 }
@@ -152,4 +189,4 @@ function unusedDomains(records, weeks, now = Date.now()) {
   return out;
 }
 
-module.exports = { renderBoard, renderDomain, writeRendered, unusedDomains, checkMe };
+module.exports = { renderBoard, renderDomain, writeRendered, unusedDomains, checkMe, domainIndex, clipFirstLine };

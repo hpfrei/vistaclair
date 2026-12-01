@@ -36,6 +36,11 @@ const BOARD_SAMPLE = `# Board: vr-moritz (rendered; write through the board tool
 | r13 | Quest APK with the avalanche layer | run | explore | quest-build ends with an APK; your look on the headset | waits on r12 |
 | r14 | Powder E with daily real snow | data | - | tracker item powder-e | on hold: owner log o501 |
 
+## Domains
+| domain | area | entries | tools | notes | used | open rows |
+| explore | The desktop explore mode. | 4 | 0 | 0 | 2026-11-29 | r12 |
+| run | Builds, checks and gates. Tools: check-explore, quest-build (app tools; Tools t… | 2 | 0 | 0 | 2026-11-30 | r13 |
+
 ## Decisions in force
 | key | decision | source | written |
 | d7 | Layers and live avalanche data in every mode; no new mode | owner log o537 | 2026-11-28 |
@@ -125,7 +130,7 @@ test('a domain renders as the design samples (with a file list, and without)', (
 
 test('an empty record renders empty sections; cells are kept to one line', () => {
   const s = setup();
-  assert.match(renderBoard(s.rec.read(), { name: 'x' }), /## Open rows\n\(none\)\n\n## Decisions in force\n\(none\)\n\n## Owner items\n\(none\)\n\n## To look at\n\(none\)\n$/);
+  assert.match(renderBoard(s.rec.read(), { name: 'x' }), /## Open rows\n\(none\)\n\n## Domains\n\(none\)\n\n## Decisions in force\n\(none\)\n\n## Owner items\n\(none\)\n\n## To look at\n\(none\)\n$/);
   s.put({ op: 'row.put', key: 'a', title: 'one | two\nthree' });
   assert.match(renderBoard(s.rec.read(), { name: 'x' }), /\| a \| one \\\| two three \| - \| - \| - \| open \|/);
   s.put({ op: 'domain.put', name: 'bare' });

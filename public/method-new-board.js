@@ -53,6 +53,7 @@
     decision: (runId, key, text) => ({ runId, action: 'decision', key, text }),
     removeDecision: (runId, key) => ({ runId, action: 'remove_decision', key }),
     removeEntry: (runId, domain, key) => ({ runId, action: 'remove_entry', domain, key }),
+    removeDomainNote: (runId, domain, key) => ({ runId, action: 'remove_domain_note', domain, key }),
     removeTool: (runId, domain, key) => ({ runId, action: 'remove_tool', key, ...(domain ? { domain } : {}) }),
     looked: (runId, key) => ({ runId, action: 'looked', key }),
   };
@@ -333,6 +334,27 @@
     ],
     domain: [
       ({ s, run, domain: d }) => toolsSec(s, run, d.tools, d.name),
+      // The notes other sessions left for this domain (an old run has none).
+      ({ s, run, domain: d }) => {
+        const list = arr(d.notes);
+        const k = csec(`Notes · ${list.length}`);
+        if (!list.length) { k.append(empty('No notes from other domains.')); return k; }
+        for (const n of list) {
+          const row = h('div', 'mboard-entry mboard-note');
+          const line = h('div', 'mboard-line');
+          line.append(h('span', 'mboard-key', n.key));
+          if (n.from) line.append(chip(`from ${n.from}`, 'mboard-chip-plain'));
+          if (n.at) line.append(chip(String(n.at).slice(0, 10), 'mboard-chip-plain'));
+          line.append(btn('Remove', 'mboard-danger mboard-small', () => {
+            if (typeof window.confirm === 'function' && !window.confirm(`Remove the note "${clip(n.key, 60)}" for ${clip(d.name, 60)}? Settle it first: an entry, a fix, or a row.`)) return;
+            act(s, bodies.removeDomainNote(run.runId, d.name, n.key));
+          }));
+          row.append(line, h('div', 'mboard-text', n.text));
+          k.append(row);
+        }
+        k.append(h('div', 'mboard-hint', "Left by other sessions; the domain's worker settles each before it closes its row."));
+        return k;
+      },
       ({ s, run, domain: d }) => {
         const k = csec(`Entries · ${arr(d.entries).length}`);
         if (!arr(d.entries).length) k.append(empty('No entries.'));
@@ -371,6 +393,7 @@
     const top = h('div', 'mboard-chead');
     top.append(h('span', 'mboard-ctitle mboard-domain-name', d.name));
     if (arr(d.tools).length) top.append(chip(`${arr(d.tools).length} ${arr(d.tools).length === 1 ? 'tool' : 'tools'}`, 'mboard-chip-plain mboard-chip-tools'));
+    if (arr(d.notes).length) top.append(chip(`${arr(d.notes).length} ${arr(d.notes).length === 1 ? 'note' : 'notes'}`, 'mboard-chip-plain mboard-chip-notes'));
     top.append(chip(`${arr(d.entries).length} ${arr(d.entries).length === 1 ? 'entry' : 'entries'}`, 'mboard-chip-plain'));
     c.append(top);
     if (d.area) c.append(h('div', 'mboard-text mboard-dim', d.area));
