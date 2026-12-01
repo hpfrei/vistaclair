@@ -254,8 +254,8 @@ unbound at boot.
 
 ## Cost of the saved-sessions list
 
-`savedSessionsMessage()` (every WS connect, `cli:getSavedSessions`, the Sessions
-tab's refresh on each `orchestration:run`) runs on the main thread over every
+`savedSessionsMessage()` (`cli:getSavedSessions`, which the Sessions tab sends
+on every connect's `cli:tabs` and on each `orchestration:run`) runs on the main thread over every
 saved session, so each part of it is cached and none may be re-read while
 unchanged (`test/sessions-list-cost.test.js`):
 
@@ -277,7 +277,18 @@ unchanged (`test/sessions-list-cost.test.js`):
 - `_getJsonlStat`: the last-entry size per transcript, recomputed when its size
   or mtime changes.
 
-The first list after a boot still reads each transcript once.
+After listen, `server.js` runs `cliSessionManager.warmSavedTotals()`: async
+reads of every saved transcript into the `transcriptTotals` cache, a 1 MB chunk
+per event-loop turn (`warmTranscriptTotals`). Meanwhile `costOf` asks
+`transcriptTotals(dir, { cachedOnly: true })` and reads nothing; at the end every
+client gets `cli:savedSessions` (log: `Sessions: cost totals read in N ms`).
+A cold sync read blocked the loop 3–6 s for 1 GB (`test/transcript-totals-warm.test.js`).
+
+**After a restart (dashboard):** `public/core.js` opens the socket at
+`DOMContentLoaded`: `handleMessage` drops `cli:*` while `window.cliModule` is
+undefined, so a socket opened before `cli.js` ran lost `cli:tabs` and the
+Sessions tab never asked for its list. Each (re)connect's `cli:tabs` makes
+`handleTabList` ask again. `sendWs` drops a message while the socket is not open.
 
 ## Platform gaps
 

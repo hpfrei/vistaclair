@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const folders = require('./session-folders');
-const { transcriptTotals } = require('./sdk-session');
+const { transcriptTotals, totalsWarming } = require('./sdk-session');
 const { landingView } = require('./landing-state');
 
 // How many of the orchestrator's TODO rows a card shows.
@@ -24,9 +24,11 @@ const finished = (w) => !!w && (w.abandoned || ['done', 'failed'].includes(w.las
 
 // What a session has cost so far: the highest of its live total, the one
 // recorded in run.json and (an SDK session) its folder's transcript total,
-// which transcriptTotals caches per file. null when none of them is known.
+// which transcriptTotals caches per file (while the boot warm-up reads the
+// cache in the background, only what it holds so far: the list never waits on
+// it). null when none of them is known.
 function costOf(live, stored, dir) {
-  const known = [live?.costUsd, stored, dir ? transcriptTotals(dir).costUsd || null : null]
+  const known = [live?.costUsd, stored, dir ? transcriptTotals(dir, { cachedOnly: totalsWarming() }).costUsd || null : null]
     .filter(c => typeof c === 'number' && Number.isFinite(c));
   return known.length ? Math.max(...known) : null;
 }

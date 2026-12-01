@@ -588,6 +588,19 @@ proxyServer.listen(PROXY_PORT, '127.0.0.1', () => {
       console.log(`  CLI tabs: ${boot.archived || 0} saved for resume${boot.restored ? `, restoring ${boot.restored}` : ''}${boot.dropped ? `, dropped ${boot.dropped}` : ''}`);
     }
 
+    // The saved sessions' cost totals are read in the background (async, a
+    // chunk per event-loop turn): the first Sessions list after a restart
+    // would otherwise parse every transcript with the event loop blocked
+    // (seconds, every page load and socket waiting). Until then the list
+    // shows the costs known so far; every client then gets it complete.
+    const warmStart = Date.now();
+    cliSessionManager.warmSavedTotals()
+      .then(() => {
+        console.log(`  Sessions: cost totals read in ${Date.now() - warmStart} ms`);
+        broadcaster.broadcast(cliSessionManager.savedSessionsMessage());
+      })
+      .catch(e => console.warn(`  Sessions: cost totals warm-up failed — ${e.message}`));
+
     // Reclaim idle headless (`claude -p`) interaction dirs. Runs after the tab
     // restore so those sessions are already registered, and on a timer well
     // under the TTL so a dir is never much more than an hour past its last use.
