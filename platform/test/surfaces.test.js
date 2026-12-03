@@ -291,8 +291,8 @@ test('surface kit: asset allowlist is traversal-proof and info is gated on a pub
   const kit = require('../src/apps/surface-kit');
   // buildInfo never leaks more than method flags + public identity
   const info = kit.buildInfo('x', { title: 'X', description: 'd', auth: { email: true, license: { product: 'x-pro' } }, surfaces: { public: { landing: 'l.html' } } });
-  assert.deepEqual(Object.keys(info).sort(), ['app', 'description', 'entry', 'landing', 'license', 'methods', 'title']);
-  assert.equal(info.license.product, 'x-pro');
+  assert.deepEqual(Object.keys(info).sort(), ['app', 'description', 'entry', 'landing', 'methods', 'title']);
+  assert.equal(info.license, undefined, 'the platform keeps no licence block');
   assert.equal(info.methods.email, true);
   assert.equal(info.landing, 'l.html');
   assert.equal(info.entry, 'app');

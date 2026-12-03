@@ -78,16 +78,14 @@ function declarationOf(manifest) {
   return require('./capabilities').manifestKey('aiExternal').parse(manifest && manifest.aiExternal);
 }
 
-// The owner's per-app grant, in the admin spend policy of the app's profile
-// (spend-policy.js `grants`, never the manifest) — for a protected app that
-// is its 'deployed' profile.
+// The owner's per-app grant, in the app's admin spend policy (spend-policy.js
+// `grants`, never the manifest).
 function shellGranted(app) {
   try {
     const policy = require('./spend-policy');
     const admin = policy.get(app);
     if (!admin) return false;
-    const mode = require('./deployment-mode').profileFor(app);
-    const grants = admin[mode] && admin[mode].grants;
+    const grants = admin.profile && admin.profile.grants;
     return !!(grants && grants[SHELL_GRANT] === true);
   } catch { return false; }
 }

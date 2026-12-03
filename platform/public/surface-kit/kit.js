@@ -97,7 +97,6 @@
           '<p class="vs-hint">' + esc(t('Send /link in the bot to get your login code.')) + '</p>' +
         '</div>' : '') +
         '<div class="vs-auth"></div>' +
-        '<div class="vs-license" hidden></div>' +
       '</div>';
 
     _auth = window.VistaAuth.create({
@@ -112,26 +111,6 @@
       _auth.me().then(function (res) { if (res.ok) onLogin(res.body.account, _auth); });
     }
 
-    if (info.license && opts.license !== false) renderLicense(host.querySelector('.vs-license'));
-  }
-
-  // Licence/subscribe hook: tier variants + checkout links from the app's own
-  // (auth-exempt) products endpoint. Purely informational pre-login; claiming
-  // a key happens post-login via api/auth/license/claim.
-  function renderLicense(el) {
-    fetch(appBase() + 'api/auth/license/products').then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (p) {
-        if (!p || !p.variants || !p.variants.length) return;
-        el.hidden = false;
-        el.innerHTML = '<h2 class="vs-license-title">' + esc(t('Plans')) + '</h2>' +
-          '<div class="vs-tiers">' + p.variants.map(function (v) {
-            return '<div class="vs-tier">' +
-              '<div class="vs-tier-name">' + esc(v.name || v.slug) + '</div>' +
-              (v.durationDays ? '<div class="vs-tier-meta">' + esc(String(v.durationDays)) + ' ' + esc(t('days')) + '</div>' : '') +
-              (v.checkoutUrl ? '<a class="vs-btn vs-tier-btn" href="' + esc(v.checkoutUrl) + '" target="_blank" rel="noopener">' + t('Subscribe') + '</a>' : '') +
-            '</div>';
-          }).join('') + '</div>';
-      }).catch(function () {});
   }
 
   window.VistaSurface = {

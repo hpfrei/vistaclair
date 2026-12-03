@@ -10,7 +10,7 @@ const capabilities = require('../src/apps/capabilities');
 test('registry loads every module in ORDER', () => {
   const dirKeys = fs.readdirSync(path.join(PRO, 'src/apps/capabilities')).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).sort();
   assert.deepEqual(dirKeys, capabilities.ORDER.slice().sort());
-  assert.equal(capabilities.all().length, 45);
+  assert.equal(capabilities.all().length, 44);
   assert.deepEqual(capabilities.all().map((c) => c.key), capabilities.ORDER);
 });
 
@@ -42,7 +42,6 @@ test('declaration satisfaction: aliases and implied capabilities', () => {
   assert.ok(capabilities.declarationSatisfies({ ai: true }, 'maps'));
   assert.ok(capabilities.declarationSatisfies({ ai: true }, 'audio'));
   assert.ok(capabilities.declarationSatisfies({ cron: true }, 'platform-cron'));
-  assert.ok(capabilities.declarationSatisfies({ license: true }, 'licensing'));
   assert.ok(!capabilities.declarationSatisfies({ db: true }, 'telegram'));
   const known = capabilities.knownDeclarationKeys();
   for (const cap of capabilities.all()) {

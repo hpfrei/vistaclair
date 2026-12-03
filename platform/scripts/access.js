@@ -62,12 +62,11 @@ function report(name) {
     app: name,
     level: srf.level,
     channels: surfaces.loginMethods(manifest),
-    licence: manifest.auth && manifest.auth.license ? (typeof manifest.auth.license === 'string' ? manifest.auth.license : manifest.auth.license.product || 'object') : null,
     domain: manifest.domain || null,
     display: manifest.display === 'fullscreen' ? 'fullscreen' : 'inline',
     cookieless: surfaces.describePatterns(name, manifest),
     guardExempt: surfaces.publicApiPrefixes(manifest),
-    guardMounted: !!(manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp || manifest.auth.license)),
+    guardMounted: !!(manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp)),
     rootRedirect: redirect && !(redirect === `${surfaces.ENTRY}.html` && !entryPage) ? redirect : null,
     landing: srf.public.landing,
     pages: srf.public.pages.filter((g) => g !== '**'),
@@ -81,7 +80,7 @@ function report(name) {
 function print(r, currentMode) {
   if (r.error) { console.log(`${r.app}: ${r.error}\n`); return; }
   const chan = r.channels.length ? ` (${r.channels.join(', ')})` : '';
-  console.log(`${r.app}  —  ${r.level.toUpperCase()}${chan}${r.licence ? ` · licence ${r.licence}` : ''}${r.domain ? ` · ${r.domain}` : ''} · ${r.display}`);
+  console.log(`${r.app}  —  ${r.level.toUpperCase()}${chan}${r.domain ? ` · ${r.domain}` : ''} · ${r.display}`);
   const line = (k, v) => console.log(`  ${k.padEnd(18)}${v}`);
   line('cookieless', r.cookieless.length ? r.cookieless.join('\n' + ' '.repeat(20)) : '(nothing — owner cookie required everywhere)');
   line('guard', r.guardMounted ? `default-deny on /api/*; exempt: ${r.guardExempt.join(', ') || '(none)'}` : 'not mounted (no login channel)');

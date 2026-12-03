@@ -79,17 +79,14 @@ function check(name, bytes, appDir) {
   return { ...st, over, overCount, capMB };
 }
 
-// Persist the effective profile for the current mode into the admin layer with
-// paused: true — the strongest layer, so the pause survives manifest changes.
+// Lock the app in the admin layer (the strongest, so the lock survives manifest
+// changes): the Locked preset, with the grants and overrides kept. The owner
+// picks another preset in Access & limits to unlock it.
 function pauseApp(name, mode, profile) {
   const spendPolicy = require('./spend-policy');
   const admin = spendPolicy.get(name) || {};
-  const prof = {
-    preset: profile.preset, caps: profile.caps, overrides: profile.overrides,
-    rate: profile.rate, alerts: profile.alerts, storage: profile.storage,
-    grants: profile.grants || undefined, paused: true,
-  };
-  spendPolicy.set(name, { ...admin, [mode]: prof, note: `Paused ${new Date().toISOString().slice(0, 10)}: daily storage cap breached. Un-pause in Spend & permissions.` });
+  const prof = { preset: 'locked', overrides: profile.overrides, alerts: profile.alerts, grants: profile.grants || undefined };
+  spendPolicy.set(name, { ...admin, profile: prof, note: `Locked ${new Date().toISOString().slice(0, 10)}: daily storage cap breached. Pick another limits preset in Access & limits to unlock.` });
 }
 
 async function sweep() {

@@ -39,7 +39,7 @@ Mandatory; fix violations you meet. app-lint enforces most of them and names the
 4. **Realtime, never polling**: `cron.schedule` + `Bridge.on('cron:result')`, `spawn` + `Bridge.on('spawn:stdout')`, `ctx.broadcaster`, `ctx.events.subscribe` / `Bridge.bus` (`events`). Refactor polling you find.
 5. **Database**: `ctx.ensureSchema([ddl])` + `ctx.dbQuery`; `db.provision` / `db.query` from the frontend; never `mariadb` / `mysql2` (`db`).
 6. **Libraries**: vanilla JS; D3.js only for visualizations.
-7. **Use the platform, don't hand-roll**: AI, mail and calendar engines, Google access, settings, files, secrets, `http.fetch`, notifications, licensing all have a `ctx.*` / `Bridge.call` surface.
+7. **Use the platform, don't hand-roll**: AI, mail and calendar engines, Google access, settings, files, secrets, `http.fetch`, notifications all have a `ctx.*` / `Bridge.call` surface.
 8. **Long-running work** is a `ctx.jobs.start()` job (`jobs`), never an in-memory job map.
 9. **Dialogs**: `showConfirm()` / `showModal()`, or `<vc-dialog>` for `vc-*` content; never `window.confirm()` / `window.prompt()` or own modal markup (`dialogs`, `ui`).
 10. **Platform duty split**: apps are instruments, Horst owns AI initiative — expose platform-useful tools, declare events, shared facts to `ctx.memory`, no event-triggered `ctx.aiPrompt`, AI-initiated mutations via `ctx.governance.propose`. Full rules: `.vistaclair/migration.md` → "Platform Duty Rules". Flag existing violations in your final message.

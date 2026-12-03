@@ -1,14 +1,20 @@
-// Admin-owned spend policy per app — WHAT an app may spend, per deployment mode.
+// Admin-owned spend policy per app — WHAT an app may spend.
 //
 // Stored under core's dataHome (<dataHome>/spend-policy/<app>.json), never in
 // the app directory: a redeploy, git pull or publish can never widen what an
 // app may do or spend. The manifest may REQUEST a policy (`spend` field); the
 // admin GRANTS. Precedence, strongest first:
 //
-//   admin policy (this store)  >  manifest `spend`  >  mode default
+//   admin policy (this store)  >  manifest `spend`  >  default
 //
-// Each layer is a whole profile per mode; the strongest present layer wins
-// outright (field-level merging would make "what applies right now" a puzzle).
+// ONE limits profile per app (file shape { v: 2, profile, mode?, note? }); the
+// strongest present layer wins outright (field-level merging would make "what
+// applies right now" a puzzle). The profile is enforced when the app is
+// protected (deployment-mode.forApp), only observed when it is not. The
+// default profile follows the protected state: metered when protected,
+// unlimited when not. A file from before (v1: one profile per mode, `local`
+// and `deployed`) is migrated on first read: the `deployed` profile is kept,
+// else the `local` one; `paused: true` becomes the Locked preset.
 // `grants` — admin revocations of capabilities below the manifest — exist on
 // the admin layer only.
 //
@@ -23,7 +29,8 @@
 //              spent with or without an identity. For work that has no user to
 //              attribute to — the host profile below, or an app with no user
 //              accounts. Caps given on top apply.
-//   locked     paused — every metered call fails with E_PAUSED.
+//   locked     every metered call fails with E_PAUSED (also what a stored
+//              `paused: true` becomes).
 //   custom     the fields below, as given.
 //
 // Credits: 1 credit = USD 0.001 (1000 credits = $1), from the pricing tables.
@@ -42,14 +49,6 @@ const PRESETS = ['unlimited', 'metered', 'budgeted', 'locked', 'custom'];
 const HOST_PRESETS = ['unlimited', 'budgeted', 'locked'];
 const MODES = ['local', 'deployed'];
 const CREDITS_PER_USD = 1000;
-
-// Subscriber handling per cap (spend-context resolves `subscribed` at the edge):
-//   count     everyone draws from the one pool (default — today's behaviour)
-//   separate  subscribed principals draw from subscriberDay/subscriberMonth
-//   exempt    subscribed principals bypass this cap (deliberately three-way:
-//             an exempt subscriber account is an unlimited spend hole if
-//             compromised, so exemption is the admin's explicit choice)
-const SUBSCRIBER_MODES = ['count', 'separate', 'exempt'];
 
 let dir = null;
 const cache = new Map(); // app → { mtimeMs, policy } ; '_host' for the host file
@@ -80,32 +79,14 @@ function capPair(obj, fallback = {}) {
   return { day: capValue(o.day, fallback.day), month: capValue(o.month, fallback.month) };
 }
 
-function subscriberMode(v, fallback = 'count') {
-  if (v === undefined || v === null) return fallback;
-  if (!SUBSCRIBER_MODES.includes(v)) throw new Error(`subscribers must be one of ${SUBSCRIBER_MODES.join(', ')} (got ${JSON.stringify(v)})`);
-  return v;
-}
-
-// A cap pair with a subscriber mode (app + principal caps; the unattributed
-// bucket keeps a plain pair — anonymous spend is never subscribed).
-function capGroup(obj, fallback = {}) {
-  const o = obj && typeof obj === 'object' ? obj : {};
-  const out = { ...capPair(o, fallback), subscribers: subscriberMode(o.subscribers, fallback.subscribers || 'count') };
-  if (out.subscribers === 'separate') {
-    out.subscriberDay = capValue(o.subscriberDay, fallback.subscriberDay ?? 'unlimited');
-    out.subscriberMonth = capValue(o.subscriberMonth, fallback.subscriberMonth ?? 'unlimited');
-  }
-  return out;
-}
-
 const PRESET_PROFILES = {
   unlimited: () => ({
-    caps: { app: { day: 'unlimited', month: 'unlimited', subscribers: 'count' }, principal: { day: 'unlimited', month: 'unlimited', subscribers: 'count', source: 'fixed' }, unattributed: { day: 'unlimited', month: 'unlimited' } },
+    caps: { app: { day: 'unlimited', month: 'unlimited' }, principal: { day: 'unlimited', month: 'unlimited' }, unattributed: { day: 'unlimited', month: 'unlimited' } },
     rate: { principalPerMinute: 'unlimited', appPerMinute: 'unlimited' },
     paused: false,
   }),
   metered: () => ({
-    caps: { app: { day: 2000, month: 30000, subscribers: 'count' }, principal: { day: 100, month: 1500, subscribers: 'count', source: 'fixed' }, unattributed: { day: 0, month: 0 } },
+    caps: { app: { day: 2000, month: 30000 }, principal: { day: 100, month: 1500 }, unattributed: { day: 0, month: 0 } },
     rate: { principalPerMinute: 30, appPerMinute: 300 },
     paused: false,
   }),
@@ -114,12 +95,12 @@ const PRESET_PROFILES = {
   // a per-minute limit on a heartbeat is a different failure from a budget,
   // and conflating them makes a breach unreadable.
   budgeted: () => ({
-    caps: { app: { day: 2000, month: 30000, subscribers: 'count' }, principal: { day: 2000, month: 30000, subscribers: 'count', source: 'fixed' }, unattributed: { day: 2000, month: 30000 } },
+    caps: { app: { day: 2000, month: 30000 }, principal: { day: 2000, month: 30000 }, unattributed: { day: 2000, month: 30000 } },
     rate: { principalPerMinute: 'unlimited', appPerMinute: 'unlimited' },
     paused: false,
   }),
   locked: () => ({
-    caps: { app: { day: 0, month: 0, subscribers: 'count' }, principal: { day: 0, month: 0, subscribers: 'count', source: 'fixed' }, unattributed: { day: 0, month: 0 } },
+    caps: { app: { day: 0, month: 0 }, principal: { day: 0, month: 0 }, unattributed: { day: 0, month: 0 } },
     rate: { principalPerMinute: 0, appPerMinute: 0 },
     paused: true,
   }),
@@ -130,14 +111,15 @@ function normalizeProfile(input, { allowGrants = false } = {}) {
   let p = input;
   if (typeof p === 'string') p = { preset: p };
   if (!p || typeof p !== 'object') throw new Error('profile must be an object or a preset name');
-  const preset = p.preset || 'custom';
+  // The old separate "paused" switch is the Locked preset now.
+  const preset = p.paused === true ? 'locked' : (p.preset || 'custom');
   if (!PRESETS.includes(preset)) throw new Error(`unknown preset "${preset}" (expected ${PRESETS.join(', ')})`);
   const base = preset === 'custom' ? PRESET_PROFILES.metered() : PRESET_PROFILES[preset]();
   const out = {
     preset,
     caps: {
-      app: capGroup(p.caps && p.caps.app, base.caps.app),
-      principal: { ...capGroup(p.caps && p.caps.principal, base.caps.principal), source: (p.caps && p.caps.principal && p.caps.principal.source === 'tier') ? 'tier' : 'fixed' },
+      app: capPair(p.caps && p.caps.app, base.caps.app),
+      principal: capPair(p.caps && p.caps.principal, base.caps.principal),
       unattributed: capPair(p.caps && p.caps.unattributed, base.caps.unattributed),
     },
     overrides: {},
@@ -150,14 +132,9 @@ function normalizeProfile(input, { allowGrants = false } = {}) {
       anomalyFactor: Math.max(1, Number((p.alerts && p.alerts.anomalyFactor) ?? 3) || 3),
     },
     // Daily NEW-storage cap in MB (storage-meter.js sweeps hourly; breach →
-    // alert + pause, never a blocked write). Enforcement is per-app in v1 —
-    // the subscriber flag is carried for the coming per-principal attribution
-    // but does not change the pause decision yet.
-    storage: {
-      dailyMB: capValue(p.storage && p.storage.dailyMB, 'unlimited'),
-      subscribers: subscriberMode(p.storage && p.storage.subscribers, 'count'),
-    },
-    paused: p.paused === undefined ? base.paused : !!p.paused,
+    // alert + lock, never a blocked write). Per app.
+    storage: { dailyMB: capValue(p.storage && p.storage.dailyMB, 'unlimited') },
+    paused: base.paused,
   };
   // `unlimited` and `locked` are exactly their preset — caps given alongside
   // are ignored so "unlimited" can never be quietly narrowed by a stray field.
@@ -171,7 +148,7 @@ function normalizeProfile(input, { allowGrants = false } = {}) {
   if (preset === 'unlimited' || preset === 'locked') {
     out.caps = base.caps;
     out.rate = base.rate;
-    out.storage = { dailyMB: 'unlimited', subscribers: 'count' };
+    out.storage = { dailyMB: 'unlimited' };
     out.paused = preset === 'locked' ? true : (p.paused === true);
   }
   if (p.overrides && typeof p.overrides === 'object') {
@@ -187,6 +164,8 @@ function normalizeProfile(input, { allowGrants = false } = {}) {
   return out;
 }
 
+// The default profile follows the protected state: metered when the app is
+// protected ('deployed'), unlimited when it is not.
 function defaultProfile(mode) {
   return mode === 'deployed' ? normalizeProfile({ preset: 'metered' }) : normalizeProfile({ preset: 'unlimited' });
 }
@@ -203,7 +182,22 @@ function writeJson(file, data) {
   fs.renameSync(tmp, file);
 }
 
+// A v1 file (one profile per mode) → the v2 shape: keep the `deployed` profile,
+// else the `local` one; grants follow their profile (the other's when the
+// kept one has none). Pure; returns the same object for a v2 file.
+function upgradeRaw(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.profile || (!raw.local && !raw.deployed)) return raw;
+  const { local, deployed, ...rest } = raw;
+  const keep = deployed || local;
+  const other = deployed ? local : null;
+  const profile = (keep && typeof keep === 'object') ? { ...keep } : keep;
+  if (profile && typeof profile === 'object' && !profile.grants && other && typeof other === 'object' && other.grants) profile.grants = other.grants;
+  return { ...rest, v: 2, profile };
+}
+
 // The raw admin policy for an app, or null when the admin has set nothing.
+// A file from before (per-mode profiles) is migrated here, once, on disk.
 function get(app) {
   if (!dir) return null;
   const file = policyPath(app);
@@ -212,25 +206,34 @@ function get(app) {
   const hit = cache.get(app);
   if (hit && hit.mtimeMs === mtimeMs) return hit.policy;
   const raw = readJson(file);
-  const policy = raw && typeof raw === 'object' ? raw : null;
+  let policy = raw && typeof raw === 'object' ? raw : null;
+  if (policy && (policy.local || policy.deployed) && !policy.profile) {
+    policy = upgradeRaw(policy);
+    try {
+      // Normalise now so a stored `paused: true` lands as the Locked preset.
+      if (policy.profile) policy.profile = normalizeProfile(policy.profile, { allowGrants: true });
+      writeJson(file, policy);
+      try { mtimeMs = fs.statSync(file).mtimeMs; } catch {}
+    } catch { /* an unreadable profile stays as it was; resolve() reports adminError */ }
+  }
   cache.set(app, { mtimeMs, policy });
   return policy;
 }
 
-// Validate + persist an admin policy. `policy` = { local?, deployed?, note? }.
-// A mode left out keeps falling through to the manifest / default layers.
+// Validate + persist an admin policy: { profile?, mode?, note?, migrated? }.
+// (A v1 shape { local?, deployed? } is accepted and collapsed to one profile.)
+// Without a profile the app falls through to the manifest / default layers.
 function set(app, policy) {
   if (!dir) throw new Error('spend policy store not initialised');
   if (!/^[a-z0-9][a-z0-9-]*$/.test(String(app))) throw new Error('invalid app name');
-  const out = { v: 1, updatedAt: Date.now() };
-  for (const mode of MODES) {
-    if (policy && policy[mode] !== undefined && policy[mode] !== null) out[mode] = normalizeProfile(policy[mode], { allowGrants: true });
-  }
-  if (policy && typeof policy.note === 'string') out.note = policy.note.slice(0, 500);
-  if (policy && policy.migrated) out.migrated = policy.migrated;
+  const src = upgradeRaw(policy) || {};
+  const out = { v: 2, updatedAt: Date.now() };
+  if (src.profile !== undefined && src.profile !== null) out.profile = normalizeProfile(src.profile, { allowGrants: true });
+  if (typeof src.note === 'string') out.note = src.note.slice(0, 500);
+  if (src.migrated) out.migrated = src.migrated;
   // The per-app protected override (deployment-mode.forApp): kept across a
   // save that does not name it; only setMode / an explicit `mode` changes it.
-  const m = policy && policy.mode !== undefined ? policy.mode : (get(app) || {}).mode;
+  const m = src.mode !== undefined ? src.mode : (get(app) || {}).mode;
   if (m === 'local' || m === 'deployed') out.mode = m;
   writeJson(policyPath(app), out);
   cache.delete(app);
@@ -244,7 +247,7 @@ function setMode(app, mode) {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(String(app))) throw new Error('invalid app name');
   if (!['default', 'local', 'deployed'].includes(mode)) throw new Error('mode must be default, local or deployed');
   const cur = get(app);
-  const next = { ...(cur || { v: 1 }), updatedAt: Date.now() };
+  const next = { ...(cur || { v: 2 }), updatedAt: Date.now() };
   if (mode === 'default') delete next.mode; else next.mode = mode;
   writeJson(policyPath(app), next);
   cache.delete(app);
@@ -318,8 +321,10 @@ function saveHost(patch) {
 
 // --- resolution ---------------------------------------------------------------
 
-// The effective profile for one app in one mode, with the layer it came from.
-// `manifest` may carry `spend: { local?, deployed? }` requests.
+// The effective profile of one app, with the layer it came from. `mode` is the
+// profile name deployment-mode.forApp(app) gave ('local' | 'deployed'): it
+// picks the default and the manifest request (`manifest.spend[mode]`); the
+// admin profile is ONE for both. `manifest` may carry `spend: { local?, deployed? }`.
 function resolve(app, mode, manifest) {
   if (!MODES.includes(mode)) throw new Error(`unknown mode "${mode}"`);
   const admin = get(app);
@@ -331,9 +336,9 @@ function resolve(app, mode, manifest) {
     catch (err) { profile = { ...profile, manifestError: err.message }; }
   }
   let grants = null;
-  if (admin && admin[mode]) {
+  if (admin && admin.profile) {
     try {
-      const a = normalizeProfile(admin[mode], { allowGrants: true });
+      const a = normalizeProfile(admin.profile, { allowGrants: true });
       grants = a.grants || null;
       delete a.grants;
       profile = a;
@@ -353,7 +358,7 @@ function resolveHost(mode) {
 }
 
 // Back-compat on first boot after the upgrade: every existing app keeps
-// today's behaviour (nothing blocked) in BOTH modes until the admin reviews.
+// today's behaviour (nothing blocked) until the admin reviews.
 // Returns the names migrated. Sets host.reviewNotice when any were.
 function migrate(appNames) {
   if (!dir) return [];
@@ -362,7 +367,7 @@ function migrate(appNames) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) continue;
     if (fs.existsSync(policyPath(name))) continue;
     try {
-      set(name, { local: { preset: 'unlimited' }, deployed: { preset: 'unlimited' }, migrated: Date.now(), note: 'Migrated on upgrade: kept unlimited (previous behaviour). Review before deploying.' });
+      set(name, { profile: { preset: 'unlimited' }, migrated: Date.now(), note: 'Migrated on upgrade: kept unlimited (previous behaviour). Review before deploying.' });
       done.push(name);
     } catch {}
   }
@@ -392,18 +397,18 @@ function isUnlimited(profile) {
 // the admin may re-grant any of them in Spend & permissions).
 const OPEN_REVOKED = ['email', 'calendar', 'google', 'telegram', 'whatsapp', 'apps', 'governance'];
 
-// The capability keys the admin revoked for this app in this mode, limited to
-// modules that declare `revocable` (capabilities.js) — the set app-manager
-// hands to buildCtx (module absent from the ctx) and app-bridge (call refused).
+// The capability keys the admin revoked for this app, limited to modules that
+// declare `revocable` (capabilities.js) — the set app-manager hands to
+// buildCtx (module absent from the ctx) and app-bridge (call refused).
 // Grants stored for a non-revocable key are ignored here (spend-gate still
-// blocks a revoked metered call live).
-function revokedCapabilities(app, mode) {
+// blocks a revoked metered call live). Revocations apply whether or not the
+// app is protected.
+function revokedCapabilities(app) {
   const out = new Set();
-  if (!MODES.includes(mode)) return out;
   const admin = get(app);
-  if (!admin || !admin[mode]) return out;
+  if (!admin || !admin.profile) return out;
   let grants = null;
-  try { grants = normalizeProfile(admin[mode], { allowGrants: true }).grants || null; } catch { return out; }
+  try { grants = normalizeProfile(admin.profile, { allowGrants: true }).grants || null; } catch { return out; }
   if (!grants) return out;
   const caps = require('./capabilities');
   for (const [key, ok] of Object.entries(grants)) {
@@ -414,27 +419,25 @@ function revokedCapabilities(app, mode) {
   return out;
 }
 
-// Seed the open-level revocations for an app in BOTH modes without touching
-// preset/caps: each mode's profile is rebuilt from what is effective now
-// (resolve — admin layer, else manifest, else default) plus the grants, so a
-// grants-only write can never fall to `custom` (= metered caps). Keys the admin
-// already set are left alone. Returns the keys newly revoked.
-function seedOpenGrants(app, manifest) {
+// Seed the open-level revocations for an app without touching preset/caps: the
+// profile is rebuilt from what is effective now (resolve — admin layer, else
+// manifest, else default) plus the grants, so a grants-only write can never
+// fall to `custom` (= metered caps). Keys the admin already set are left
+// alone. `mode` = the profile name the app runs under (forApp(app).profile).
+// Returns the keys newly revoked.
+function seedOpenGrants(app, manifest, mode = 'deployed') {
   if (!dir) return [];
   const admin = get(app) || {};
-  const policy = {};
   const added = [];
-  for (const mode of MODES) {
-    const eff = resolve(app, mode, manifest);
-    const { app: _a, mode: _m, sources: _s, migrated: _g, grants: cur, manifestError: _e1, adminError: _e2, ...profile } = eff;
-    const grants = { ...(cur || {}) };
-    for (const key of OPEN_REVOKED) {
-      if (key in grants) continue;
-      grants[key] = false;
-      if (!added.includes(key)) added.push(key);
-    }
-    policy[mode] = { ...profile, grants };
+  const eff = resolve(app, mode, manifest);
+  const { app: _a, mode: _m, sources: _s, migrated: _g, grants: cur, manifestError: _e1, adminError: _e2, ...profile } = eff;
+  const grants = { ...(cur || {}) };
+  for (const key of OPEN_REVOKED) {
+    if (key in grants) continue;
+    grants[key] = false;
+    added.push(key);
   }
+  const policy = { profile: { ...profile, grants } };
   if (typeof admin.note === 'string') policy.note = admin.note;
   if (admin.migrated) policy.migrated = admin.migrated;
   set(app, policy);
@@ -442,7 +445,7 @@ function seedOpenGrants(app, manifest) {
 }
 
 module.exports = {
-  PRESETS, MODES, CREDITS_PER_USD, SUBSCRIBER_MODES,
+  PRESETS, MODES, CREDITS_PER_USD,
   init, ready, get, set, setMode, remove, listApps,
   loadHost, saveHost,
   normalizeProfile, defaultProfile, resolve, resolveHost, migrate, migrateHost, isUnlimited,

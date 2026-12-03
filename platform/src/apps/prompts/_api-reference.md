@@ -1671,11 +1671,11 @@ These are **manifest flags** the owner toggles in the app settings, Config tab (
   call `Bridge.call('capabilities.list')`). The keys are exactly the capability names in the
   Section Index above (e.g. `"capabilities": { "db": true, "ai": true }`; `ai` also covers
   `audio`, `maps`, `web-search`, `embeddings`, `music`; `governance` includes the `horst.*`
-  surfaces). The declaration drives documentation inlining, the admin's Spend & permissions
+  surfaces). The declaration drives documentation inlining, the admin's Access & limits
   panel and platform tooling (e.g. Setup → Telegram flags apps advertising `telegram` that have
   no bot yet), so keep it accurate — refresh it with `npm run infer:capabilities -- <appDir>
   --write` after building or changing the app. Cosmetic / app-local surfaces (`jobs`, `tasks`,
-  `notify`, `dialogs`, `files`, `events`, `ui`, `tools`, `identity`, `licensing`, `cli`,
+  `notify`, `dialogs`, `files`, `events`, `ui`, `tools`, `identity`, `cli`,
   `capabilities`) are not worth advertising; `ctx.appName/appDir/dataDir/basePath` are always
   present.
 - **The access level** — who can reach the app without the VistaClair login. It is **derived**,
@@ -1707,7 +1707,7 @@ These are **manifest flags** the owner toggles in the app settings, Config tab (
   - `public.landing` — one self-contained page; anonymous visitors hitting the app root are
     302'd to it (owners always get the normal app). Build it on the **landing kit**: one script
     tag (`<script src="__surface/kit.js"></script>`) + `VistaSurface.init({ mount, next })`
-    renders hero + login card (email, Telegram link-code with the bot deep link) + licence tiers,
+    renders hero + login card (email, Telegram link-code with the bot deep link),
     themable via `--vs-*` CSS custom properties. Without a landing, a Users-level app's root
     sends anonymous visitors to `app.html` (make it branch: no identity → landing view).
   - `public.api` — extra prefix exemptions from app-auth's default-deny guard, for routes that
@@ -2399,8 +2399,7 @@ the app's row in the Apps table), chosen from registered email accounts. It is o
 **Owner auto-login**: the dashboard admin never signs up. A request that reaches the app with the
 platform owner cookie (the dashboard iframe / owner tab) passes `ctx.auth.require` as the
 auto-provisioned `is_owner` account — `/api/auth/me` succeeds with no token, `publicAccount` sets
-`isOwner: true`, `via` is `'owner'`, and any `auth.license` gate treats the owner as fully licensed
-(`status:'owner'`, all tier features). Frontends should therefore try `/api/auth/me` BEFORE showing
+`isOwner: true` and `via` is `'owner'`. Frontends should therefore try `/api/auth/me` BEFORE showing
 a login gate, even with no stored token: the admin auto-signs-in; everyone else gets a 401 and the
 gate. The owner can link Telegram or attach email to this account like any other (`/api/auth/link`,
 `/api/auth/attach-email`) — after linking, the same account signs in from outside the dashboard too.
@@ -2690,19 +2689,6 @@ await ctx.platform.cron.schedule({ name: 'daily-refresh', schedule: '20 5 * * *'
 Platform cron jobs survive server restarts. Use this for recurring automation (periodic fetches, cleanup, reports). The per-app `cron.schedule` bridge method is backed by the same persistent scheduler — its jobs also survive restarts and are removed automatically when the app is deleted. Prefer `platform.cron.schedule` with an `app-api` target when you want to drive your app's own HTTP endpoints; use per-app `cron.schedule` for simple recurring shell commands.
 
 <!-- /API:SECTION -->
-<!-- API:SECTION key=licensing -->
-### App Licensing
-
-The platform itself sells nothing: it has no licence provider. With `manifest.auth.license` set, the owner is always entitled and every other account gets the `free` tier (without `free`: `402 license_required` on every `/api/*` route); `claim` answers `503 licensing_unavailable`; `products` is `{ product, variants: [] }`. Do NOT gate paid content on `ctx.license.*`, `/api/auth/me.license` or the `auth.license` route gate: a subscription sold that way never unlocks. Do NOT hand-roll key validation, entitlement caching or `http.fetch` calls to a licence service, and do not add licence tables to the app DB.
-
-Paid content needs a **licence app installed on the same Vistaclair**. Check `.vistaclair/migration.md` ("Other apps' tools") for one; its detail file `.vistaclair/apps/<app>.md` lists its tools. **Without one, do not write calls to it: tell the user that paid content needs a licence app first.** With one, ask it by the app's own account id; declare the dependency (see "Calling other apps' tools"). The example is the app `licencing`, when installed; shapes and errors are in `docs/CONTRACT.md` inside its directory.
-
-- **Declaration (with `licencing`):** `auth.license` (`"<product>"` or `{ product, tiers, free, graceHours }`) is only what the platform's own gate and `ctx.license` read; it is not sent on. The app sends the declaration itself in `setup`: `ctx.tools.call('licencing', 'declare_requirements', { product, tiers, features, free?, featureSchema? })`. `featureSchema` types every feature (`type`, `default`, `min`/`max`, `unit`, `period`). The catalogue's feature values are the truth for quotas: read limits from the entitlement, do not hard-code them.
-- **Purchase sequence (with `licencing`):** `list_plans { product }` → `checkout_link { product, plan, account }` (returns `url` and `sessionId`; keep the `sessionId` for the account) → the buyer pays and returns → `claim_checkout { product, sessionId, account }` (`{ claimed:false, pending:true }` until the payment is booked: retry) → `get_entitlement { product, account }` on every request that enforces a limit (`licensed`, `status`, `tier`, `features`, `expiresAt`). An account with no seat gets `licensed:false, status:'none'` with the free features. `activate_seat` / `release_seat` for a key the buyer holds, `portal_link` for billing.
-- **An unreachable licence app is "uncertain", not "free":** a failed tool call or `status: 'unreachable'` is neither licensed nor unlicensed. Answer 503 (or serve a recent good answer for a short, stated window); never fall through to the free tier.
-
-<!-- /API:SECTION -->
-
 ### App APIs
 Mounted apps expose REST APIs at `/apps/<name>/api/*`. These are callable by platform cron jobs (target type `app-api`) and by other apps via `http.fetch`. When building an app that needs periodic processing, expose an API endpoint and register a platform cron job to call it.
 
@@ -2766,7 +2752,6 @@ The `ctx` object provides:
 - `ctx.identity.hashPassword(plain)` / `ctx.identity.verifyPassword(plain, stored)` — scrypt password hashing (used by the turnkey auth module; call directly only for bespoke auth)
 - `ctx.identity.randomToken(bytes?)` — random hex token (e.g. email-verification links)
 - `ctx.auth.require` / `ctx.auth.findOrCreateTgAccount(tgUser)` / `ctx.auth.accountById(id)` / `ctx.auth.publicAccount(row)` — **only when `manifest.auth` is set**; account-keyed multi-user auth (see "Multi-user, email/password, and linking")
-- `ctx.license.entitlement(accountId)` / `refresh` / `validate(key)` / `release` / `products()` — **only when `manifest.auth.license` is set**; answers the free tier for every non-owner (no provider): do not gate paid content on it; paid content needs an installed licence app's tools (see App Licensing)
 - `ctx.getDb()` — raw MariaDB pool
 - `ctx.dbName` — app's database name (`vc_<appname>`)
 - `ctx.dbQuery(sql, params)` — query the app's database

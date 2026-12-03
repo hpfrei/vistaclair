@@ -251,89 +251,37 @@ test('gate: alerts fire once per day per bucket', () => {
   spendPolicy.remove('sp-plain');
 });
 
-// --- subscribers --------------------------------------------------------------
+// --- no subscriber modes ---------------------------------------------------------
 
-test('policy: subscriber modes validate; separate carries subscriber caps; default is count', () => {
-  const p = spendPolicy.normalizeProfile({ preset: 'custom', caps: { app: { day: 20, subscribers: 'separate', subscriberDay: 100 }, principal: { day: 5, subscribers: 'exempt' } } });
-  assert.equal(p.caps.app.subscribers, 'separate');
-  assert.equal(p.caps.app.subscriberDay, 100);
-  assert.equal(p.caps.app.subscriberMonth, 'unlimited');
-  assert.equal(p.caps.principal.subscribers, 'exempt');
-  assert.equal(spendPolicy.normalizeProfile('metered').caps.app.subscribers, 'count');
-  assert.throws(() => spendPolicy.normalizeProfile({ preset: 'custom', caps: { app: { subscribers: 'sometimes' } } }), /subscribers must be one of/);
+test('policy: subscriber modes are gone — a stray `subscribers` field is dropped, no licence state in the caps', () => {
+  const p = spendPolicy.normalizeProfile({ preset: 'custom', caps: { app: { day: 20, subscribers: 'separate', subscriberDay: 100 }, principal: { day: 5, subscribers: 'exempt', source: 'tier' } } });
+  assert.deepEqual(p.caps.app, { day: 20, month: 30000 });
+  assert.deepEqual(p.caps.principal, { day: 5, month: 1500 });
+  assert.equal(spendPolicy.SUBSCRIBER_MODES, undefined);
+  assert.equal(spendPolicy.normalizeProfile('metered').caps.app.subscribers, undefined);
+  assert.equal(spendPolicy.normalizeProfile({ preset: 'custom', storage: { dailyMB: 5, subscribers: 'exempt' } }).storage.subscribers, undefined);
 });
 
-test('gate: separate pools — subscribers draw from subscriber caps, everyone else from the general pool', () => {
+test('gate: one pool — a call is counted against the per-user cap and the app cap, nothing else', () => {
   setMode('deployed');
   setEnforce(true);
   const app = 'sp-sub';
-  const dir = path.join(appsDir, app);
-  spendPolicy.set(app, { deployed: { preset: 'custom', caps: {
-    app: { day: 20, subscribers: 'separate', subscriberDay: 100 },
-    principal: { day: 5, subscribers: 'separate', subscriberDay: 50 },
-    unattributed: { day: 0 },
-  } } });
-
-  // Non-subscriber: generic per-user cap (5), general app pool (20).
-  const ns = spendContext.run({ app, origin: 'route', principal: 'acct:1', subscribed: false },
+  spendPolicy.set(app, { profile: { preset: 'custom', caps: { app: { day: 20 }, principal: { day: 5 }, unattributed: { day: 0 } } } });
+  const r = spendContext.run({ app, origin: 'route', principal: 'acct:1', subscribed: true },
     () => spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' }));
-  assert.equal(ns.subscribed, false);
-  assert.equal(ns.state.source, 'principal');
-  assert.equal(ns.state.pool, 'general');
-  assert.equal(ns.state.principal.day.cap, 5);
-  assert.equal(ns.state.app.day.cap, 20);
-
-  // Subscriber: subscriber per-user cap (50) and subscriber app pool (100).
-  spendContext.run({ app, origin: 'route', principal: 'acct:2', subscribed: true }, () => {
-    const s = spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' });
-    assert.equal(s.subscribed, true);
-    assert.equal(s.state.source, 'subscriber');
-    assert.equal(s.state.pool, 'subscriber');
-    assert.equal(s.state.principal.day.cap, 50);
-    assert.equal(s.state.app.day.cap, 100);
-    // Their spend lands in the ledger's subscriber slice.
-    for (let i = 0; i < 6; i++) spendGate.settle(app, 'ai.transcribe', { costUsd: 0.001, priced: true, units: 1 });
-  });
-  assert.equal(spendLedger.spent(app, { scope: 'day', view: 'sub' }, dir).credits, 6);
-  assert.equal(spendLedger.spent(app, { scope: 'day' }, dir).credits, 6);
-
-  // Drain the GENERAL pool (20) with non-subscriber spend: non-subscribers are
-  // now refused at the app scope, subscribers keep going on their own pool.
-  spendContext.run({ app, origin: 'route', principal: 'acct:1', subscribed: false }, () => {
-    for (let i = 0; i < 4; i++) spendGate.settle(app, 'ai.prompt', { costUsd: 0.005, priced: true, principal: `acct:${10 + i}`, subscribed: false });
-    assert.throws(() => spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' }), (e) => e.code === 'E_NO_CREDITS' && e.scope === 'app');
-  });
-  spendContext.run({ app, origin: 'route', principal: 'acct:2', subscribed: true }, () => {
-    assert.equal(spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' }).ok, true);
-  });
-
-  // Exempt: a subscribed principal bypasses the per-user cap outright.
-  spendPolicy.set(app, { deployed: { preset: 'custom', caps: { principal: { day: 1, subscribers: 'exempt' }, unattributed: { day: 0 } } } });
-  spendContext.run({ app, origin: 'route', principal: 'acct:2', subscribed: true }, () => {
-    const r = spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' });
-    assert.equal(r.state.source, 'subscriber-exempt');
-    assert.equal(r.state.principal.day.cap, 'unlimited');
-  });
-  spendContext.run({ app, origin: 'route', principal: 'acct:2', subscribed: false }, () => {
-    assert.throws(() => spendGate.authorize(app, 'ai.transcribe', { via: 'ctx' }), (e) => e.code === 'E_NO_CREDITS');
-  });
+  assert.equal(r.state.source, 'principal');
+  assert.equal(r.state.pool, undefined);
+  assert.equal(r.state.subscribed, undefined);
+  assert.equal(r.state.principal.day.cap, 5);
+  assert.equal(r.state.app.day.cap, 20);
   spendPolicy.remove(app);
 });
 
-test('context: subscribed — owner always, licence cache for accounts, anonymous never', () => {
+test('context: subscribed is the owner only (the platform keeps no licence state)', () => {
   assert.equal(spendContext.subscribed(), false, 'outside any context');
   spendContext.run({ app: 'sp-plain', principal: 'owner' }, () => assert.equal(spendContext.subscribed(), true));
   spendContext.run({ app: 'sp-plain', principal: 'acct:77' }, () => assert.equal(spendContext.subscribed(), false));
   spendContext.run({ app: 'sp-plain', principal: 'tg:5' }, () => assert.equal(spendContext.subscribed(), false));
-  const appLicense = require('../src/apps/app-license');
-  appLicense._internal.entCache.set('sp-plain:77', { ent: { licensed: true, status: 'active', tier: 'pro' }, freshUntil: Date.now() + 60000, lastGoodAt: Date.now(), inflight: null });
-  assert.equal(appLicense.subscribedFromCache('sp-plain', 77), true);
-  spendContext.run({ app: 'sp-plain', principal: 'acct:77' }, () => assert.equal(spendContext.subscribed(), true));
-  // A freemium 'free' entitlement is licensed:false → not subscribed.
-  appLicense._internal.entCache.set('sp-plain:78', { ent: { licensed: false, status: 'free', tier: 'free' }, freshUntil: Date.now() + 60000, lastGoodAt: 0, inflight: null });
-  spendContext.run({ app: 'sp-plain', principal: 'acct:78' }, () => assert.equal(spendContext.subscribed(), false));
-  appLicense._internal.entCache.delete('sp-plain:77');
-  appLicense._internal.entCache.delete('sp-plain:78');
 });
 
 // --- storage ------------------------------------------------------------------
@@ -344,7 +292,7 @@ test('storage: deltas per day, grace window, breach pauses the app and emits onc
   const app = 'sp-store';
   const dir = path.join(appsDir, app);
   const storageMeter = require('../src/apps/storage-meter');
-  spendPolicy.set(app, { deployed: { preset: 'custom', storage: { dailyMB: 1 } } });
+  spendPolicy.set(app, { profile: { preset: 'custom', storage: { dailyMB: 1 } } });
 
   const events = [];
   const off = spendGate.observe((e) => { if (e.type === 'storage-breach') events.push(e); });
@@ -360,7 +308,8 @@ test('storage: deltas per day, grace window, breach pauses the app and emits onc
   assert.equal(events[0].paused, true);
   assert.equal(events[0].capMB, 1);
   const eff = spendPolicy.resolve(app, 'deployed', {});
-  assert.equal(eff.paused, true, 'breach pauses the app in its admin policy');
+  assert.equal(eff.paused, true, 'breach locks the app in its admin policy');
+  assert.equal(eff.preset, 'locked');
   assert.equal(eff.sources.profile, 'admin');
   assert.throws(() => spendGate.authorize(app, 'ai.prompt', { via: 'ctx', principal: 'acct:1' }), (e) => e.code === 'E_PAUSED');
   storageMeter.check(app, 3.1e6, dir); // still over: no re-emit
@@ -371,7 +320,7 @@ test('storage: deltas per day, grace window, breach pauses the app and emits onc
   assert.ok(st.deltaBytes > 2e6);
   assert.ok(st.measuredAt > 0);
   // Lifting the cap resets the breach counter.
-  spendPolicy.set(app, { deployed: { preset: 'custom', storage: { dailyMB: 'unlimited' } } });
+  spendPolicy.set(app, { profile: { preset: 'custom', storage: { dailyMB: 'unlimited' } } });
   storageMeter.check(app, 5e6, dir);
   assert.equal(spendLedger.storageStatus(app, dir).overCount, 0);
   spendPolicy.remove(app);
