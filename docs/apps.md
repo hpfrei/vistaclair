@@ -1,4 +1,4 @@
-# Apps: shape, runtimes, access, build sessions
+# Apps: shape, runtimes, who reaches an app, build sessions
 
 ## One app shape, two runtimes
 
@@ -117,66 +117,75 @@ is a warn, over 100 KB an error ("split it by topic"); `APP.md` has its own
 An app's `ctx.aiPrompt` / `ai.prompt` call gets no tools unless it lists them in
 `allowedTools` (omitted = `[]`); see `docs/capabilities.md`.
 
-## Access levels (the one exposure decision)
+## Who reaches an app
 
-Who can reach an app without the owner login is derived from the manifest's
-`auth` block by `src/apps/surfaces.js` (`accessLevel`) and never toggled on its
-own. The dashboard calls the levels **Only me** (private), **People who sign
-in** (users) and **Everyone (no login)** (open); stored values and code keep
-`private | users | open`:
+The dashboard origin serves the platform owner only: core's cookie gate covers
+every `/apps/*` path, and no app path is exempt (`AUTH_EXEMPT_PATHS` /
+`AUTH_EXEMPT_PATTERNS` in `platform/index.js`). There are no private / users / open
+tiers, no
+root redirect for strangers and no manifest key that opens a dashboard path.
+`index.js` refuses any dot-segment request under `/apps` before dispatch.
+Outsiders reach an app through exactly these doors:
 
-| Level | Signal | Cookieless | routes.js ctx |
-|---|---|---|---|
-| **private** | no login channel | nothing | full |
-| **users** | `auth.telegram` / `whatsapp` / `email` | the fixed `app` entry surface: root 302 → `app.html`; `app.html`, `app.css`, `app/**`, `/api/app/*` (behind app-auth's default-deny guard); `/api/app/pub/*` anonymous by convention | full |
-| **open** | `surfaces.public.pages: ["**"]` and NO login channel | whole subtree | full minus the admin's grants (`OPEN_REVOKED` in `spend-policy.js` — email, calendar, google, telegram, whatsapp, apps, governance — seeded revoked on the flip) |
+| Door | What it is | Doc |
+|---|---|---|
+| **Dashboard** | the owner, always, full access | this file |
+| **Site** | the app's own port / domain; a **gate site** (`pages` + `gate: true`) serves the app's pages and `/api/app/**` to outsiders | `sites.md`, `sites-gate.md` |
+| **Bot** | Telegram / WhatsApp webhooks of the app's bots | `telegram-control.md` |
+| **Own server** | a listener the app runs itself | `apps-ports.md` |
 
-Open never coexists with users (the `**` is dropped, fail closed).
-`public.landing` and narrow `public.pages` / `public.api` remain manifest-only
-escape hatches. The entry surface is never declared (`surfaces.user.entry` is
-neither written nor read; app-lint says so). An app with a login channel is
-private until it ships `public/app.html`. Session tokens carry their channel
-(`issueSession(id, { via })`). `index.js` refuses any dot-segment request under
-`/apps` before dispatch. **Custom domains** (nginx maps `/` onto `/apps/<n>/`):
-the anonymous root 302 from `/apps/<n>/` is a relative `Location`, so it stays
-on the serving host; and wherever the root 302 runs, `/apps/<n>/login` is
-cookie-exempt (the login trap, `surfaces.loginRedirectTarget`) and `index.js`
-sends non-owners on to the root target — core's absolute `/login` redirect
-would otherwise loop there. The owner falls through; a `public.pages` glob
-matching `login` hands the path to the app. `npm run access -- <app>` prints the whole picture; the
-app settings' Config tab offers exactly the three levels; `display: fullscreen` is
-presentation only.
+What stays reachable on the dashboard origin without the owner cookie is never
+an app page: the bot webhooks (`/pro/telegram/*`, `/pro/whatsapp/*`),
+`/pro/calendar/webhook`, `/pro/auth/google/callback`, `/api/peer/*` and the peer
+channel upgrade, the owner's Mini Apps (`/pro/tg-session`, `/pro/vista`,
+`/pro/tg-common`, plus the read-only `/pro/proposal-cards.js`,
+`/pro/marked.min.js`, `/pro/purify.min.js`), minted MCP broker sessions
+(`/pro/mcp/s/<id>`), and core's login routes, `/api/ping` and PWA icons. The
+byte-proxy `/s/<app>/<site>/` is the owner's preview, behind the same gate.
 
-**External access and AI.** On a protected app (`deployment-mode.protectedFor`:
-host deployed + enforce on, or the owner's per-app override `deployed`;
-docs/spend.md "Protected apps"), work done for a users-level account, a
-cookieless or `/api/app/pub/*` request, an app bot's sender, a `site.call`
-handler, or a job started from one, is
-external (`spend-context.audience()`): its `ctx.aiPrompt` gets only the tools the
+A manifest `auth` block (`telegram` / `whatsapp` / `email`) names the sign-in
+methods a gate site offers; without a gate site outsiders cannot sign in
+(app-lint warns `gate-site`). app-auth runs behind the gate; its default-deny
+guard exempts `/api/auth/*` and `/api/app/pub/*` only, so `/api/app/pub/*` is
+the anonymous convention. Session tokens carry their channel
+(`issueSession(id, { via })`). Manifest keys that asked to open a dashboard path (a
+public part of `surfaces`, `public`, `publicHome`, `entry`, public
+routes of `auth`) and an app-level `domain` are ignored; app-lint warns
+`obsolete-key`. A domain belongs to a site. The
+app settings' Access & limits section is `apps-view.md`; `display: fullscreen`
+is presentation only. Tests: `platform/test/surfaces.test.js` (owner-only
+dashboard), `platform/test/gate-site-surfaces.test.js`.
+
+**External access and AI.** The rule is simple: **owner = the dashboard, the
+Bridge and the owner's Mini Apps; outsider = anything that arrived through a
+site (a gate or a `site.call`) or a bot.** On a protected app
+(`deployment-mode.protectedFor`: host deployed + enforce on, or the owner's
+per-app override `deployed`; docs/spend.md "Protected apps"), work done for an
+outsider, or a job started from one, is external
+(`spend-context.audience()`): its `ctx.aiPrompt` gets only the tools the
 manifest's `aiExternal` declares (none = text only), no shell without the
 owner's `external-shell` grant, writes only under `.data/` (and declared
 `workspaces/` roots), and never `ctx.horst.chat`, `ctx.governance.decide` /
-`update`, change requests or any session. The owner (dashboard, Bridge, control
-bot, Mini App), Horst and the app's own cron / boot / background jobs keep full
-power, and so does every audience of an app that is not protected. The ceiling
-covers AI runs only; app code calling tools is the developer's. Details:
-`docs/ai-read-scope.md`.
+`update`, change requests or any session. The owner, Horst and the app's own
+cron / boot / background jobs keep full power, and so does every audience of an
+app that is not protected. The ceiling covers AI runs only; app code calling
+tools is the developer's. Details: `docs/ai-read-scope.md`.
 
 **Response headers** (`src/apps/app-headers.js`, mounted first under `/apps` in
-`index.js`): an app without a custom domain shares the dashboard's origin, so
-every `/apps/*` response (in-process router, `proxyToApp`, static, the landing
-kit, error pages) drops any `Set-Cookie` named exactly `sid` or `token` (core's
-owner auth cookies) or with an empty name (`=sid=x`; browsers send it as
-`sid=x`), also on 1xx / `writeEarlyHints` responses; other cookies pass. It gains `X-Content-Type-Options:
-nosniff` unless the app set it, plus a separate `Content-Security-Policy:
-frame-ancestors 'self' https://web.telegram.org; base-uri 'self'` header beside
-any CSP the app sends (never merged; browsers enforce both). `web.telegram.org`
-is there for users-level apps in the Telegram Mini App iframe. There is no
-broad CSP (it breaks apps); WebSocket upgrades are untouched, and artifact
-downloads live under `/pro/artifacts`, keeping their own sandbox CSP. Platform
-credential headers (`x-vistaclair-*`) are stripped before app code too (see
-Cron credentials). Tests:
-`test/app-headers.test.js`.
+`index.js`): an app shares the dashboard's origin, so every `/apps/*` response
+(in-process router, `proxyToApp`, static, error pages) drops any `Set-Cookie`
+named exactly `sid` or `token` (core's owner auth cookies) or with an empty name
+(`=sid=x`; browsers send it as `sid=x`), also on 1xx / `writeEarlyHints`
+responses; other cookies pass. It gains `X-Content-Type-Options: nosniff`
+unless the app set it, plus a separate `Content-Security-Policy` header beside
+any CSP the app sends (never merged; browsers enforce both): `frame-ancestors
+'self'; base-uri 'self'` on the dashboard, and `GATE_CSP` (`frame-ancestors
+'self' https://web.telegram.org; base-uri 'self'`, `middleware({ gate: true })`)
+on answers through a gate site, which Telegram's web client frames as a Mini
+App. There is no broad CSP (it breaks apps); WebSocket upgrades are untouched,
+and artifact downloads live under `/pro/artifacts`, keeping their own sandbox
+CSP. Platform credential headers (`x-vistaclair-*`) are stripped before app
+code too (see Cron credentials). Tests: `test/app-headers.test.js`.
 
 **Served user files** (`ctx.files.serve` in `src/apps/app-files.js`; Horst's
 `GET /pro/horst/api/artifacts/:id/file` uses the same `contentHeaders`): the
@@ -190,52 +199,21 @@ an opaque origin that cannot reach the dashboard. `ctx.files.saveBase64`
 stores the normalised type and rejects nothing a type check could reject.
 Tests: `test/security-user-content.test.js`.
 
-**Landing kit** (`src/apps/surface-kit.js`, `public/surface-kit/kit.js`): the
-primitives a public-facing app needs on its anonymous surfaces, served at
-`/apps/<name>/__surface/kit.js` / `kit.css` / `info` (enabled login methods,
-Telegram deep link, entry/landing) — anonymous session
-bootstrap, email / Telegram-QR / WhatsApp login widgets. The `/__surface/*` namespace is cookie-exempt by construction for every
-app that declares an anonymous surface. Tests: `test/surfaces.test.js`.
-
-The modal's **Public URL** block is derived server-side —
-`appManager.accessInfo(name)` over `surfaces.js`, fetched with
-`app:getAccessInfo` → `app:accessInfo`; the browser never re-derives it. The
-external base is resolved, not guessed: a recorded `manifest.domain` wins
-(`https://<domain>/`), else the platform public URL from Setup → Telegram
-(`https://<base>/apps/<name>/`), else none (the block then says the URL is
-merely this browser's origin). It lists `describePatterns` verbatim, marks a
-`surfaces.public.api` prefix that nothing lifts the owner cookie off or that
-switches the default-deny guard off for all of `/api/app/`.
-
-The **Website domain** pane is one field for `manifest.domain`:
-`app-manager.normalizeDomain` (bare hostname or null; a pasted scheme or
-trailing slash is dropped, anything else refused) is what `setAppConfig`
-stores. Disabled with a one-line reason at level private. Under it, from
-`accessInfo`: `websiteUrl` (where `https://<domain>/` lands) and `nginx`
-(`nginxSnippet`: `/` → `/apps/<n>/` on this host's `dashboardPort`, forwarded
-host/proto, `proxy_buffering off`). **Check** is `app:checkDomain` →
-`checkDomain(name, domain?)`: DNS, then `https://<domain>/` with one redirect
-followed; `ok` means the platform's relative root 302 to the root target and a
-2xx after it, else `dns` / `unreachable` / `not-here` / `loop` (`reachable`
-for an open app, which has no redirect to recognise). On a master the pane
-lists each slave running the app with the domain it reports
-(`federation.md`). The mini-app URL never follows this domain. Tests:
-`test/access-info.test.js`.
-
-**Mini App URL.** `telegram.js` `entryUrl` / `webAppUrl` (`ctx.telegram.*`) name
-the app's **gate site** when it has one with a domain in this host's
-`.sites.json` (`gateSite`: the first site in manifest order with `gate: true`
-and a domain): `https://<domain>/<entry>` (`app.html`, else the first html of
-its `pages`) and `https://<domain>/`. Otherwise the platform public URL
-(`…/apps/<name>/app.html`), or null. A bot's menu button picks it up at the
-app's next start. Tests: `test/gate-site-surfaces.test.js`.
+**Mini App URL.** `telegram.js` `entryUrl()` / `webAppUrl()` (`ctx.telegram.*`,
+no arguments) name the app's **gate site** when it has one with a domain in this
+host's `.sites.json` (`gateSite`: the first site in manifest order with `gate:
+true` and a domain): `https://<domain>/<entry>` (`app.html`, else the first html
+of its `pages`) and `https://<domain>/`. Without a gate site and domain both are
+null (logged once per app) and the app has no Mini App; the owner previews in
+the dashboard. A bot's menu button picks it up at the app's next start. Tests:
+`test/gate-site-surfaces.test.js`.
 
 ## Licences
 
 Licences are the `licencing` app's job; the platform keeps **no licence
 feature**: no provider slot, no `ctx.license`, no `/api/auth/license/*`, no
 `license` field in `/api/auth/me`, no 402 route gate for a manifest
-`auth.license`, no "Plans" block in the surface kit, no licence input in the
+`auth.license`, no licence input in the
 cogwheel. An `auth.license` entry in a manifest is ignored by the platform (an
 app may keep it as its own declaration; app-lint warns "auth.license is
 obsolete"); `app-auth.js` still creates the nullable `accounts.license_key`
@@ -278,10 +256,8 @@ the core dashboard page, under core's policy (`src/csp.js`): script only from
   'checked' | 'event' }` stands for the element, its value, its checked state
   or the event. A missing path is a no-op. `vcAct.copyText` and
   `vcAct.removeAncestor` are the two stock actions.
-- `app-launcher.html` keeps its inline script: the public launcher has no
-  owner cookie, so an external script would need an auth-exempt entry, and
-  core sends no policy on `/pro` pages. Monaco loads from core's
-  `/vendor/monaco-editor-*`.
+- `app-launcher.html` keeps its inline script (core sends no policy on `/pro`
+  pages). Monaco loads from core's `/vendor/monaco-editor-*`.
 - Version skew: a running server keeps the old `index.js` (module list,
   auth-exempt paths) in memory but serves `public/` from disk. A change under
   `public/` must therefore work with the previous descriptor: no new client
@@ -298,5 +274,5 @@ the core dashboard page, under core's policy (`src/csp.js`): script only from
 
 ## Not built
 
-- A per-app origin for users-level apps on the dashboard: a gate site
-  (`sites-gate.md`) is the app's own origin instead.
+- A per-app origin on the dashboard: a gate site (`sites-gate.md`) is the
+  app's own origin instead.

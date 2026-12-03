@@ -2,13 +2,11 @@
 // cogwheel's "Access & limits" tab shows at its top (summary card) and in its
 // Advanced fold (manifest, grouped). Pure over what the caller hands in, so a
 // test needs no running server. Nothing here is stored or invented: every line
-// is derived from the manifest, the access level (surfaces.js), the protected
-// rule (deployment-mode.forApp) and the recorded app→app dependencies.
-const LEVEL_WORDS = {
-  private: 'Only me',
-  users: 'People who sign in',
-  open: 'Everyone (no login)',
-};
+// is derived from the manifest, the app's sites, bots and own servers, the
+// protected rule (deployment-mode.forApp) and the recorded app→app
+// dependencies. The dashboard serves the owner only (docs/apps.md "Who
+// reaches an app"); outsiders come in through a site, a bot or the app's own
+// server.
 const CHANNEL_WORDS = { telegram: 'Telegram', whatsapp: 'WhatsApp', email: 'email' };
 
 // Plain words for an AI tool name in `aiExternal.tools`.
@@ -73,23 +71,20 @@ function sitesOf(manifest, effective) {
 }
 
 // Every way in, in plain words, first the one that is always there.
-//   dashboard   you, always, full access
-//   platform    the door the access level opens (nothing for "Only me")
-//   site        each declared website
+//   dashboard   you only, always, full access
+//   site        each declared website (a gate site with its sign-in methods)
+//   bot         the app's Telegram bot / WhatsApp account
 //   own         servers the app runs itself (detected listeners, app-listeners.js)
-function waysIn({ level, channels, sites, own }) {
-  const ways = [{ kind: 'dashboard', text: 'Dashboard: you (always, full access)' }];
-  if (level === 'users') {
-    const via = channels.length ? ` (${channels.join(', ')})` : '';
-    ways.push({ kind: 'platform', text: `${channels.includes('Telegram') ? 'Telegram Mini App / web page' : 'Web page'} for people who sign in${via}` });
-  } else if (level === 'open') {
-    ways.push({ kind: 'platform', text: 'Public pages, no login' });
-  }
+function waysIn({ sites, bots, own }) {
+  const ways = [{ kind: 'dashboard', text: 'Dashboard: you only (always, full access)' }];
   for (const s of sites) {
     let text = `Website ${s.site} on port ${s.port == null ? '?' : s.port} (${s.access || 'public'})`;
     if (s.gate) text += `, gate on: the app's pages and API for people who sign in${s.signIn.length ? ` (${s.signIn.join(', ')})` : ' (no sign-in method: public API only)'}`;
     ways.push({ kind: 'site', text, domain: s.domain || null, url: s.url || null, gate: !!s.gate, signIn: s.signIn || [] });
   }
+  const b = bots || {};
+  if (b.telegram) ways.push({ kind: 'bot', text: 'Telegram bot: anyone who writes to it' });
+  if (b.whatsapp) ways.push({ kind: 'bot', text: 'WhatsApp: anyone who writes to it' });
   const ports = (own && own.ports) || [];
   if (ports.length) {
     const n = ports.length;
@@ -105,25 +100,20 @@ function waysIn({ level, channels, sites, own }) {
 function appListeners() { return require('./app-listeners'); }
 
 // → the card.
-//   level: surfaces.accessLevel(manifest); protection: deployment-mode.forApp(app);
-//   deps: app-deps edges of this app as consumer; effective: site → sites.effective;
-//   own: { ports: [{ port, local }] } (app-listeners.forApp)
-function summaryCard({ manifest, level, protection, aiDecl, deps, effective, own }) {
+//   protection: deployment-mode.forApp(app); deps: app-deps edges of this app
+//   as consumer; effective: site → sites.effective; bots: { telegram, whatsapp }
+//   (configured on this host); own: { ports: [{ port, local }] } (app-listeners.forApp)
+function summaryCard({ manifest, protection, aiDecl, deps, effective, bots, own }) {
   const m = manifest || {};
-  const channels = ['telegram', 'whatsapp', 'email'].filter((k) => m.auth && m.auth[k]).map((k) => CHANNEL_WORDS[k]);
-  const lvl = LEVEL_WORDS[level] ? level : 'private';
-  let who = LEVEL_WORDS[lvl];
-  if (lvl === 'users' && channels.length) who += ` (${channels.join(', ')})`;
   const sites = sitesOf(m, effective);
-  const domain = typeof m.domain === 'string' && m.domain ? m.domain : null;
   const ai = aiExternalWords(aiDecl);
   const limited = !!protection.protected;
-  // Does any outside user reach this app through the platform? Pages for
-  // signed-in or anonymous people, or a site that calls the app.
-  const outsideDoor = lvl !== 'private' || sites.length > 0;
+  // Does any outside user reach this app's AI through the platform? A site
+  // (its gate or site.call) or a bot.
+  const outsideDoor = sites.length > 0 || !!(bots && (bots.telegram || bots.whatsapp));
   const uses = (deps || []).some((e) => e && e.provider === 'licencing' && e.status !== 'revoked');
   return {
-    who: { level: lvl, text: who, channels, domain, sites, ways: waysIn({ level: lvl, channels, sites, own }) },
+    who: { sites, ways: waysIn({ sites, bots, own }) },
     ai: {
       text: !outsideDoor ? 'No outside users reach this app\'s AI through the platform (only you)'
         : limited ? ai.text : 'not limited: this app is Local',
@@ -157,13 +147,13 @@ const GROUPS = [
 // key → [group, label]. Anything else lands in Other under its own key.
 const KEYS = {
   auth: ['ways-in', 'Sign-in methods'],
-  surfaces: ['ways-in', 'Pages and API open without the dashboard login'],
-  public: ['ways-in', 'Open to everyone (legacy flag)'],
-  publicHome: ['ways-in', 'Public home page (legacy)'],
-  entry: ['ways-in', 'Entry page (legacy)'],
+  surfaces: ['ways-in', 'Dashboard pages for outsiders (obsolete: outsiders come through a gate site)'],
+  public: ['ways-in', 'Open to everyone (obsolete: outsiders come through a gate site)'],
+  publicHome: ['ways-in', 'Public home page (obsolete: outsiders come through a gate site)'],
+  entry: ['ways-in', 'Entry page (obsolete)'],
   aiExternal: ['ai', 'What AI may do for outside users'],
   sites: ['websites', 'Websites of this app'],
-  domain: ['websites', 'Domain of the app'],
+  domain: ['websites', 'Domain of the app (obsolete: a site\'s domain is set in the Sites tab)'],
   tools: ['tools', 'Tools this app exposes'],
   cron: ['jobs', 'Scheduled jobs'],
   jobs: ['jobs', 'Scheduled jobs'],
@@ -225,4 +215,4 @@ function groupManifest(manifest) {
   return [...groups.values()].filter((g) => g.rows.length);
 }
 
-module.exports = { LEVEL_WORDS, summaryCard, groupManifest, aiExternalWords, toolWords, protectionWhy, sitesOf };
+module.exports = { summaryCard, groupManifest, aiExternalWords, toolWords, protectionWhy, sitesOf };

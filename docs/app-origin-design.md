@@ -76,8 +76,8 @@ Origin checks pass because the Origin *is* the dashboard.
 | What | Where |
 |---|---|
 | The platform mounts one router after core's auth gate; `/pro` static, then `/apps` | platform `index.js:140-153`, core `server.js:318`, `:460-461` |
-| `/apps/<name>/` is behind the owner gate unless a manifest declares a public surface; exemptions are built from manifests | platform `index.js:432-442`, `src/apps/surfaces.js:279-297`, core `src/addons.js` (`isAuthExempt`) |
-| Every `/apps/*` response: drops `Set-Cookie` for `sid`/`token`, adds `nosniff` and `frame-ancestors 'self' https://web.telegram.org; base-uri 'self'` | platform `src/apps/app-headers.js:1-16`, `:51-62` |
+| `/apps/<name>/` is behind the owner gate; no app path is exempt (outsiders come in through a site, `docs/sites-gate.md`) | platform `index.js` (`AUTH_EXEMPT_PATHS`), core `src/addons.js` (`isAuthExempt`) |
+| Every `/apps/*` response: drops `Set-Cookie` for `sid`/`token`, adds `nosniff` and `frame-ancestors 'self'; base-uri 'self'` (a gate site's answers also allow `https://web.telegram.org`) | platform `src/apps/app-headers.js:1-16`, `:51-62` |
 | Core's dashboard CSP is deliberately **not** applied under `/apps/` | core `src/csp.js:10`, `:77-79`, `:90` |
 | In-process apps: a router per app inside the dashboard process; static `public/` last | platform `index.js:53-58`, `src/apps/app-manager.js:831-913` |
 | Own-process apps: proxied to a loopback port; the proxy strips `cookie`, `authorization` and every `x-vistaclair-*` header | platform `index.js:14-39`, `src/apps/internal-headers.js` |
@@ -93,10 +93,10 @@ Origin checks pass because the Origin *is* the dashboard.
 | Apps tab: `<iframe src="/apps/<name>/" data-app-iframe="<name>">` with no `sandbox` attribute; `allow=` only for microphone/camera | platform `public/apps.js:1666-1667`, `:1752-1764` |
 | Reload / re-point after start/stop sets `iframe.src = '/apps/<name>/'` | platform `public/apps.js:5101-5103`, `:5131-5132` |
 | `display: fullscreen` apps open a new tab on `/pro/app-launcher.html?app=<name>`, which itself frames `/apps/<name>/` | platform `public/apps.js:2356`, `public/app-launcher.html:40`, `:63` |
-| The launcher page opens the **owner WebSocket** itself and, if that works, loads the bridge relay; otherwise it runs "REST-only" for public visitors | platform `public/app-launcher.html:93-130` |
+| The launcher page opens the **owner WebSocket** itself and, if that works, loads the bridge relay; otherwise it runs "REST-only" | platform `public/app-launcher.html:93-130` |
 | Dashboard CSP allows framing only `'self'` (plus the payment provider) | core `src/csp.js:59-60` |
 | App responses allow being framed only by `'self'` and Telegram | platform `src/apps/app-headers.js:16` |
-| Custom-domain apps (`pixachat.com`) are opened by visitors directly, not framed; nginx maps `/` onto `/apps/<n>/` | platform `src/apps/app-manager.js:418-426`, `:520-537` |
+| Outsiders open an app's gate site on its own domain, not framed by the dashboard | platform `src/apps/sites-gate.js` |
 
 ### 1.4 The bridge (how apps reach platform features)
 
@@ -123,10 +123,10 @@ app script to owner power. It must then be narrowed (stage 5 below).
 | What | Where |
 |---|---|
 | Scaffold: `/pro/app-runtime.js`, `/pro/vc.js` | platform `src/apps/app-manager.js:264-265` |
-| Also used: `/pro/app-auth.js`, `/pro/app-theme.css`, `/pro/apps.css`, `/pro/app-overlays.js`, `/pro/marked.min.js`, `/pro/purify.min.js` | platform `index.js:512` (`authExemptPaths`) |
-| `/pro/app-runtime.js` and `/pro/vc*.js` are **not** auth-exempt — a cookieless page cannot load them | platform `index.js:151`, `:512` |
+| Also used: `/pro/app-auth.js`, `/pro/app-theme.css`, `/pro/apps.css`, `/pro/app-overlays.js`, `/pro/marked.min.js`, `/pro/purify.min.js` | platform `index.js` |
+| `/pro/app-runtime.js` and `/pro/vc*.js` are **not** auth-exempt — a cookieless page cannot load them | platform `index.js` |
 | `apiFetch` uses relative `api/...` paths and adds `Authorization: Bearer <app-user token>` from localStorage | platform `public/app-runtime.js:327-358` |
-| Custom-domain apps already avoid `/pro/*` and re-serve shared assets themselves | apps `pixachat/routes.js:645-700`, `pixachat/public/app/boot.js:3`, `my-gym/public/app.html:8`, `mt4/public/app.html:7`, `vidat/public/client/client.js:7` |
+| Apps on their own domain avoid `/pro/*` and re-serve shared assets themselves | apps `pixachat/routes.js:645-700`, `pixachat/public/app/boot.js:3`, `my-gym/public/app.html:8`, `mt4/public/app.html:7`, `vidat/public/client/client.js:7` |
 
 Per-app details: see 1.9.
 
@@ -137,8 +137,8 @@ Per-app details: see 1.9.
 | App-user sessions use **no cookie**: a signed token in localStorage, sent as a Bearer header | platform `src/apps/app-identity.js:21-28`, `:154-182`; `public/app-runtime.js:335-342`; `public/app-auth.js:37-38` |
 | Telegram Mini App pages send `X-Telegram-Init-Data` | platform `src/apps/app-identity.js:65-93`, `src/apps/capabilities/identity.js:44-56` |
 | If no app-user credential is present, a valid **owner cookie** maps to the app's owner account | platform `src/apps/capabilities/identity.js:57-70`, `src/apps/app-auth.js:152-157` |
-| Users-level apps deny `/api/*` by default except auth and declared public API | platform `src/apps/app-auth.js:13`, `:384` |
-| Telegram `web_app` button URL is built from the platform public URL (or the custom domain) | platform `src/apps/telegram.js:489-503` |
+| Behind a gate site, an app denies `/api/*` by default except auth and `/api/app/pub/*` | platform `src/apps/app-auth.js:13`, `:384` |
+| Telegram `web_app` button URL is the app's gate site (null without one) | platform `src/apps/telegram.js` |
 | Email verification links are built from the request's forwarded host | platform `src/apps/app-auth.js:408-410` |
 | The platform already warns that one app on two origins has two separate sessions | platform `src/apps/app-manager.js:462-467` |
 | Platform Mini Apps (`/pro/tg-session`, `/pro/vista`) use their own per-mount bearer headers, not the owner cookie | platform `public/tg-session/tg-session.js:59-60`, `public/vista/vista.js:32-33` |
@@ -158,7 +158,7 @@ Per-app details: see 1.9.
 | Shape | What the code assumes | Where |
 |---|---|---|
 | (a) Owner's machine: `localhost:3457` plus one ngrok domain | Dashboard on 3457 (3456 is the model proxy, loopback only); trust proxy = loopback; no ngrok or nginx config in the repo | core `server.js:111-113`, `:149`, `:585-586`; `src/port-cleanup.js` |
-| (b) Deployed host behind nginx, real domain, optional per-app domains | Custom domain = an nginx block mapping `/` to `/apps/<n>/` on the dashboard port; no Host-based routing in code | platform `src/apps/app-manager.js:520-537` |
+| (b) Deployed host behind nginx, real domain, optional per-app domains | A site's domain = an nginx block mapping `/` to the site's port; no Host-based routing in the dashboard | platform `src/apps/sites.js` (`nginxSnippet`) |
 | (c) Slaves managed by a master | The master opens a slave's **own** dashboard with a one-time login link; it does not frame slave apps | platform `docs/federation.md:25-32` |
 | Google OAuth callback is hard-wired to `http://localhost:<port>/pro/auth/google/callback` | — | platform `src/apps/google-api.js:15-22` |
 | No setting for a separate apps host or port exists anywhere | — | searched core and platform |
@@ -296,7 +296,7 @@ in stage 4) or the fullscreen launcher must open the app top-level. The
 simple rule for the owner: **put both names under one domain you own.**
 
 Effort: **8–10 worker-days** (core host gate and apps pass 3, platform serving,
-framing, relay and CSP changes 3, Telegram/links/accessInfo 1, tests 1.5,
+framing, relay and CSP changes 3, Telegram and links 1, tests 1.5,
 per-app fixes and browser testing 0.5–1.5).
 
 ### Option B — one origin per app
@@ -467,7 +467,7 @@ and 2 change nothing visible.
   and `<appsOrigin>/apps/<n>/` for public ones.
 - Dashboard CSP `frame-src` adds the apps origin; app `frame-ancestors`
   becomes the dashboard origin plus Telegram.
-- Telegram `web_app` URLs, email verification links and `accessInfo` use the
+- Telegram `web_app` URLs and email verification links use the
   apps origin when set.
 - The dashboard origin answers `/apps/<n>/` with a redirect to the apps
   origin (so old links work) — except for custom-domain traffic, which is

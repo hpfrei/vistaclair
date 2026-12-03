@@ -210,7 +210,7 @@ test('g. a site.call handler runs for an anonymous visitor: its AI call gets the
 
 test('h. app-lint: an outside door + undeclared allowedTools warns; declared stays quiet', () => {
   const code = "const TOOLS = ['Read', 'Write'];\nmodule.exports = (r, ctx) => {\n  r.post('/a', () => ctx.aiPrompt({ message: 'x', allowedTools: ['Bash'] }));\n  r.post('/b', () => ctx.aiPrompt({ message: 'x', allowedTools: TOOLS }));\n};\n";
-  const door = { auth: { email: true } };
+  const door = { auth: { email: true }, sites: { app: { pages: ['app.html'], gate: true, defaultPort: 9330, access: 'public', platform: 'controlled' } } };
   const bad = makeApp('lint-bad', door, { 'routes.js': code, 'public/app.html': '<p>x</p>' });
   const f = lint(bad).filter((x) => x.rule === 'ai-external-undeclared');
   assert.equal(f.length, 2, JSON.stringify(f));

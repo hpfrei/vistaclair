@@ -218,8 +218,3 @@ test('fleet wire maps channel events to exactly the declared kinds, host-tagged'
   assert.equal(published.length, 7);
 });
 
-test('peer-channel: a slave\'s reported website domains are shape-checked; absent → null', () => {
-  assert.equal(peerChannel.cleanDomains(undefined), null);
-  assert.equal(peerChannel.cleanDomains(['x']), null);
-  assert.deepEqual(peerChannel.cleanDomains({ a: 'a.example.com', b: 42, c: 'x'.repeat(300) }), { a: 'a.example.com' });
-});

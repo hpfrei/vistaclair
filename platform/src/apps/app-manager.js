@@ -149,7 +149,6 @@ function list() {
           ...manifest,
           hasRoutes: fs.existsSync(path.join(dir, 'routes.js')),
           hasAppMd: fs.existsSync(path.join(dir, 'APP.md')),
-          hasEntryPage: fs.existsSync(path.join(dir, 'public', 'app.html')), // the users-level cookieless entry
           deployed: fs.existsSync(path.join(dir, '.deployed.json')),
           // Mirror settings this host overrides (.host-config.json); absent
           // when there are none, like the keys below.
@@ -397,211 +396,6 @@ function appAccess(target) {
     } : null,
     publicUrl: telegram.webAppUrl(target),
   };
-}
-
-// The public picture of ONE app, for the admin: the external base a sysadmin
-// would map in nginx, the URLs that base yields, the exact paths an anonymous
-// visitor reaches, and the mismatches worth warning about. The read companion
-// of app-lifecycle.setAppConfig, and the dashboard's ONE source for all of it —
-// every answer is derived here from surfaces.js (the pure perimeter module the
-// request path itself uses), never re-implemented in the browser.
-//
-// The base is resolved, not guessed: a recorded custom domain is the origin
-// visitors type, so it wins; otherwise the platform's configured public URL
-// (Setup → Telegram) is the only externally-valid origin this host knows. With
-// neither, `base` is null and the caller says so instead of pretending.
-function accessInfo(name) {
-  validateAppName(name);
-  const surfaces = require('./surfaces');
-  const manifest = readManifest(name);
-  if (!manifest) throw new Error(`App "${name}" not found`);
-  const dir = appDir(name);
-  const srf = surfaces.readSurfaces(manifest);
-
-  const domain = typeof manifest.domain === 'string' && manifest.domain ? manifest.domain : null;
-  let publicUrl = '';
-  try { publicUrl = telegram.getPublicUrl() || ''; } catch {}
-  const base = domain ? `https://${domain}` : (publicUrl || null);
-  const baseSource = domain ? 'domain' : publicUrl ? 'public-url' : null;
-  // A custom domain is proxied AT the app subtree (the nginx snippet below
-  // maps `location /` → `/apps/<name>/`), so its entry is the domain root; the
-  // platform base serves the same app one level down, under /apps/.
-  const entryUrl = !base ? null : domain ? `${base}/` : `${base}/apps/${name}/`;
-
-  let bot = null;
-  try { bot = telegram.getBot(name); } catch {}
-  // What a bot's web_app button must open — always the platform base, never
-  // the custom domain (telegram.js builds it from the public URL alone).
-  let miniAppUrl = null;
-  try { miniAppUrl = manifest.auth && manifest.auth.telegram ? telegram.webAppUrl(name) : null; } catch {}
-
-  // Guard exemptions, each answered against the cookie exemptions the request
-  // path actually installs: a prefix that is guard-exempt but still behind the
-  // owner login is a dead declaration, and worth saying so.
-  const patterns = surfaces.buildAppPatterns(name, manifest);
-  const guardExempt = surfaces.publicApiPrefixes(manifest).map((prefix) => ({
-    prefix,
-    declared: srf.public.api.includes(prefix),
-    cookieless: patterns.some((re) => re.test(`/apps/${name}${prefix}`)),
-  }));
-
-  const hasEntryPage = fs.existsSync(path.join(dir, 'public', `${surfaces.ENTRY}.html`));
-  const warnings = [];
-  const warn = (code, text) => warnings.push({ level: 'warn', code, text });
-  const note = (code, text) => warnings.push({ level: 'info', code, text });
-
-  if (srf.level !== 'private' && !base) {
-    warn('no-base', 'No public URL is configured (Setup → Telegram) and no custom domain is recorded, so the platform does not know its own external address. The URL below is the origin of this browser session — check it is the one reachable from the internet before mapping it.');
-  }
-  if (srf.level === 'users' && !hasEntryPage) {
-    warn('no-entry-page', `public/${surfaces.ENTRY}.html does not exist — app users have no cookieless entry page, so the app root stays owner-gated until it does.`);
-  }
-  if (srf.public.landing && !fs.existsSync(path.join(dir, 'public', srf.public.landing))) {
-    warn('landing-missing', `The declared landing page public/${srf.public.landing} does not exist — anonymous visitors at the root get a 404.`);
-  }
-  if (domain && srf.level === 'private') {
-    warn('domain-private', `${domain} is recorded but the app is private — visitors through that domain carry no Vistaclair login and are blocked.`);
-  }
-  if (domain && publicUrl) {
-    let host = '';
-    try { host = new URL(publicUrl).host; } catch {}
-    if (host && host !== domain) {
-      note('two-origins', `Two origins serve this app: ${domain} (your proxy) and ${host}/apps/${name}/ (the platform). Telegram's mini-app button always opens the platform one, and sessions do not carry across origins.`);
-    }
-  }
-  for (const g of guardExempt) {
-    if (!g.declared) continue;
-    if (!g.cookieless) {
-      warn('api-not-cookieless', `${g.prefix} is exempt from the app's login guard but nothing exempts it from the Vistaclair owner login at this access level — anonymous callers are still redirected to /login. Move the route under /api/app/ or declare a public page surface.`);
-    }
-    if (`/api/${surfaces.ENTRY}`.startsWith(g.prefix)) {
-      warn('api-guard-off', `${g.prefix} switches the platform's default-deny guard OFF for the whole /api/${surfaces.ENTRY}/ surface — every route under it is anonymous unless routes.js checks the caller itself.`);
-    }
-  }
-
-  const dashboardPort = require('./core-services').core.dashboardPort || null;
-  return {
-    app: name,
-    level: srf.level,
-    channels: surfaces.loginMethods(manifest),
-    base,
-    baseSource,
-    domain,
-    publicUrl: publicUrl || null,
-    dashboardPort,
-    // What the Website domain field shows under itself: where `https://<domain>/`
-    // lands and the proxy block for THIS host (the owner runs nginx).
-    websiteUrl: domain ? `https://${domain}/${surfaces.rootRedirectTarget(manifest) || ''}` : null,
-    nginx: nginxSnippet(name, domain, dashboardPort),
-    entryUrl,
-    miniAppUrl,
-    botUsername: bot ? (bot.botUsername || null) : null,
-    paths: surfaces.describePatterns(name, manifest),
-    guardExempt,
-    landing: srf.public.landing,
-    pages: srf.public.pages.filter((g) => g !== '**'),
-    hasEntryPage,
-    warnings,
-  };
-}
-
-// A website domain as the owner types it → the bare lowercase hostname stored
-// in manifest.domain, or null for empty. A pasted `https://host/` is forgiven;
-// a path, port or anything that is not a DNS name is refused.
-const HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
-function normalizeDomain(input) {
-  if (input == null) return null;
-  const d = String(input).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  if (!d) return null;
-  if (!HOSTNAME_RE.test(d)) throw new Error(`"${String(input).trim()}" is not a hostname (e.g. app.example.com — no scheme, port or path)`);
-  return d;
-}
-
-// The minimal reverse-proxy block for a website domain on THIS host: `/` onto
-// the app subtree, the forwarded host/scheme, and no buffering so SSE and
-// streamed responses arrive as they are written. TLS lines are the owner's.
-function nginxSnippet(name, domain, port) {
-  return [
-    'server {',
-    `    server_name ${domain || '<your-domain>'};`,
-    '    # listen 443 ssl; + certificate lines (e.g. certbot --nginx)',
-    '    location / {',
-    `        proxy_pass http://127.0.0.1:${port || '<vistaclair-port>'}/apps/${name}/;`,
-    '        proxy_http_version 1.1;',
-    '        proxy_set_header Host $host;',
-    '        proxy_set_header X-Forwarded-Host $host;',
-    '        proxy_set_header X-Forwarded-Proto $scheme;',
-    '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
-    '        proxy_buffering off;',
-    '        proxy_read_timeout 1h;',
-    '    }',
-    '}',
-  ].join('\n');
-}
-
-// The Website domain field's Check: resolve the domain, GET `/` over HTTPS and
-// follow one redirect, then say whether it lands where this app's root lands.
-// The signature of "points here" is the platform's own relative root 302
-// (surfaces.rootRedirectTarget) followed by a 200; an open app has no redirect,
-// so its 200 is reported as reachable, not as proven. Never throws for network
-// trouble — every outcome is a { status, ok, text } the modal prints.
-const CHECK_TIMEOUT_MS = 8000;
-async function checkDomain(name, domainArg) {
-  validateAppName(name);
-  const surfaces = require('./surfaces');
-  const manifest = readManifest(name);
-  if (!manifest) throw new Error(`App "${name}" not found`);
-  const domain = domainArg != null && String(domainArg).trim()
-    ? normalizeDomain(domainArg)
-    : (typeof manifest.domain === 'string' && manifest.domain ? manifest.domain : null);
-  const out = (status, ok, text, extra = {}) => ({ app: name, domain, status, ok, text, ...extra });
-  if (!domain) return out('no-domain', false, 'No website domain is set.');
-
-  let addresses = [];
-  try { addresses = (await require('dns').promises.lookup(domain, { all: true })).map((a) => a.address); }
-  catch (err) { return out('dns', false, `${domain} does not resolve (${err.code || err.message}) — add a DNS record pointing at this host.`); }
-
-  const get = async (url) => {
-    try {
-      const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
-      const location = res.headers.get('location');
-      try { await res.arrayBuffer(); } catch {}
-      return { url, status: res.status, location: location ? new URL(location, url).href : null };
-    } catch (err) {
-      return { url, error: (err.cause && (err.cause.code || err.cause.message)) || err.message };
-    }
-  };
-  const isRedirect = (r) => r.status >= 300 && r.status < 400 && r.location;
-  const root = `https://${domain}/`;
-  const target = surfaces.rootRedirectTarget(manifest);
-  const hops = [];
-
-  const first = await get(root);
-  hops.push(first);
-  const extra = () => ({ addresses, hops });
-  if (first.error) return out('unreachable', false, `${root} did not answer over HTTPS (${first.error}) — check the nginx server block and its certificate.`, extra());
-  if (!isRedirect(first)) {
-    if (first.status >= 400) return out('not-here', false, `${root} answered ${first.status} — the proxy is not reaching this app (is proxy_pass pointing at /apps/${name}/ on this host?).`, extra());
-    if (target) return out('not-here', false, `${root} answered ${first.status} without the platform's redirect to ${target} — it is not mapped onto /apps/${name}/ of this host.`, extra());
-    return out('reachable', true, `${root} answered ${first.status}. The app is open, so there is no redirect to prove it is this host's copy.`, extra());
-  }
-  if (new URL(first.location).host !== domain) {
-    return out('not-here', false, `${root} redirects off the domain, to ${first.location} — the proxy is not mapping / onto /apps/${name}/.`, extra());
-  }
-  const second = await get(first.location);
-  hops.push(second);
-  if (second.error) return out('unreachable', false, `${first.location} did not answer (${second.error}).`, extra());
-  if (isRedirect(second)) {
-    const loop = [root, first.location].includes(second.location) || /\/login\/?$/.test(new URL(second.location).pathname);
-    return out(loop ? 'loop' : 'not-here', false, loop
-      ? `Redirect loop: ${root} → ${first.location} → ${second.location}.`
-      : `${root} → ${first.location} → ${second.location}: more redirects than this app's root makes.`, extra());
-  }
-  if (second.status >= 400) return out('not-here', false, `${first.location} answered ${second.status}.`, extra());
-  if (target && new URL(first.location).pathname !== `/${target}`) {
-    return out('not-here', false, `${root} redirects to ${first.location}, not to /${target} — it is not mapped onto /apps/${name}/ of this host.`, extra());
-  }
-  return out('ok', true, `${root} → ${first.location} (${second.status}). The domain lands on this app.`, extra());
 }
 
 async function rename(oldName, newName) {
@@ -899,11 +693,6 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
       console.warn(`[app:${name}] auth module mount failed: ${err.message} — every /api/* route answers 401 until the app restarts cleanly`);
       appRouter.use('/api', (req, res) => res.status(401).json({ error: 'auth_unavailable', detail: err.message }));
     }
-  }
-  const surfaces = require('./surfaces');
-  const declaredEntry = manifest.surfaces && manifest.surfaces.user && manifest.surfaces.user.entry;
-  if (declaredEntry && declaredEntry !== surfaces.ENTRY) {
-    console.warn(`[app:${name}] surfaces.user.entry "${declaredEntry}" is ignored — the entry surface is always "${surfaces.ENTRY}" and is derived from the auth block`);
   }
   const profile = mode === 'standalone' ? 'standalone' : 'dashboard';
   const revoked = require('./spend-policy').revokedCapabilities(name);
@@ -1375,7 +1164,7 @@ async function cleanupAll() {
 module.exports = {
   get APPS_DIR() { return APPS_DIR; },
   setAppsDir, setCoreDir, setBridgeCleanup, setOwnerCheck,
-  list, readManifest, updateManifest, updateHostConfig, hostConfigKeys, readAppMd, create, remove, rename, renamePreflight, appAccess, accessInfo, normalizeDomain, nginxSnippet, checkDomain,
+  list, readManifest, updateManifest, updateHostConfig, hostConfigKeys, readAppMd, create, remove, rename, renamePreflight, appAccess,
   listAppFiles, readAppFile, writeAppFile,
   startApp, stopApp, restartApp, getRunningApp, getMountedRouter, readLog,
   contributes,

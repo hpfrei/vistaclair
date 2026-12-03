@@ -110,5 +110,7 @@ links (`google-api.redirectUri()`, `docs/engines.md`).
   pushes refresh the tables. Horst's `telegram_status` reports `inbound`,
   `fallback` and `lastCheck` per bot.
 - Still needs the tunnel: Mini Apps, `web_app` and menu buttons
-  (`entryUrl`, `syncMenuButton`) and any link built from `webAppUrl`. Chat
+  (`entryUrl`, `syncMenuButton`) and any link built from `webAppUrl`; an app's
+  own Mini App lives on its gate site's domain (`apps.md` "Mini App URL"), the
+  owner's Mini Apps on the platform address. Chat
   messages, commands and callback-button taps do not.

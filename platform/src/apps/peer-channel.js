@@ -382,16 +382,6 @@ function remoteCommand(peerName, op, args, { timeoutMs = RS_TIMEOUT_MS } = {}) {
 }
 
 // Apply a hello/status snapshot; health transitions become events.
-// A slave's reported { app: domain } — shape-checked and capped like the rest;
-// null when the slave predates the field (the master then says "not reported").
-function cleanDomains(d) {
-  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
-  const out = {};
-  for (const [app, domain] of Object.entries(d).slice(0, 100)) {
-    if (security.isAppName(app) && security.isHostname(domain)) out[app] = domain;
-  }
-  return out;
-}
 
 // Slave-supplied `deployed`: { app: commit }. Both ends are peer input — the
 // key later names a path inside the master's apps repo, so it must be a plain
@@ -457,7 +447,6 @@ function applySnapshot(c, snap) {
     deployed: cleanDeployed(snap.deployed),
     apps: apps.slice(0, 100),
     disabled: Array.isArray(snap.disabled) ? snap.disabled.filter((n) => security.isAppName(n)).slice(0, 100) : [],
-    domains: cleanDomains(snap.domains),
     claude: cleanClaude(snap.claude),
     // Hardware specs (host-specs.js). A snapshot without them (older slave, a
     // failed measure) keeps the last ones; an offline slave keeps them too.
@@ -544,7 +533,6 @@ function fleetState() {
         versions: c?.snapshot?.versions || null,
         deployed: c?.snapshot?.deployed || {},
         disabled: c?.snapshot?.disabled || [],
-        domains: c?.snapshot?.domains || null,
         claude: c?.snapshot?.claude || null,
         specs: c?.snapshot?.specs || null,
         appHealth: c?.appHealth || {},
@@ -721,12 +709,6 @@ async function slaveSnapshot(t) {
       apps.push({ name, health: 'unknown' });
     }
   }
-  // The website domain each deployed app has on THIS host (per-host config),
-  // so the master's Configure modal can show where it is set.
-  const domains = {};
-  for (const name of Object.keys(deployed)) {
-    try { const d = appManager.readManifest(name)?.domain; if (typeof d === 'string' && d) domains[name] = d; } catch {}
-  }
   let versions = null;
   try { versions = await require('./host-versions').getVersions(); } catch {}
   // Claude account summary + remote-session opt-in, no secrets.
@@ -736,7 +718,7 @@ async function slaveSnapshot(t) {
   // are read fresh with each snapshot.
   let specs = null;
   try { specs = await hostSpecs.get(); } catch {}
-  return { t, versions, deployed, apps, disabled, domains, claude, specs };
+  return { t, versions, deployed, apps, disabled, claude, specs };
 }
 
 // Daily spend/storage summary, per enabled app (summary-level only — the
@@ -935,7 +917,7 @@ module.exports = {
   onSlaveRequest, sendToSlave, askMaster, onMasterFrame, onMasterConnect, masterConnected,
   CHANNEL_PATH,
   // exported for tests
-  allowMessage, makeRateWindow, cleanDomains, cleanClaude, FRAME_CAP, RATE_MAX, RS_RATE_MAX,
+  allowMessage, makeRateWindow, cleanClaude, FRAME_CAP, RATE_MAX, RS_RATE_MAX,
   _emitTestEvent: emit,
   _handleSlaveMessage: handleSlaveMessage,
   _conns: conns, _newConn: newConn, _handleRemoteFrame: handleRemoteFrame, _dropConn: dropConn,

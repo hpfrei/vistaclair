@@ -1,4 +1,4 @@
-// Capability: apps — `apps.access` / `ctx.apps.access(app)` — read-only lookup of another app's messaging front doors (Telegram bot username + deep link, WhatsApp number + wa.me link, public URL); never exposes tokens
+// Capability: apps — `apps.access` / `ctx.apps.access(app)` — read-only lookup of another app's messaging front doors (Telegram bot username + deep link, WhatsApp number + wa.me link, the gate site's URL); never exposes tokens
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
@@ -20,7 +20,7 @@ module.exports = {
 
   buildCtx(app) {
     // Read-only cross-app lookup: which messaging front doors another app
-    // exposes (Telegram bot, WhatsApp number, public URL). Owner tier — removed
+    // exposes (Telegram bot, WhatsApp number, gate site URL). Owner tier — removed
     // from the public and standalone ctx like the other cross-app surfaces.
     return { apps: { access: (targetApp) => require('../app-manager').appAccess(targetApp) } };
   },
@@ -224,8 +224,8 @@ module.exports = {
       'app.setConfig': {
         identity: null, // each request is its own act, not a re-derivation
         label: 'Change app config',
-        about: 'Writes an app\'s config the way the App Config modal does: access level (private / users / open), login channels, sender address, licence, domain, description, autostart, full-screen presentation, platform contribution.',
-        pinNote: 'Config includes the access level (who can reach the app without the owner login) — always human-approved.',
+        about: 'Writes an app\'s config the way the App Config modal does: sign-in methods (login channels and sender address, offered on the app\'s gate site), description, autostart, full-screen presentation, platform contribution.',
+        pinNote: 'Config includes the sign-in methods outsiders use on the app\'s gate site — always human-approved.',
         ceiling: 'propose',
         defaultLevel: 'propose',
         validate(p) {
@@ -233,7 +233,7 @@ module.exports = {
           req(p, 'app');
           if (!require('../app-manager').readManifest(p.app)) throw new Error(`unknown app "${p.app}"`);
           if (!p.config || typeof p.config !== 'object' || Array.isArray(p.config)) throw new Error('payload requires config (an object)');
-          const allowed = new Set(['display', 'description', 'autostart', 'domain', 'access', 'platformContribution', 'auth', 'senderEmail']);
+          const allowed = new Set(['display', 'description', 'autostart', 'platformContribution', 'auth', 'senderEmail']);
           const keys = Object.keys(p.config);
           if (!keys.length) throw new Error('config changes nothing');
           for (const k of keys) if (!allowed.has(k)) throw new Error(`unknown config key "${k}" (allowed: ${[...allowed].join(', ')})`);

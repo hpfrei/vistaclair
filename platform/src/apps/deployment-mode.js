@@ -1,10 +1,9 @@
 // Deployment mode — a HOST fact that decides which spend profile applies.
 //
 //   local     this control room serves its owner on a trusted network
-//   deployed  strangers can reach it: paired as a slave peer, or an app is
-//             OPEN or has a domain. A users-level app (login required) is
-//             deliberately NOT a signal: Telegram-only mini-apps do not expose
-//             the host.
+//   deployed  strangers can reach it: paired as a slave peer, or any site on
+//             this host has a domain or binds 0.0.0.0 (docs/sites.md). A bot
+//             is deliberately NOT a signal: it does not expose the host.
 //
 // Auto-detected from those signals; the admin can pin either mode in the host
 // settings (spend-policy _host.json). Per-request LAN detection is deliberately
@@ -16,21 +15,25 @@ let cached = null; // { at, value }
 const CACHE_MS = 5000;
 
 function init(options = {}) {
-  deps = options; // { hostConfig, appManager }
+  deps = options; // { hostConfig, appManager, sites? (tests) }
   cached = null;
 }
 
 function autoDetect() {
   try { if (deps.hostConfig && deps.hostConfig.isSlave()) return { mode: 'deployed', reason: 'This host is paired as a slave peer' }; } catch {}
   try {
-    const surfaces = require('./surfaces');
+    const sites = deps.sites || require('./sites');
     for (const a of (deps.appManager ? deps.appManager.list() : [])) {
-      if (!a) continue;
-      if (surfaces.accessLevel(a) === 'open') return { mode: 'deployed', reason: `App "${a.name}" is open (reachable by anyone, no login)` };
-      if (a.domain) return { mode: 'deployed', reason: `App "${a.name}" has a custom domain` };
+      if (!a || !a.sites || typeof a.sites !== 'object') continue;
+      for (const site of Object.keys(a.sites)) {
+        let eff = null;
+        try { eff = sites.effective(a.name, site); } catch { continue; }
+        if (eff.domain) return { mode: 'deployed', reason: `Site ${a.name}/${site} has the domain ${eff.domain}` };
+        if (eff.bind === '0.0.0.0') return { mode: 'deployed', reason: `Site ${a.name}/${site} listens on all interfaces (0.0.0.0)` };
+      }
     }
   } catch {}
-  return { mode: 'local', reason: 'No slave pairing, open app or custom domain detected' };
+  return { mode: 'local', reason: 'No slave pairing, and no site with a domain or bound to 0.0.0.0' };
 }
 
 // { mode, auto, reason, override }

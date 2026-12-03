@@ -128,7 +128,7 @@ function handle(req, res, next) {
   const ipRaw = String(req.headers[IP_HEADER] || '').trim();
   clean(req, net.isIP(ipRaw) ? ipRaw : '');
   Object.defineProperty(req, '_vcGate', { value: Object.freeze({ app: rec.app, site: rec.site }), enumerable: false, configurable: false, writable: false });
-  require('./app-headers').middleware()(req, res, () => {});
+  require('./app-headers').middleware({ gate: true })(req, res, () => {});
   // The dashboard's body parsers, in its order: req.body and req.rawBody as on
   // the dashboard; a parser error (413 over the limit, 400 bad JSON) goes to
   // express's final handler, as there.

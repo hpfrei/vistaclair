@@ -106,8 +106,11 @@ function accessPayload(name, manifest, protection) {
   } catch {}
   let aiDecl = null;
   try { aiDecl = require('./capabilities').manifestKey('aiExternal').parse(manifest.aiExternal); } catch {}
+  const bots = { telegram: false, whatsapp: false };
+  try { bots.telegram = !!require('./telegram').getBot(name); } catch {}
+  try { bots.whatsapp = !!require('./whatsapp').getAccount(name); } catch {}
   return {
-    card: card.summaryCard({ manifest, level: require('./surfaces').accessLevel(manifest), protection, aiDecl, deps, effective, own }),
+    card: card.summaryCard({ manifest, protection, bots, aiDecl, deps, effective, own }),
     manifestView: card.groupManifest(manifest),
   };
 }
@@ -141,7 +144,7 @@ function overview() {
     const metered = capabilities.all().filter((c) => c.cost === 'metered' && (!decl || capabilities.declarationSatisfies(decl, c.key))).map((c) => c.key);
     const external = !decl || capabilities.declarationSatisfies(decl, 'http');
     return {
-      app: a.name, running: !!a.running, access: require('./surfaces').accessLevel(a),
+      app: a.name, running: !!a.running,
       preset: eff.preset, paused: eff.paused, source: eff.sources.profile, migrated: eff.migrated,
       protected: prot.protected, appMode: prot.override, profile: prot.profile,
       today: sum.today, month: sum.month, window: sum.window, blocked: sum.blocked,

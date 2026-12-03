@@ -87,7 +87,7 @@ test('a DETAIL section is its heading plus the pointer, and Telegram is tiered',
     assert.ok(ref.includes(`${POINTER}api/${key}.md`), `${key} has no pointer`);
   }
   // Bodies of the three, gone: a line from each.
-  assert.ok(!ref.includes('The legacy `telegram.html` shape is gone.'));
+  assert.ok(!ref.includes('Design **pages, identity, AND realtime**'));
   assert.ok(!ref.includes('ctx.identity.issueLinkCode(user.id)'));
   assert.ok(!ref.includes('**Owner auto-login**'));
 });
@@ -121,7 +121,7 @@ test('writeSidecars writes both deferred bodies and one file per DETAIL key', ()
 
   const miniapp = fs.readFileSync(path.join(vc, 'api', 'telegram-miniapp.md'), 'utf-8');
   assert.ok(miniapp.startsWith('#### Mini-apps and app users'));
-  assert.ok(miniapp.includes('The legacy `telegram.html` shape is gone.'));
+  assert.ok(miniapp.includes('Design **pages, identity, AND realtime**'));
 });
 
 // ---- one tier: every capability section is deferred ---------------------------

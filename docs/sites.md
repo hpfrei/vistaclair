@@ -24,8 +24,8 @@ App-facing contract: `_api-reference.md`, section "Sites (own web servers)".
 ## No nginx dependency
 
 A site works with no reverse proxy at all. It serves on its port, and the dashboard's
-byte-proxy covers hosts that are reached only through the tunnel. The nginx text and the
-domain check in the Sites tab are optional extras for hosts that have a reverse proxy.
+byte-proxy gives the owner a preview. The nginx text and the domain check in the Sites tab
+are optional extras for hosts that have a reverse proxy.
 Nothing detects, requires or calls nginx, and no test needs it.
 
 ## Manifest and host record
@@ -55,7 +55,10 @@ The **host record** `<appDir>/.sites.json` holds `{ "<site>": { port, bind, auto
 domain } }`. It is per host and in `CODE_PRESERVE` (`peer-data.js`), so a deploy never
 overwrites it. Only the host's own Sites tab edits it (`sites.hostSettings`). A port is checked
 against every site of every app on the host and against the dashboard/proxy ports. A changed
-port or bind restarts a running site. The manifest only ever holds `defaultPort`.
+port or bind restarts a running site. The manifest only ever holds `defaultPort`. A site's
+domain (`sites.normalizeDomain`: a bare hostname or null) is the only domain an app has. A
+site with a domain, or one that binds `0.0.0.0`, makes the host "deployed"
+(`deployment-mode.js` `autoDetect`, `docs/spend.md`).
 
 Per-site state lives in `<appDir>/.data/sites/<site>/`: `snapshots/<id>/`, `active.json`,
 `config.json`, `crashes.json`, `data/` (the site's writable dir). The host nonce for
@@ -176,11 +179,11 @@ edited only in the slave's own Sites tab.
 
 ## Byte-proxy
 
-`/s/<app>/<site>/…` on the dashboard is pass-through only.
+`/s/<app>/<site>/…` on the dashboard is the owner's preview, pass-through only.
 
 - **Who it serves.** Only `access: public` sites that are running. Anything else gets a 404.
-  It is anonymous through `EXEMPT_RE`: in `authExemptPatterns` for HTTP, and in
-  `authExemptUpgradePatterns` (core `src/addons.js`) for upgrades.
+  It sits behind core's owner gate like every dashboard path, for HTTP and for upgrades;
+  outsiders use the site's own port or domain.
 - **Request.** The `sid`/`token` cookies are dropped, and so is an `Authorization: Bearer
   <AUTH_TOKEN>`. `x-vistaclair-*` headers are stripped. The proxy adds `X-Forwarded-Prefix:
   /s/<app>/<site>`, `X-Forwarded-For`/`-Host`/`-Proto` and `X-Real-IP`.
@@ -221,8 +224,7 @@ idempotent). config, publish and rollback are never his: they are the app's own.
 - `access: "users"` / `"vc"` (P3).
 - `platform: "loose"` (P3).
 - A `{ server }` handler form, `instances`, and `command` sites (P3).
-- Migrating existing apps onto sites, and retiring the private/users/open levels and
-  `surfaces.public` (P3).
+- Migrating existing apps onto sites (P3).
 - `ctx.sites` in own-process / standalone apps (`visibility.standalone: false`).
 - A platform-owned fleet-data receiver for `.data/sites/**`. Receivers are per app
   (`fleet-data-receive.js`) and need the app's `receive()`, so snapshots travel only through

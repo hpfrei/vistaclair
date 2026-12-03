@@ -704,8 +704,8 @@ function lint(appDir) {
   }
 
   // ---- 15c. AI tools for outside users (docs/ai-read-scope.md) --------------
-  // An app with an outside door (a login channel, public pages, the open
-  // level, a Telegram/WhatsApp bot, a site with site.call) whose ai.prompt
+  // An app with an outside door (a gate site, a Telegram/WhatsApp bot, a site
+  // with site.call) whose ai.prompt
   // asks for tools its manifest `aiExternal.tools` does not cover: on a
   // protected host those tools are removed for app users and visitors. Static,
   // best effort: literal arrays and same-file `const X = [...]` only.
@@ -716,9 +716,9 @@ function lint(appDir) {
       const backend = jsFiles.filter((f) => !isFrontend(f));
       const code = backend.map((f) => read(f) || '').join('\n');
       const doors = [];
-      try { if (require('./surfaces').hasPublicSurface(manifest)) doors.push('a login channel or public surface'); } catch {}
       if (/\b(?:telegram|whatsapp)\.onUpdate\s*\(/.test(code)) doors.push('a bot');
       const sites = manifest.sites && typeof manifest.sites === 'object' ? Object.values(manifest.sites) : [];
+      if (sites.some((x) => x && x.gate === true)) doors.push('a gate site');
       if (sites.some((x) => x && x.platform === 'controlled') && /\.onCall\s*\(/.test(code)) doors.push('a site with site.call');
       if (doors.length) {
         let declared = [];
@@ -867,7 +867,7 @@ function lint(appDir) {
       // bodies are in NO prompt; they ride the same per-file evidence. A
       // cross-app sidecar is owed only when the launch actually wrote one.
       const TELL = {
-        'telegram-miniapp': 'the cookieless `app` entry surface (`app.html` / `/api/app/` routes)',
+        'telegram-miniapp': 'the gate-site entry bundle (`app.html` / `/api/app/` routes)',
         'telegram-identity': 'one identity across both contexts (`ctx.identity`)',
         'telegram-auth': 'the turnkey auth module (`/api/auth/*`)',
       };
@@ -927,63 +927,51 @@ function lint(appDir) {
       for (const e of r.errors) add('error', 'sites', mf, 0, e);
       for (const w of r.warnings) add('warn', 'sites', mf, 0, w);
     }
-    // Outside users come through a site with the gate (docs/sites.md "Gate and
-    // pages"): a sign-in channel or a public surface without one still uses the
-    // dashboard origin's doors.
+    // Outside users come through a site with the gate (docs/sites-gate.md):
+    // the dashboard origin serves the owner only, so a sign-in method without
+    // a gate site reaches nobody.
     if (manifest && typeof manifest === 'object') {
       const auth = manifest.auth && typeof manifest.auth === 'object' ? manifest.auth : {};
       const channels = ['telegram', 'whatsapp', 'email'].filter((k) => auth[k]);
-      const pub = manifest.surfaces && manifest.surfaces.public;
-      const hasPublic = !!(pub && typeof pub === 'object' && Object.keys(pub).length);
       let gated = false;
       try { gated = Object.values(require('./sites-manifest').validateSites(manifest.sites).sites).some((x) => x.gate); } catch { /* reported above */ }
-      if ((channels.length || hasPublic) && !gated) {
-        const why = [channels.length ? `sign-in by ${channels.join(', ')} ("auth")` : null, hasPublic ? '"surfaces.public"' : null].filter(Boolean).join(' and ');
+      if (channels.length && !gated) {
         add('warn', 'gate-site', path.join(appDir, 'manifest.json'), 0,
-          `this app has ${why} but no site with "gate": true — outside users should come through a site on its own port: ` +
+          `this app declares sign-in by ${channels.join(', ')} ("auth") but no site with "gate": true — the sign-in is unreachable for outsiders (the dashboard serves the owner only): ` +
           'add "sites": { "app": { "pages": ["app.html", "app/**"], "gate": true, "defaultPort": <port>, "access": "public", "platform": "controlled" } } (the API reference: Sites, "pages" + "gate")');
       }
     }
   }
 
-  // ---- Access level (docs/apps.md "Access levels") ----------------
-  // The auth block is the level; the cookieless surface is always `app`. An
-  // anonymous /api/app/pub route in a private app is dead (nothing exempts it
-  // without a login method).
+  // ---- Obsolete manifest keys -------------------------------------------------
+  // Dashboard doors for outsiders do not exist any more: the platform ignores
+  // these keys. Warnings, not errors, so an installed app that still carries
+  // one keeps loading.
   {
     let manifest = null;
     try { manifest = JSON.parse(read(path.join(appDir, 'manifest.json')) || 'null'); } catch {}
     if (manifest && typeof manifest === 'object') {
-      const surfaces = require('./surfaces');
-      const level = surfaces.accessLevel(manifest);
-      const marker = manifest.surfaces && manifest.surfaces.user && manifest.surfaces.user.entry;
-      if (marker && marker !== surfaces.ENTRY) {
-        add('warn', 'access-level', path.join(appDir, 'manifest.json'), 0,
-          `surfaces.user.entry "${marker}" is ignored — the entry surface is always "${surfaces.ENTRY}", derived from the auth block`);
+      const mf = path.join(appDir, 'manifest.json');
+      const GATE = 'obsolete: outsiders come through a gate site (the API reference: Sites, "pages" + "gate"); the platform ignores this key';
+      const obsolete = (key, what) => add('warn', 'obsolete-key', mf, 0, `${key}${what ? ` (${what})` : ''} is ${GATE}`);
+      // A value that asks for something (`public: false`, `domain: null` and
+      // empty blocks ask for nothing and stay quiet).
+      const asks = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : !!v);
+      const srf = manifest.surfaces && typeof manifest.surfaces === 'object' ? manifest.surfaces : null;
+      if (srf && asks(srf.public)) obsolete('"surfaces.public"', 'dashboard pages/API without the owner login');
+      if (srf && asks(srf.user)) obsolete('"surfaces.user"');
+      if (asks(manifest.public)) obsolete('"public"');
+      if (asks(manifest.publicHome)) obsolete('"publicHome"');
+      if (asks(manifest.entry)) obsolete('"entry"');
+      if (manifest.auth && typeof manifest.auth === 'object' && asks(manifest.auth.publicRoutes)) {
+        obsolete('"auth.publicRoutes"', 'only /api/app/pub/* skips the sign-in guard');
+      }
+      if (asks(manifest.domain)) {
+        add('warn', 'obsolete-key', mf, 0, '"domain" (the app-level domain) is obsolete: a domain belongs to a site (its host record, the Sites tab); the platform ignores this key');
       }
       if (manifest.auth && typeof manifest.auth === 'object' && manifest.auth.license) {
-        add('warn', 'auth-license', path.join(appDir, 'manifest.json'), 0,
+        add('warn', 'auth-license', mf, 0,
           'auth.license is obsolete: licences are the licencing app\'s job (the platform no longer gates routes or answers ctx.license). The entry is ignored by the platform; an app may still read it as its own declaration');
-      }
-      if (manifest.public === true || (manifest.surfaces && manifest.surfaces.public && Array.isArray(manifest.surfaces.public.pages) && manifest.surfaces.public.pages.includes('**'))) {
-        if (level !== 'open') add('error', 'access-level', path.join(appDir, 'manifest.json'), 0,
-          'the manifest asks for the open level ("**" / public: true) AND declares a login channel — open never coexists with users; the "**" is ignored. Remove one of them.');
-      }
-      if (level === 'users' && !fs.existsSync(path.join(appDir, 'public', `${surfaces.ENTRY}.html`))) {
-        add('warn', 'access-level', path.join(appDir, 'manifest.json'), 0,
-          `access level is "users" (a login channel is declared) but public/${surfaces.ENTRY}.html is missing — app users have no cookieless entry page; the app root stays owner-gated until it exists`);
-      }
-      if (level === 'private') {
-        for (const f of jsFiles) {
-          if (isFrontend(f)) continue;
-          const src = read(f) || '';
-          const m = src.match(/['"`]\/api\/app\/pub\//);
-          if (m) {
-            add('error', 'access-level', f, src.slice(0, m.index).split('\n').length,
-              'an anonymous /api/app/pub/* route in a PRIVATE app is unreachable (nothing is cookieless without a login channel) — declare the login channel in manifest.auth (level users) or drop the route');
-            break;
-          }
-        }
       }
     }
   }

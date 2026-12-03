@@ -135,7 +135,7 @@ module.exports = function setup(router, ctx) {
   // ctx.jobs.start/get/list/cancel — persisted long-running jobs (reload-resilient)
   // ctx.settings.get/set/all — per-app user-facing settings
   // ctx.ensureSchema([ddl]) — provision DB + run CREATE TABLE statements
-  // ctx.sse.handler/emit — SSE for cookieless clients (Telegram mini-apps)
+  // ctx.sse.handler/emit — SSE for outsider clients (Telegram mini-apps)
   // ctx.files.saveBase64/serve — uploads + range-capable file streaming
   // ctx.transcribe({ audio, accuracy? }) — speech-to-text (OpenAI), audio base64
   // ctx.tts({ input, voice?, instructions? }) — text-to-speech (OpenAI) -> { audio, dataUri }
@@ -376,14 +376,15 @@ the first inbound message so the app knows where to send proactive notifications
 
 ## Mounted-tier: app users + dashboard (two contexts, one SPA)
 
-> The cookieless `app` entry surface, `ctx.identity` across both contexts, dual-mounted routes, SSE. Use when the app has app users.
+> The gate-site entry bundle, `ctx.identity` across both contexts, dual-mounted routes, SSE. Use when the app has app users.
 
 Use this when the app must run **both** in the owner dashboard and for app users — a Telegram
-Web App, a WhatsApp-linked browser user, or an email-login website. The user surface is
-**cookieless**: only the `app` entry surface (`app.html`, `app.css`, `app/**`, `/api/app/*`
-guarded, `/api/app/pub/*` anonymous) is reachable there. Declaring the login channel in
-`manifest.json` (`"auth": { "telegram": true }`) is what opens it — see "Mini-apps and app users"
-in the API Reference for the full rules. The pattern: two thin bootstraps over one shared SPA,
+Web App, a WhatsApp-linked browser user, or an email-login website. The user surface
+lives on a **gate site** (the dashboard serves the owner only): the entry bundle (`app.html`,
+`app.css`, `app/**`) plus `/api/app/*` guarded and `/api/app/pub/*` anonymous is all that is
+reachable there. Declare a site with `"pages": ["app.html", "app.css", "app/**"]` and `"gate":
+true`, and the login channel in `manifest.json` (`"auth": { "telegram": true }`) — see
+"Mini-apps and app users" in the API Reference for the full rules. The pattern: two thin bootstraps over one shared SPA,
 plus dual-mounted endpoints. **Identity is the platform `ctx.identity` capability — do NOT
 hand-roll initData HMAC, link-code tables, or session tokens.** Both contexts resolve to ONE user
 keyed by the Telegram user id (make `users.id` that id). Add `"capabilities": { "telegram": true }`
@@ -392,7 +393,7 @@ so Setup → Telegram flags the app as awaiting a bot.
 ```
 public/
   index.html, app.js, style.css   # OWNER dashboard frontend (cookie-gated; loads /pro/* runtime + theme)
-  app.html                        # entry page for app users (cookieless; loads telegram-web-app.js, NO /pro/*)
+  app.html                        # entry page for app users (gate site; loads telegram-web-app.js, NO /pro/*)
   app.css                         # self-contained styles (theme tokens INLINED, not @import /pro/*)
   app/boot.js                     # entry bootstrap: Telegram initData → mini-app; no identity → landing/login view
   app/core.js                     # SHARED SPA: window.AppCore.mount(config) — used by both bootstraps
@@ -409,12 +410,12 @@ AppCore.mount({
   realtime: Bridge,
 });
 
-// public/app/boot.js (entry surface) — no Bridge, no /pro/*; identity = initData (Telegram) or a
-// tagged session (browser); realtime = SSE on the entry prefix.
+// public/app/boot.js (gate-site bundle) — no Bridge, no /pro/*; identity = initData (Telegram) or a
+// tagged session (browser); realtime = SSE on the gate site.
 const initData = window.Telegram && Telegram.WebApp.initData;
 const session = localStorage.getItem('app.session');
 const q = initData ? 'initData=' + encodeURIComponent(initData) : session ? 'session=' + encodeURIComponent(session) : null;
-if (!q) { renderLanding(); }   // anonymous browser visit: landing / login view (link code, email, kit)
+if (!q) { renderLanding(); }   // anonymous browser visit: landing / login view (link code, email)
 else {
   const es = new EventSource('api/app/events?' + q);
   // ctx.sse.emit sends NAMED events — listen with es.addEventListener('<event>', e => JSON.parse(e.data))
@@ -464,7 +465,7 @@ module.exports = function setup(router, ctx) {
     next();
   });
 
-  // Realtime that survives the cookieless surface: platform SSE (ctx.sse) on the entry prefix.
+  // Realtime that survives outside the dashboard: platform SSE (ctx.sse) on the gate site.
   // emit() fans every event to BOTH the dashboard WebSocket and the SSE clients.
   function emit(event, data) {
     try { ctx.broadcaster.broadcast({ event, ...data }); } catch {}
@@ -475,8 +476,8 @@ module.exports = function setup(router, ctx) {
     next();
   }, ctx.sse.handler());                                       // headers, pings, cleanup all handled
 
-  // Point the bot's WebApp button at the entry page, and degrade gracefully when no public
-  // HTTPS URL is configured (Telegram rejects web_app on non-HTTPS): entryUrl() is null then.
+  // Point the bot's WebApp button at the entry page, and degrade gracefully when the app has
+  // no gate site with a domain (Telegram rejects web_app on non-HTTPS): entryUrl() is null then.
   async function syncMenuButton() {
     const url = ctx.telegram.entryUrl();
     await ctx.telegram.call('setChatMenuButton',

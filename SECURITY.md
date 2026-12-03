@@ -19,13 +19,14 @@ vistaclair is a local development tool that proxies API traffic. Key areas of co
 - Exposure of API keys or credentials through the proxy or dashboard
 - Unauthorized access to the dashboard or proxy endpoints
 - Code injection via crafted prompts or API responses
+- Outsiders: the dashboard origin serves the owner only. Every surface for other people has its own origin (a site's port or domain, an app's own server, a bot); the dashboard paths that need no owner cookie are self-authenticating webhooks, the peer plane and the owner's Telegram Mini Apps (`docs/apps.md`, "Who reaches an app")
 
 ## Best Practices
 
 When running vistaclair, keep in mind:
 
 - The **proxy** binds to `localhost` only — it is not reachable from other machines
-- The **dashboard** binds to `0.0.0.0` (all interfaces) so you can access it from other devices — it is protected by an auth token, but avoid exposing it to untrusted networks without additional safeguards (TLS, VPN, firewall)
+- The **dashboard** binds to `0.0.0.0` (all interfaces) so you can access it from other devices — it is protected by an auth token, but avoid exposing it to untrusted networks without additional safeguards (TLS, VPN, firewall). Outsiders are meant to use an app's gate site on its own port or domain, never the dashboard port
 - API keys are forwarded to the Anthropic API but are never logged or persisted by vistaclair
 - Interaction logs saved to disk may contain sensitive data from your prompts and responses
 

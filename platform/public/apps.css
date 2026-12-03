@@ -3108,8 +3108,7 @@ header.slave-role-header {
 .acl-status.dirty { color: var(--vcp-warn); }
 .acl-status.va-ok { color: var(--vc-ok); }
 .acl-status.va-err { color: var(--vc-bad); }
-.acl-reach > summary, .acl-adv > summary { cursor: pointer; }
-.acl-reach > summary { margin-bottom: 8px; font-size: 12px; color: var(--vc-dim); }
+.acl-adv > summary { cursor: pointer; }
 .acl-adv { border: 1px solid var(--vc-hair); border-radius: 12px; background: var(--bg-surface); }
 .acl-adv > summary { padding: 13px 16px; font: 600 14px var(--vc-display); letter-spacing: .02em; color: var(--vc-ink); }
 .acl-adv-body { display: flex; flex-direction: column; gap: 26px; padding: 4px 16px 18px; }

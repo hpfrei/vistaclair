@@ -96,12 +96,6 @@ function appsDispatcher(ctx) {
   };
 }
 
-// One perimeter mechanism: every per-app auth exemption (the `app` entry
-// surface derived from the auth block, landing/narrow public pages, the landing
-// kit) is derived from the manifest by surfaces.js — see
-// rebuildPublicExemptions below and docs/apps.md "Access levels".
-const surfaces = require('./src/apps/surfaces');
-
 // Minted MCP broker sessions (/pro/mcp/s/<id>) — external AI processes connect
 // with a bearer token instead of the owner cookie. Exempting the path is safe
 // ONLY because the handler enforces the per-session token itself
@@ -110,6 +104,33 @@ const surfaces = require('./src/apps/surfaces');
 const MCP_EXEMPT_PATTERNS = [
   /^\/pro\/mcp\/s\/[a-z0-9-]+$/,
 ];
+
+// The dashboard origin serves the platform owner only (docs/apps.md "Who
+// reaches an app"). No app path is cookie-exempt: outsiders reach an app
+// through its sites (docs/sites.md, docs/sites-gate.md), and the byte-proxy
+// /s/<app>/<site>/ is the owner's preview. What stays reachable without the
+// owner cookie authenticates itself and is never an app page:
+//   /pro/auth/google/callback  Google redirects here cross-site (no SameSite
+//                              cookie); one-time `state` (google-callback.js)
+//   /pro/telegram, /pro/whatsapp  bot webhooks: per-bot secret header /
+//                              verify token + X-Hub-Signature-256
+//   /pro/calendar/webhook      Google Calendar push: per-channel id + token
+//   /api/peer                  master↔slave control plane: peer token / poll
+//                              secret (peer-server.js)
+//   /pro/tg-session, /pro/vista, /pro/tg-common  the OWNER's Mini Apps (page +
+//                              api/*), opened by Telegram's webview without the
+//                              cookie; initData exchange (tg-miniapp-auth.js)
+//   /pro/proposal-cards.js     the card renderer the Vista Mini App shares with
+//                              the Horst page: pure rendering, no secrets
+//   /pro/marked.min.js, /pro/purify.min.js  read-only libraries for the
+//                              tg-session Mini App's markdown
+const AUTH_EXEMPT_PATHS = [
+  '/pro/auth/google/callback', '/pro/telegram', '/pro/whatsapp', '/pro/calendar/webhook', '/api/peer',
+  '/pro/tg-session', '/pro/vista', '/pro/tg-common',
+  '/pro/proposal-cards.js', '/pro/marked.min.js', '/pro/purify.min.js',
+];
+// Minted MCP broker sessions only.
+const AUTH_EXEMPT_PATTERNS = MCP_EXEMPT_PATTERNS;
 
 // The `vc-*` Web Component library. Order matters: vc-core must load first
 // (components assert `Vc.Element` at definition time). The bundle /pro/vc.js is
@@ -207,64 +228,12 @@ function init(ctx) {
     next();
   });
 
-  // Anonymous-surface root redirect — BEFORE the app dispatch below. The
-  // derived access level decides where non-owner visitors land at the app
-  // root: a landing page wins over the `app` entry surface (more specific);
-  // an open app redirects nowhere (its root already serves everyone).
-  // The OWNER falls through to the normal app index — the dashboard embeds
-  // apps at /apps/<name>/, so the owner must never see the redirect
-  // (isOwnerRequest mirrors core's cookie checks). The redirect target is
-  // always exempt: rootRedirectTarget only returns paths the exemption
-  // builder (rebuildPublicExemptions) also exempts.
-  // From `/apps/<n>/` the Location is RELATIVE, so it resolves inside the app
-  // subtree on whichever host serves it — a custom domain maps its `/` there
-  // and never had /apps/<n>/. The slashless root keeps the absolute form.
-  const entryMissing = (name, target) => target === `${surfaces.ENTRY}.html`
-    && !require('fs').existsSync(path.join(appManager.appDir(name), 'public', target));
-  router.use('/apps', (req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-    const m = req.url.match(/^\/([a-z0-9][a-z0-9-]*)(\/?)(\?.*)?$/); // app root only
-    if (!m) return next();
-    let manifest = null;
-    try { manifest = appManager.readManifest(m[1]); } catch {}
-    if (!manifest) return next();
-    const target = surfaces.rootRedirectTarget(manifest);
-    if (!target) return next();
-    // A users-level app that has not shipped its app.html yet falls through to
-    // the owner gate (a /login redirect) rather than 302-ing visitors to a 404.
-    if (entryMissing(m[1], target)) return next();
-    if (isOwnerRequest(req)) return next();
-    res.redirect(302, `${m[2] ? '' : `/apps/${m[1]}/`}${target}${m[3] || ''}`);
-  });
-
-  // The login trap (surfaces.js): core sends every cookieless request to
-  // /login, which on a custom domain is /apps/<n>/login. It is exempt so it
-  // lands here, and a non-owner goes on to the root target (relative — `login`
-  // sits at the app root on either host) instead of looping. The owner falls
-  // through to the app unchanged. Nothing anonymous ever reaches the app on
-  // this path: with no entry page shipped yet the answer is a 404.
-  router.use('/apps', (req, res, next) => {
-    const m = req.path.match(new RegExp(`^/([a-z0-9][a-z0-9-]*)/${surfaces.LOGIN_TRAP}$`));
-    if (!m) return next();
-    let manifest = null;
-    try { manifest = appManager.readManifest(m[1]); } catch {}
-    const target = manifest ? surfaces.loginRedirectTarget(manifest) : null;
-    if (!target || isOwnerRequest(req)) return next();
-    if (entryMissing(m[1], target)) return res.status(404).end();
-    res.redirect(302, target);
-  });
-
-  // Landing kit (surface-kit.js): /apps/<name>/__surface/* serves the platform
-  // login/landing primitives — exempt by construction for any app with a
-  // declared anonymous surface. Before the app dispatch so an app route can
-  // never shadow (or spoof) the kit namespace.
-  router.use('/apps', require('./src/apps/surface-kit').middleware());
-
   // Route-mounted and proxied apps (before static serving)
   router.use('/apps', appsDispatcher(ctx));
 
   // Sites' byte-proxy (docs/sites.md): /s/<app>/<site>/ → the site's port,
-  // pass-through only, public sites only; anonymous by EXEMPT_RE below.
+  // pass-through only, public sites only. The owner's preview: core's cookie
+  // gate runs first (no exemption), outsiders use the site's own port.
   router.use(require('./src/apps/sites-proxy').middleware({ authToken: ctx.authToken }));
 
   router.get('/pro/manifest.json', (req, res) => {
@@ -398,31 +367,9 @@ function init(ctx) {
     }
   });
 
-  // Live array core reads on every request (vistaclair/src/addons.js iterates the
-  // descriptor each time). Mutating it grants/revokes per-app public access with no
-  // restart. Per-app surface patterns are layered onto the static MCP patterns.
-  const authExemptPatterns = [...MCP_EXEMPT_PATTERNS, require('./src/apps/sites-proxy').EXEMPT_RE];
-
-  // Recompute every per-app exemption from current manifests. Called at startup
-  // and whenever an app's config changes (src/apps/index.js app:setConfig).
-  // ONE builder: surfaces.buildAppPatterns derives everything (the `app` entry
-  // surface from the auth block, landing / narrow public pages, the landing
-  // kit) from the manifest.
-  function rebuildPublicExemptions() {
-    authExemptPatterns.length = 0;
-    authExemptPatterns.push(...MCP_EXEMPT_PATTERNS, require('./src/apps/sites-proxy').EXEMPT_RE);
-    try {
-      for (const app of appManager.list()) {
-        if (!app) continue;
-        authExemptPatterns.push(...surfaces.buildAppPatterns(app.name, app));
-      }
-    } catch (err) { console.warn('  Apps: rebuild public exemptions failed:', err.message); }
-  }
-
   // isOwnerRequest is wrapped so a request resolved as owner at dispatch stays
   // owner after its credential header is stripped (internal-headers.js).
-  apps.init({ ...ctx, isOwnerRequest: internalHeaders.ownerAware(ctx.isOwnerRequest), appsDir, rebuildPublicExemptions });
-  rebuildPublicExemptions();
+  apps.init({ ...ctx, isOwnerRequest: internalHeaders.ownerAware(ctx.isOwnerRequest), appsDir });
 
   // Master↔slave control plane (/api/peer/*). Auth-exempt at the core seam
   // (declared below) — every route self-authenticates: pairing intake by poll
@@ -431,9 +378,6 @@ function init(ctx) {
     authToken: ctx.authToken,
     broadcaster: ctx.broadcaster,
     scheduleRestart: ctx.scheduleRestart,
-    // A code deploy replaces manifest.json — a published `public` flip must
-    // take effect immediately, not at the next pro restart.
-    rebuildPublicExemptions,
   }));
 
   // MCP broker (/pro/mcp) — the live union of app tools served as a dynamic,
@@ -472,46 +416,10 @@ function init(ctx) {
       // apps.js first: it defines vcAct, which the later modules render through.
       { styles: ['/pro/apps.css', '/pro/apps-console.css'], scripts: ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/setup-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js', '/pro/app-desk-pairing.js', '/pro/apps-ports.js'] }
     ],
-    // Declared public route — Google redirects here cross-site, so the SameSite
-    // cookie isn't sent. Replaces the stale hardcoded regex that used to live in
-    // core's auth middleware and never matched this (/pro/...) path.
-    // /pro/app-launcher.html is the chrome-free full-screen shell. It must be
-    // reachable by public (non-owner) visitors; in that mode it runs REST-only and
-    // loads no owner assets. Owner visitors get Bridge parity (cookie present →
-    // launcher opens the owner WS). Exact-path exempt — the app it embeds
-    // (/apps/<name>/) is separately gated by publicAppPatterns.
-    // /pro/tg-session is the platform control bot's Mini App (page + api/*) —
-    // it loads in the Telegram webview (no owner cookie) and self-authenticates
-    // via initData exchange in platform-tg-session.js.
-    // /api/peer is the master↔slave control plane — self-authenticating
-    // (peer token / poll secret), see peer-server.js.
-    // /pro/calendar/webhook is the Google Calendar push endpoint — Google
-    // POSTs channel notifications cross-site (no cookie); it self-authenticates
-    // via the per-channel X-Goog-Channel-ID/-Token pair (calendar-engine.js).
-    authExemptPaths: ['/pro/auth/google/callback', '/pro/telegram', '/pro/whatsapp', '/pro/calendar/webhook', '/pro/app-launcher.html', '/pro/app-auth.js', '/pro/tg-session', '/api/peer',
-      // Static frontend assets the (already-exempt) launcher needs in public
-      // mode for the Bridge.confirm/modal overlay host — no secrets, CSS/UI only.
-      '/pro/app-overlays.js', '/pro/apps.css', '/pro/app-theme.css',
-      // The card renderer, shared by the Horst page and the Telegram Mini App
-      // (which has no owner cookie). Pure rendering of data the caller already
-      // holds — no secrets, and it fetches nothing.
-      '/pro/proposal-cards.js',
-      // The Vista approvals Mini App (page + api/*) and the Mini App client
-      // plumbing both apps share. Same shape as '/pro/tg-session': opened by
-      // Telegram's webview, which carries no owner cookie, so every endpoint
-      // self-authenticates via initData exchange in tg-miniapp-auth.js.
-      '/pro/vista', '/pro/tg-common',
-      // marked + DOMPurify, for the tg-session Mini App's markdown: read-only
-      // static libraries, no secrets.
-      '/pro/marked.min.js', '/pro/purify.min.js'],
-    // Every per-app cookie exemption is derived from the manifest's `surfaces`
-    // declaration by ONE builder (src/apps/surfaces.js, rebuildPublicExemptions
-    // above): public pages/landing, the cookieless `app` entry surface derived
-    // from the auth block, and the landing kit at /apps/<name>/__surface/*.
-    // Cookieless routes either
-    // self-gate (app-auth default-deny guard, tgAuth) or are public by intent.
-    // This is the SAME live array; core reads it per request, so mutation suffices.
-    authExemptPatterns,
+    // The dashboard origin's doors for callers without the owner cookie
+    // (AUTH_EXEMPT_PATHS above): none of them is an app page.
+    authExemptPaths: AUTH_EXEMPT_PATHS,
+    authExemptPatterns: AUTH_EXEMPT_PATTERNS,
     // WS upgrades: the peer channel. On a paired SLAVE the master connects to
     // CHANNEL_PATH, authenticated by the peer token inside the handler (same
     // self-auth pattern as the /api/peer HTTP routes). Core offers exact-match
@@ -519,10 +427,8 @@ function init(ctx) {
     // gate (an older core ignores the field). Everything else falls through to
     // core's dashboard WS.
     authExemptUpgradePaths: [require('./src/apps/peer-channel').CHANNEL_PATH],
-    // Sites' byte-proxy upgrades (/s/<app>/<site>/…): anonymous like the HTTP
-    // side; sites-proxy claims every one and answers 404 unless the site is
-    // public and running (an older core ignores the field: owner-only then).
-    authExemptUpgradePatterns: [require('./src/apps/sites-proxy').EXEMPT_RE],
+    // The byte-proxy's upgrades (/s/<app>/<site>/…) arrive here only after
+    // core's owner gate, like its HTTP side.
     handleUpgrade: (req, socket, head) =>
       require('./src/apps/sites-proxy').handleUpgrade(req, socket, head, { authToken: ctx.authToken })
       || require('./src/apps/peer-channel').handleUpgrade(req, socket, head),
@@ -534,4 +440,4 @@ function shutdown() {
   apps.shutdown();
 }
 
-module.exports = { init, shutdown, proxyToApp, appsDispatcher, cspReadyEnabled };
+module.exports = { init, shutdown, proxyToApp, appsDispatcher, cspReadyEnabled, AUTH_EXEMPT_PATHS, AUTH_EXEMPT_PATTERNS };

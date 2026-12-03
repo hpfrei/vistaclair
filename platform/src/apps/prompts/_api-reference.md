@@ -142,7 +142,7 @@ Rules:
 
 <!-- API:DETAIL key=ai-external -->
 #### External access ceiling (aiExternal)
-It applies when your app is **protected**: the host runs in deployed mode with spend enforcement on, or the owner set your app to `deployed` (the owner can also set it to `local`: then nothing below applies). When the work runs for an app user or an anonymous visitor — a users-level account, a cookieless `/api/app/*` or `/api/app/pub/*` request, your app's Telegram/WhatsApp bot sender, a `ctx.sites.onCall` handler (a site visitor), a job started from such a request — the call gets only `allowedTools` ∩ manifest `aiExternal.tools`; nothing declared = **text only**. Declare it at the top level of `manifest.json`: `"aiExternal": { "tools": ["Read", "Write", "WebFetch", "mcp__app-tools__<app>__<tool>"], "readRoots": [".data/kb"], "writeRoots": ["workspaces/drafts"] }` (roots relative to the app directory; `readRoots` optional, default the app directory). For such work writes land only under `.data/` plus `writeRoots` inside `.data/` or `workspaces/` — never `routes.js`, `public/`, `manifest.json`, `APP.md`, `package.json`; `.vistaclair/` is neither readable nor writable. A shell (`Bash`, `PowerShell`, `Monitor`, `BashOutput`, `KillShell`) also needs the owner's per-app grant — declaring it is not enough. The AI run's tool use of another app's tool with side effects (`sideEffects` other than `'none'`) is allowed for such work only when it is listed in `aiExternal.tools`; your own code calling `ctx.tools.call` is not limited. app-lint warns (`ai-external-undeclared`) when an app with an outside door asks for tools `aiExternal.tools` does not cover. Always refused for such work, no declaration lifts it: `ctx.horst.chat`, `ctx.governance.decide` / `update`, change requests and every CLI / workspace session. The result carries `power: { audience, tools, stripped, reason }` when the ceiling applied. The owner (dashboard, Bridge), your cron, boot code and jobs nobody outside started are **not** limited.
+It applies when your app is **protected**: the host runs in deployed mode with spend enforcement on, or the owner set your app to `deployed` (the owner can also set it to `local`: then nothing below applies). The rule: **owner = the dashboard, the Bridge and the owner's Mini Apps; outsider = anything that arrived through a site or a bot.** When the work runs for an outsider — a signed-in account or an anonymous `/api/app/*` or `/api/app/pub/*` request through your gate site, your app's Telegram/WhatsApp bot sender, a `ctx.sites.onCall` handler (a site visitor), a job started from such a request — the call gets only `allowedTools` ∩ manifest `aiExternal.tools`; nothing declared = **text only**. Declare it at the top level of `manifest.json`: `"aiExternal": { "tools": ["Read", "Write", "WebFetch", "mcp__app-tools__<app>__<tool>"], "readRoots": [".data/kb"], "writeRoots": ["workspaces/drafts"] }` (roots relative to the app directory; `readRoots` optional, default the app directory). For such work writes land only under `.data/` plus `writeRoots` inside `.data/` or `workspaces/` — never `routes.js`, `public/`, `manifest.json`, `APP.md`, `package.json`; `.vistaclair/` is neither readable nor writable. A shell (`Bash`, `PowerShell`, `Monitor`, `BashOutput`, `KillShell`) also needs the owner's per-app grant — declaring it is not enough. The AI run's tool use of another app's tool with side effects (`sideEffects` other than `'none'`) is allowed for such work only when it is listed in `aiExternal.tools`; your own code calling `ctx.tools.call` is not limited. app-lint warns (`ai-external-undeclared`) when an app with an outside door asks for tools `aiExternal.tools` does not cover. Always refused for such work, no declaration lifts it: `ctx.horst.chat`, `ctx.governance.decide` / `update`, change requests and every CLI / workspace session. The result carries `power: { audience, tools, stripped, reason }` when the ceiling applied. The owner, your cron, boot code and jobs nobody outside started are **not** limited.
 
 `audience` lowers, never raises (`'owner'` from external work changes nothing). Input you queued from outsiders and process later in cron runs at full owner power unless you pass `audience: 'user'` — that is your responsibility.
 <!-- /API:DETAIL -->
@@ -1660,9 +1660,9 @@ The full round-trip with code is in `.vistaclair/api/telegram-identity.md`. For
 <!-- /API:SECTION -->
 
 <!-- API:SECTION key=capabilities -->
-### Capabilities, access levels, and full-screen mode
+### Capabilities and full-screen mode
 
-These are **manifest flags** the owner toggles in the app settings, Config tab (or you set at build time):
+These are **manifest flags** the owner toggles in the app settings (or you set at build time):
 
 - **`capabilities`** — an **advertisement** of what the app uses, for BOTH app surfaces. It never
   gates anything: every capability in the Section Index is available at runtime regardless (the
@@ -1678,48 +1678,23 @@ These are **manifest flags** the owner toggles in the app settings, Config tab (
   `notify`, `dialogs`, `files`, `events`, `ui`, `tools`, `identity`, `cli`,
   `capabilities`) are not worth advertising; `ctx.appName/appDir/dataDir/basePath` are always
   present.
-- **The access level** — who can reach the app without the VistaClair login. It is **derived**,
-  never set on its own:
+- **Who reaches the app** — the dashboard serves the owner only; the app's `/apps/<name>/` pages
+  and `/api/*` need the owner's cookie and no manifest key opens them. Everyone else reaches the
+  app through a **gate site** (a manifest `sites` entry with `pages` + `"gate": true`, see Sites,
+  on its own port / domain: it serves the app's pages and `/api/app/**` to outsiders), a **bot**
+  (Telegram / WhatsApp), or a server the app runs itself. The manifest `auth` block names the
+  sign-in methods a gate site offers (`auth.telegram` / `auth.whatsapp` / `auth.email`); `auth`
+  without a gate site is unreachable for outsiders (app-lint warns `gate-site`). Behind the gate
+  app-auth's default-deny guard covers `/api/*` and exempts `/api/auth/*` and `/api/app/pub/*`
+  only (`/api/app/pub/*` is the anonymous convention for pre-login and token-authenticated
+  routes). The old keys (a public or user part of `surfaces`, `public`, `publicHome`, `entry`,
+  public routes of `auth`) and an app-level `domain` do nothing and are not to be written (app-lint
+  warns `obsolete-key`): a domain belongs to a site.
 
-  | Level | Manifest | Cookieless | Server ctx |
-  |---|---|---|---|
-  | **Private** (default) | no login channel in `auth` | nothing | full |
-  | **Users** | `auth.telegram` / `auth.whatsapp` / `auth.email` | the `app` entry surface (root 302 → `app.html`, `app.html`, `app.css`, `app/**`, `/api/app/*` guarded, `/api/app/pub/*` anonymous) | full |
-  | **Open** | `surfaces.public.pages: ["**"]` and **no** login channel | the whole subtree | full minus the admin's revocations (owner services revoked by default) |
-
-  An app with users **is never Open**: if both are present the `"**"` is ignored. An app with a
-  bot is therefore never Open either — bots need users. Open is for a pure anonymous site with no
-  identity at all; on the flip the platform revokes `email`, `calendar`, `google`, `telegram`,
-  `whatsapp`, `apps` and `governance` for that app in the spend policy (the admin can re-grant).
-  Reachable from a custom domain = Users or Open.
-- **`surfaces`** — the optional narrow anonymous surfaces. Manifest-only, not in the UI:
-
-  ```json
-  "surfaces": {
-    "public": {
-      "landing": "landing.html",          // served at the app root for non-owners (302; wins over app.html)
-      "pages": ["share.html"],            // static globs exempt from the owner cookie ("**" = Open)
-      "api":   ["/api/public-feed"]       // EXTRA app-auth guard exemptions (NOT cookie exemptions)
-    }
-  }
-  ```
-
-  - `public.landing` — one self-contained page; anonymous visitors hitting the app root are
-    302'd to it (owners always get the normal app). Build it on the **landing kit**: one script
-    tag (`<script src="__surface/kit.js"></script>`) + `VistaSurface.init({ mount, next })`
-    renders hero + login card (email, Telegram link-code with the bot deep link),
-    themable via `--vs-*` CSS custom properties. Without a landing, a Users-level app's root
-    sends anonymous visitors to `app.html` (make it branch: no identity → landing view).
-  - `public.api` — extra prefix exemptions from app-auth's default-deny guard, for routes that
-    cannot live under `/api/app/pub/` (e.g. an app that self-gates its whole `/api/app/`
-    prefix with its own identity model). They do NOT lift the owner cookie.
-  - `user.entry` — **do not declare it.** The entry surface is always `app`, derived from the
-    `auth` block; a value left in a manifest is ignored (app-lint flags anything but `"app"`).
-
-  Two hard rules for anything above Private: (1) **gate every data route per-user**
+  Two hard rules for anything outsiders reach: (1) **gate every data route per-user**
   (`ctx.auth.require` / `ctx.identity.require`) — the default-deny guard does this for `/api/*`,
   and `/api/app/pub/*` routes validate their own token; never trust unauthenticated input.
-  (2) The Bridge is **never** exposed to cookieless visitors (owner privilege); owner-level work
+  (2) The Bridge is **never** exposed to outsiders (owner privilege); owner-level work
   runs in the dashboard/full-screen surfaces where the owner is present.
 - **Revocations (`grants`)** — the admin may revoke a capability for an app in Spend &
   permissions: the module is then **physically absent** from `ctx` (and `ctx.capabilities.has()`
@@ -1729,9 +1704,9 @@ These are **manifest flags** the owner toggles in the app settings, Config tab (
   are. Feature-detect before using an owner service if the app may run under a revocation.
 - **`display: "fullscreen"`** — presentation only: how the OWNER opens the app from the
   dashboard (a chrome-free tab via the launcher instead of an in-dashboard panel, same Bridge).
-  It has no effect on visitors, Telegram, or a custom domain. Toggled in the app's settings (⚙ → Config).
+  It has no effect on visitors or Telegram. Toggled in the app's settings (⚙ → Access & limits → Advanced).
 
-**Security principle:** owner apps are trusted; cookieless surfaces are confined by the guard and
+**Security principle:** owner apps are trusted; outsider surfaces are confined by the guard and
 by their own tokens. Write every `/api/app/*` route as if the request is hostile — parameterized
 `ctx.dbQuery` only (never string-built SQL), never feed user input to a shell, allowlist any
 recipients. The admin's revocations are the backstop so that even a coding mistake can't reach
@@ -2128,83 +2103,59 @@ ctx.telegram.onUpdate(async (u) => {
 The platform handles delivery automatically: long-polling when no public URL is set, or a
 webhook when the user has configured a public URL in Setup. Apps never manage this.
 
-On a custom domain the entry surface's redirects stay on that host — `customDomainRootRedirect`,
-`noLoginLoopOnCustomHost` — and `entryUrl({ customDomain: true })` names the domain's entry page
-(see Mini-apps below).
+A Telegram Mini App needs the app's **gate site** on a domain: `ctx.telegram.entryUrl()` is `null`
+without one (see Mini-apps below).
 
 <!-- API:DETAIL key=telegram-miniapp -->
-#### Mini-apps and app users: the `app` entry surface — read before building one
+#### Mini-apps and app users: the gate site — read before building one
 
 > **A Telegram (or WhatsApp-linked, or email) user surface is a SEPARATE AUTH BOUNDARY, not a
-> skin on the dashboard.** Telegram opens mini-apps in a webview that has **no VistaClair
-> session cookie**, and a browser visitor arriving via a custom domain has none either. Every
-> cookie-gated resource (`index.html`, `app.js`, `style.css`, the `/pro/*` runtime + theme,
-> `/api/*`, and the dashboard WebSocket) is **unreachable** there — the platform redirects each
-> request to `/login`. This is the single most common way an app "works in the dashboard but is
-> broken in Telegram / on the website."
+> skin on the dashboard.** The dashboard origin serves the owner only: Telegram opens mini-apps in
+> a webview that has **no VistaClair session cookie**, and so does every other outsider. Every
+> dashboard resource (`/apps/<name>/…`, `index.html`, `app.js`, the `/pro/*` runtime + theme,
+> `/api/*`, and the dashboard WebSocket) is **unreachable** for them. Outsiders reach the app on a
+> **gate site**: a manifest site with `pages` + `"gate": true` (see Sites), on its own port and
+> domain. This is the single most common way an app "works in the dashboard but is broken in
+> Telegram / on the website."
 
-**The access level decides what is cookieless, and it is derived from ONE thing: the `auth`
-block.** Declaring a login channel (`"auth": { "telegram": true }`, `whatsapp`, `email`) makes
-the app **Users**-level and gives it the fixed `app` entry surface. Nothing else needs
-declaring — no `surfaces.user.entry`, no `telegram.html` convention.
+**The gate site is the one door, and the `auth` block names the sign-in methods it offers.**
+Declaring a login channel (`"auth": { "telegram": true }`, `whatsapp`, `email`) gives the app
+`accounts`, `/api/auth/*` and app-auth's default-deny guard; the gate site makes them reachable.
+Without a gate site, `auth` reaches nobody (app-lint warns `gate-site`).
 
-**1. The cookieless paths of a Users-level app (the ONLY app paths reachable without the owner cookie):**
-- `/apps/<name>/` — the app root: anonymous visitors are 302'd to `app.html` (owners get `index.html`)
-- `/apps/<name>/login` — never served to anonymous visitors: they are 302'd to `app.html` too (see *Custom domain* below)
+**1. What a visitor reaches on the gate site (and nothing else):**
+- `/` — 302 to the first html of the site's `pages`
 - `app.html` — the entry page (Telegram mini-app AND browser users; branch on `Telegram.WebApp.initData`)
 - `app.css` — its styles (inline the theme tokens; you cannot load `/pro/app-theme.css`)
-- `app/**` — every asset of the cookieless bundle, any depth, any type (`app/boot.js`, `app/core.js`, `app/model.glb`, …)
+- `app/**` — every asset of the bundle, any depth, any type (`app/boot.js`, `app/core.js`, `app/model.glb`, …); list them in the site's `pages` (`["app.html", "app.css", "app/**"]`)
 - `/api/app/*` — its data endpoints, **behind the platform's default-deny guard** (a signed-in user is required)
+- `/api/auth/*` — app-auth's sign-in routes
 - `/api/app/pub/*` — the anonymous convention: guard-exempt by design, for pre-login and token-authenticated routes (share links, invite QR, login handshakes, files Telegram's servers fetch). **Every route here self-gates by its own token or is genuinely public.**
 
-Anything else (`index.html`, `app.js`, `style.css`, `/pro/*`, `/api/*` outside `/api/app/`, the
-WebSocket) redirects to `/login` for a cookieless visitor (on a custom domain that chain ends at
-`app.html`, see below). The entry bundle loads **no `/pro/*`
+Anything else is a 404 there. The entry bundle loads **no `/pro/*`
 runtime or theme** and has **no `Bridge`** — external CDNs (Telegram SDK, D3) load normally.
-Keep `public/app.js` for the OWNER dashboard — it is not part of the entry surface.
+Keep `public/app.js` for the OWNER dashboard — it is not part of the entry bundle. Keep every URL
+inside the bundle relative (`app/main.js`, `api/app/…`): the site serves from its own root, never
+under `/apps/<name>/`.
 
-**2. The bot's WebApp button points at the entry page: `ctx.telegram.entryUrl()`** (returns
+**2. The bot's WebApp button points at the entry page: `ctx.telegram.entryUrl()`** — returns
 `https://<domain>/app.html` when the app has a site with `"gate": true` and the owner set its
-domain on this host (see Sites), else `…/apps/<name>/app.html`, or `null` until a public HTTPS
-URL is configured in Setup — Telegram rejects `web_app` buttons on non-HTTPS). Never build the URL by hand and never emit a dead link:
+domain in the Sites tab on this host, else **`null`**: there is no Mini App without a gate site on
+a domain, and the owner previews the app in the dashboard. `webAppUrl()` is the same site's root
+(`https://<domain>/`). Neither takes an argument. Never build the URL by hand and never emit a dead link:
 ```js
 const url = ctx.telegram.entryUrl();
 await ctx.telegram.call('setChatMenuButton',
   url ? { menu_button: { type: 'web_app', text: '📊 Open app', web_app: { url } } }
       : { menu_button: { type: 'default' } });
 ```
-Inline `web_app` buttons take the same URL (with `?startapp=…` for deep links).
-`ctx.telegram.entryUrl({ customDomain: true })` / `webAppUrl({ customDomain: true })` return the
-owner's recorded custom domain instead (`https://<domain>/app.html` / `https://<domain>/`), and the
-platform URL when none is recorded. Use it for links you show people (a report, a PDF, a share
-text); keep the no-argument form for the bot's `web_app` button.
+Inline `web_app` buttons take the same URL (with `?startapp=…` for deep links). Use `webAppUrl()` for
+links you show people (a report, a PDF, a share text). Telegram rejects `web_app` buttons on
+non-HTTPS: the domain is the owner's nginx + certificate (Sites tab). The value is per host: a
+slave's gate site domain is the slave's own. Never ask the owner for the domain, never store it
+yourself.
 
-`websiteDomainField` — where that domain comes from: the owner's **Configure → Website domain**
-field (one hostname, validated; empty = none; Users and Open apps only). Setting it never moves
-the mini-app — no-argument `entryUrl()` / `webAppUrl()` stay on `/apps/<name>/`. Under the field:
-- `slaveAware` — the value is per host: on a slave it is the slave's own, kept across publishes,
-  and `{ customDomain: true }` there returns it; the master's modal lists each slave's value.
-- `nginxSnippet` — the owner runs the reverse proxy; the field shows the block for its host
-  (`/` → `/apps/<name>/`, `Host` / `X-Forwarded-Host` / `X-Forwarded-Proto`,
-  `proxy_buffering off` for SSE).
-- `domainCheck` — a server-side Check: resolves the domain, follows `/` once, reports ok / not
-  pointing here / redirect loop.
-An app reads the result only through `{ customDomain: true }` — never ask the owner for the
-domain, never store it yourself.
-
-**Custom domain.** When the owner maps a domain onto the app (nginx `location /` →
-`/apps/<name>/`), the platform's redirects stay inside the app on that host — no app code involved:
-- `customDomainRootRedirect` — the anonymous root 302 is relative (`Location: app.html`), so
-  `https://<domain>/` lands on `https://<domain>/app.html` and `/apps/<name>/` on
-  `/apps/<name>/app.html`. A declared `surfaces.public.landing` wins, as on the main host.
-- `noLoginLoopOnCustomHost` — a cookieless request for an owner-only path is sent to `/login`,
-  which on the domain is the app's own `/apps/<name>/login`; the platform answers it with a 302 to
-  the entry page, so `/index.html` → `/login` → `/app.html` terminates. The dashboard `/login` on
-  the main host is unchanged. A `public.pages` glob that matches `login` hands the path to the app.
-Keep every URL inside the entry bundle relative (`app/main.js`, `api/app/…`) — absolute
-`/apps/<name>/…` paths do not exist on the domain.
-
-**3. Cookieless identity — use `ctx.identity`, do NOT hand-roll HMAC or session tokens.** The
+**3. Identity for outsiders — use `ctx.identity`, do NOT hand-roll HMAC or session tokens.** The
 platform owns this: **`ctx.identity.resolve(req)`** validates the Telegram `initData` header (or
 `?initData=`) against this app's bot token and returns `{ userId, via:'telegram', user }`, or
 verifies a session Bearer and returns `{ userId, via:'session', channel }`, or `null`.
@@ -2239,11 +2190,10 @@ mount('get', 'feed', async (req, res, r) => { /* one handler, both frontends; r.
 ```
 Routes fetched **without** any identity — a share link, an invite QR image, a PDF Telegram's
 servers download, a `<img src>` the entry page renders, a login handshake — live under
-`/api/app/pub/…` and validate their own token. Do not list them in `surfaces.public.api` (that
-field is only for extra guard exemptions outside the `pub` convention).
+`/api/app/pub/…` and validate their own token. Keep them under `pub`: the guard exempts nothing else.
 
 **5. Realtime is part of the auth boundary too — the dashboard WebSocket (`ctx.broadcaster`) is
-cookie-gated and unreachable in the entry surface.** Use the platform SSE helper **`ctx.sse`** on
+cookie-gated and unreachable in the entry bundle.** Use the platform SSE helper **`ctx.sse`** on
 the entry prefix — never hand-roll your own SSE client registry:
 ```js
 // EventSource CANNOT set headers, so identity arrives as ?initData= or ?session= — ctx.identity.resolve reads both.
@@ -2253,37 +2203,32 @@ router.get('/api/app/events', (req, res) => {
 });
 function emit(event, data) {
   try { ctx.broadcaster.broadcast({ event, ...data }); } catch {}   // dashboard (WebSocket)
-  ctx.sse.emit(event, data);                                        // entry surface (SSE); 3rd arg = channel
+  ctx.sse.emit(event, data);                                        // gate site (SSE); 3rd arg = channel
 }
 ```
 Client: `new EventSource('api/app/events?initData=…')` (or `?session=…`) with
 `es.addEventListener('<event>', …)`, and **re-open on `visibilitychange`** — Telegram freezes
 backgrounded webviews, killing the stream.
 
-**6. Mic/camera on cookieless LAN pages needs a secure context — plan for it, don't fight it.**
+**6. Mic/camera on LAN pages needs a secure context — plan for it, don't fight it.**
 `getUserMedia` (mic, camera) is blocked by browser policy on plain-HTTP LAN origins
 (`http://<lan-ip>:port`); only HTTPS pages, `localhost`, and `127.0.0.1` count as secure
 contexts. The platform intentionally serves plain HTTP (TLS termination is external — tunnel or
-reverse proxy). If the entry surface needs the mic on the LAN: serve it through the user's
-HTTPS tunnel (the public URL from Setup), or, when the page runs on a specific client machine
+reverse proxy). If the entry bundle needs the mic on the LAN: serve it through the site's
+HTTPS domain, or, when the page runs on a specific client machine
 anyway, ship a tiny localhost reverse proxy on that machine so the page loads from
 `http://localhost:<port>` (a secure context) — see roblox-buddy's buddy-link companion for the
 pattern. Always feature-detect (`navigator.mediaDevices?.getUserMedia`) and degrade to typed
 input with a clear message; never assume the mic exists.
 
 **Architecture summary:** two thin bootstraps — `app.js` (owner dashboard) and `app/boot.js`
-(entry surface: Telegram webview or browser user) — that both call one shared SPA (e.g.
+(gate site: Telegram webview or browser user) — that both call one shared SPA (e.g.
 `app/core.js` → `AppCore.mount(config)`), parameterized by `apiBase` (`api` vs `api/app`),
 `authHeaders()` (`Authorization: Bearer <session>` vs `X-Telegram-Init-Data`), and `realtime`
-(WebSocket in the dashboard, SSE in the entry surface). Design **pages, identity, AND realtime**
-for the cookieless context up front. "Works in the dashboard" ≠ "works in Telegram" — verify the
+(WebSocket in the dashboard, SSE on the gate site). Design **pages, identity, AND realtime**
+for the outsider context up front. "Works in the dashboard" ≠ "works in Telegram" — verify the
 mini-app inside Telegram, not just the dashboard view.
 
-> **The legacy `telegram.html` shape is gone.** `telegram.html/.css/-app.js`, `tg/*.js` and
-> `/api/tg/*` are no longer exempt for anyone: an app still shipping them has no cookieless
-> surface at all and its mini-app opens `/login`. Migrate to the `app` entry surface above —
-> rename to `app.html`, move `tg/*` to `app/*`, `/api/tg/` → `/api/app/`, anonymous routes →
-> `/api/app/pub/`, and open the bot button with `ctx.telegram.entryUrl()`.
 <!-- /API:DETAIL -->
 
 <!-- API:DETAIL key=telegram-identity -->
@@ -2364,11 +2309,10 @@ At mount time the platform automatically:
   credentials on the same row) and an `email_verifications` table, in the app's own DB;
 - **mounts** `/api/auth/*` — `signup`, `verify`, `login`, `link` (redeem a TG `/link` code),
   `attach-email`, `me`, `logout`;
-- installs a **default-deny guard**: every `/api/*` route except `/api/auth/*` and any declared
-  `surfaces.public.api` prefix requires an authenticated account (so a forgotten guard fails
-  CLOSED). Note a guard exemption does NOT lift the owner cookie — it only skips the account
-  requirement for callers who already reached the route (see the `surfaces` manifest key under
-  "Capabilities, access levels, and full-screen mode").
+- installs a **default-deny guard**: every `/api/*` route except `/api/auth/*` and `/api/app/pub/*`
+  requires an authenticated account (so a forgotten guard fails CLOSED). The exemption only skips
+  the account requirement for callers who already reached the route (see "Who reaches the app"
+  under "Capabilities and full-screen mode").
 
 The session token from `/api/auth/login` (and `/api/auth/link`) carries an **opaque account id** —
 NOT the Telegram id. Inside your own routes use `ctx.auth.require` (set by the module) to get
@@ -2516,7 +2460,7 @@ Returns:
     restricted: false,           // true → number only serves its allowlist (see below)
     waLink: 'https://wa.me/15550934811',
   },
-  publicUrl: 'https://example.com/apps/my-gym/',   // null until a public URL is set in Setup
+  publicUrl: 'https://gym.example.com/',   // the app's gate site with a domain on this host; null without one
 }
 ```
 
@@ -2580,7 +2524,7 @@ A site may serve the app's own front end and API instead of a handler of its own
   the dashboard. Keep the session bearer in `localStorage` and send `Authorization: Bearer`
   (or `X-Telegram-Init-Data`); cookies named `sid`/`token` never pass.
 - `ctx.telegram.entryUrl()` opens the gate site's domain once the owner set one in the Sites tab.
-  app-lint warns (`gate-site`) when `auth` or `surfaces.public` exist without a gate site.
+  app-lint warns (`gate-site`) when `auth` channels exist without a gate site. Without a gate site and a domain `entryUrl()` is `null`.
 
 The handler runs in `platform/site-runner.js`, never in the dashboard, with no platform env
 (no `AUTH_TOKEN`, no provider keys). On Node ≥ 22.13 it is **fenced** (Node's permission
@@ -2747,7 +2691,7 @@ The `ctx` object provides:
 - `ctx.jobs.start({ name, meta?, run })` / `ctx.jobs.get(id)` / `ctx.jobs.list(filter?)` / `ctx.jobs.cancel(id)` / `ctx.jobs.remove(id)` / `ctx.jobs.prune(opts?)` — persisted long-running jobs (see Jobs section)
 - `ctx.settings.get(key?)` / `ctx.settings.set(keyOrObj, value?)` / `ctx.settings.all(defaults?)` — per-app settings (see App Settings section)
 - `ctx.ensureSchema(statements)` — provision the DB and run DDL statements serially (see Database section)
-- `ctx.sse.handler(channelFn?)` / `ctx.sse.emit(event, data, channel?)` — SSE for cookieless clients (see "Mini-apps and app users")
+- `ctx.sse.handler(channelFn?)` / `ctx.sse.emit(event, data, channel?)` — SSE for outsider clients (Telegram webviews; see "Mini-apps and app users")
 - `ctx.files.saveBase64(data, opts?)` / `ctx.files.serve(res, filePath, opts?)` — uploads & range-capable file serving (see Files & Uploads)
 - `ctx.transcribe({ audio, accuracy?, model?, ... })` — speech-to-text (OpenAI); `audio` base64. Returns `{ text, ... }`
 - `ctx.tts({ input, voice?, instructions?, ... })` — text-to-speech (OpenAI). Returns `{ audio, mimeType, dataUri }` (base64)
@@ -2769,9 +2713,9 @@ The `ctx` object provides:
 - `ctx.telegram.sendDocument({ chatId, document, filename?, contentType?, caption?, options? })` — send a file. `document` is a `Buffer` / base64 (uploaded), or an http(s) URL / `file_id` (by reference)
 - `ctx.telegram.call(method, params)` — call any Telegram Bot API method (JSON only — use `sendPhoto`/`sendDocument` to upload bytes)
 - `ctx.telegram.onUpdate(handler)` — subscribe to inbound Telegram updates (returns an unsubscribe fn)
-- `ctx.telegram.webAppUrl(opts?)` — this app's public root URL (null until a public URL is set); `ctx.telegram.entryUrl(opts?)` — the cookieless entry page (`…/app.html`) a WebApp button must open. Both name the app's gate site (`sites.<s>.gate`) when it has a domain on this host. `{ customDomain: true }` → the recorded custom domain's URL instead, when one is recorded
+- `ctx.telegram.webAppUrl()` — the root URL of this app's gate site (`sites.<s>.gate`) with a domain on this host, else `null`; `ctx.telegram.entryUrl()` — its entry page (`…/app.html`) a WebApp button must open, else `null`. No arguments
 - `ctx.fleet.peers()` / `ctx.fleet.dataPublish(peer, { name, manifest, meta? })` (+ `.plan` / `.status` / `.cancel` / `.list`) / `ctx.fleet.onDataReceive(nameOrGlob, { have, receive })` — data publish of `.data/` blobs to this app on a linked slave; not in own-process apps (capability: `fleet`, flag `fleet.sync`, see Fleet)
-- `ctx.apps.access(appName)` — read-only lookup of **another** app's messaging front doors (Telegram bot + deep link, WhatsApp number + wa.me link, public URL); identity only, never tokens (capability: `apps`, see Cross-App Access Lookup)
+- `ctx.apps.access(appName)` — read-only lookup of **another** app's messaging front doors (Telegram bot + deep link, WhatsApp number + wa.me link, gate site URL); identity only, never tokens (capability: `apps`, see Cross-App Access Lookup)
 - `ctx.identity.resolve(req)` — authenticate a request from EITHER context → `{ userId, via, user? }` or null (see Identity & linking)
 - `ctx.identity.require` — Express middleware: 401 or set `req.appUser = { id, via, telegram }`
 - `ctx.identity.issueLinkCode(userId, opts?)` / `ctx.identity.redeemLinkCode(code)` — ephemeral 6-digit link codes (Telegram chat → dashboard)
