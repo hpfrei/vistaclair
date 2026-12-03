@@ -2022,7 +2022,7 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
       case 'app:spend:set': {
-        // { name, policy: { local?, deployed?, note? } | null }  null = clear the admin layer
+        // { name, policy: { profile?, note? } | null }  null = clear the admin layer
         try {
           spendAdmin.setPolicy(msg.name, msg.policy === null ? null : (msg.policy || {}));
           send({ type: 'app:spend:saved', appName: msg.name });

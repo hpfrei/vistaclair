@@ -121,7 +121,9 @@ An app's `ctx.aiPrompt` / `ai.prompt` call gets no tools unless it lists them in
 
 Who can reach an app without the owner login is derived from the manifest's
 `auth` block by `src/apps/surfaces.js` (`accessLevel`) and never toggled on its
-own:
+own. The dashboard calls the levels **Only me** (private), **People who sign
+in** (users) and **Everyone (no login)** (open); stored values and code keep
+`private | users | open`:
 
 | Level | Signal | Cookieless | routes.js ctx |
 |---|---|---|---|
@@ -191,9 +193,8 @@ Tests: `test/security-user-content.test.js`.
 **Landing kit** (`src/apps/surface-kit.js`, `public/surface-kit/kit.js`): the
 primitives a public-facing app needs on its anonymous surfaces, served at
 `/apps/<name>/__surface/kit.js` / `kit.css` / `info` (enabled login methods,
-licence product, Telegram deep link, entry/landing) — anonymous session
-bootstrap, email / Telegram-QR / WhatsApp login widgets, licence/subscribe
-hook. The `/__surface/*` namespace is cookie-exempt by construction for every
+Telegram deep link, entry/landing) — anonymous session
+bootstrap, email / Telegram-QR / WhatsApp login widgets. The `/__surface/*` namespace is cookie-exempt by construction for every
 app that declares an anonymous surface. Tests: `test/surfaces.test.js`.
 
 The modal's **Public URL** block is derived server-side —
@@ -221,50 +222,20 @@ lists each slave running the app with the domain it reports
 (`federation.md`). The mini-app URL never follows the domain. Tests:
 `test/access-info.test.js`.
 
-## App licensing: provider
+## Licences
 
-The app-facing surface is stable: manifest `auth.license`, `ctx.license.*`,
-`/api/auth/license/{claim,release,products}`, `/api/auth/me.license`, the route
-gate, the surface-kit "Plans" block, and the `subscribed` principal for spend.
-Its backend is a **provider slot** in `src/apps/app-license.js`
-(`setProvider(p)` / `getProvider()`); no code path here makes a network call.
-
-**No provider**: the owner is always entitled
-(`ownerEntitlement`, every declared tier merged); everyone else gets the free
-tier (`freeEntitlement`: `auth.license.free`, or none, so a non-freemium app
-answers 402 `license_required`). `claim` returns `licensing_unavailable`
-(`POST /api/auth/license/claim` answers 503), `ctx.license.validate` returns
-`{ valid: false, error: 'licensing_unavailable' }`, `products` returns
-`{ product, variants: [] }` (the Plans block stays hidden), `release` drops
-`accounts.license_key` and returns ok, and `subscribedFromCache` is false.
-Stored `accounts.license_key` values are never touched, so a later provider
-can honour them.
-
-**Provider shape** (in-process platform code; any method may be async, a throw
-or timeout reads as "unreachable"):
-
-```js
-setProvider({
-  validate(key, { product, machineId? }),   // -> { valid, error?, license: { expiresAt }, product: { slug }, customerPortalUrl? }
-  activate(key, { product, seat }),         // -> same shape; seat = { machineId, hostname, username }
-  deactivate(key, { seat }),                // best-effort
-  products(product),                        // -> variants[] | { variants[] }: { slug, name, licenseType, durationDays, machineLimit, checkoutUrl }
-});
-```
-
-Error codes a provider returns in `error`: `seat_not_activated` (validate with
-a machineId that holds no seat; the platform activates once and retries),
-`machine_limit` (no seat left; surfaced to the app as `machine_limit`), any
-other string is passed through. With a provider the entitlement cache stays:
-`licenseCacheTtlMinutes` (default 30) freshness, `licenseGraceHours` (default
-72) of access after the provider becomes unreachable. A seat is
-`vc:<app>:acct:<accountId>`. There is no setting for a URL and no code
-installs a provider outside tests, so the no-provider case above is the live
-one. Paid content needs a licence app installed on the same Vistaclair, asked
-through its tools by account id (`_api-reference.md`, "App Licensing"; for
-example `licencing`, when installed); without one a build session tells the
-user a licence app is needed first. Nothing in the platform depends on such an
-app. Tests: `test/app-license-provider.test.js`.
+Licences are the `licencing` app's job; the platform keeps **no licence
+feature**: no provider slot, no `ctx.license`, no `/api/auth/license/*`, no
+`license` field in `/api/auth/me`, no 402 route gate for a manifest
+`auth.license`, no "Plans" block in the surface kit, no licence input in the
+cogwheel. An `auth.license` entry in a manifest is ignored by the platform (an
+app may keep it as its own declaration; app-lint warns "auth.license is
+obsolete"); `app-auth.js` still creates the nullable `accounts.license_key`
+column because installed apps read and write it in their own SQL. Paid
+content asks a licence app's tools by account id (an app-to-app dependency,
+`docs/app-tools.md`); the cogwheel's summary card says "uses licencing" when
+a non-revoked dependency edge of the app on `licencing` is recorded.
+Tests: `test/cogwheel-simplify.test.js`.
 
 ## Platform extras & toolchains
 

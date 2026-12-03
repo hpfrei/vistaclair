@@ -24,7 +24,7 @@ horst: {
 ```
 
 - **Members** are the module's bridge `methods`; a module with none
-  classifies its `ctx` members (`files`, `identity`, `tools`, `licensing`).
+  classifies its `ctx` members (`files`, `identity`, `tools`).
   `dialogs` / `ui` have neither and carry a stance only. A target may be a
   list (`files: ['file_list', 'file_stat']`).
 - `validateLane` (load time, `capabilities.js`) refuses a bad shape or a
@@ -78,7 +78,7 @@ Model, voice and size default to the configured media defaults
 | db | db.status → `db_status` | — | db.query, db.provision |
 | state | state.get → `state_get` | — | state.set, .delete, .clear |
 | settings | settings.get, .all → `settings_get` | — | settings.set |
-| secrets, http, google, embeddings, licensing | — | — | all |
+| secrets, http, google, embeddings | — | — | all |
 | files | files → `file_list` / `file_stat` | — | — |
 | notify | — | toast.show, notify (missing) | — |
 | dialogs, ui, config | — | — | stance only (no app members) |

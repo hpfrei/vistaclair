@@ -9,7 +9,7 @@
 // Per app: the derived access level and its login channels, the exact paths
 // reachable without the owner cookie, the /api/* prefixes that bypass app-auth's
 // default-deny guard, where an anonymous visit to the root lands, the
-// capabilities the admin revoked per deployment mode (with the ctx member names
+// capabilities the admin revoked (with the ctx member names
 // they remove), a stale entry marker if one lingers, and the lint findings that
 // concern access. Needs no running server: it reads manifests, files and the
 // spend-policy store exactly as the platform does at mount.
@@ -44,13 +44,10 @@ function report(name) {
   const srf = surfaces.readSurfaces(manifest);
   const entryPage = fs.existsSync(path.join(dir, 'public', `${surfaces.ENTRY}.html`));
   const redirect = surfaces.rootRedirectTarget(manifest);
-  const revoked = {};
-  for (const mode of spendPolicy.MODES) {
-    revoked[mode] = [...spendPolicy.revokedCapabilities(name, mode)].map((key) => {
-      const cap = capabilities.get(key);
-      return { key, ctx: cap ? cap.ctx : [] };
-    });
-  }
+  const revoked = [...spendPolicy.revokedCapabilities(name)].map((key) => {
+    const cap = capabilities.get(key);
+    return { key, ctx: cap ? cap.ctx : [] };
+  });
   let findings = [];
   try { findings = lint.lint(dir).filter((f) => f.rule === 'access-level'); } catch {}
   const notes = [];
@@ -85,10 +82,7 @@ function print(r, currentMode) {
   line('cookieless', r.cookieless.length ? r.cookieless.join('\n' + ' '.repeat(20)) : '(nothing — owner cookie required everywhere)');
   line('guard', r.guardMounted ? `default-deny on /api/*; exempt: ${r.guardExempt.join(', ') || '(none)'}` : 'not mounted (no login channel)');
   line('root visit', r.rootRedirect ? `anonymous → ${r.rootRedirect}` : r.level === 'open' ? 'anonymous → index.html (open)' : 'anonymous → /login');
-  for (const mode of Object.keys(r.revoked)) {
-    const list = r.revoked[mode];
-    line(`revoked (${mode})${mode === currentMode ? ' *' : ''}`, list.length ? list.map((x) => `${x.key} → ctx.${x.ctx.join(', ctx.')}`).join('; ') : '—');
-  }
+  line('revoked', r.revoked.length ? r.revoked.map((x) => `${x.key} → ctx.${x.ctx.join(', ctx.')}`).join('; ') : '—');
   for (const n of r.notes) console.log(`  ! ${n}`);
   for (const f of r.findings) console.log(`  ${f.level === 'error' ? 'ERROR' : 'warn '} ${f.file}: ${f.message}`);
   console.log('');

@@ -206,11 +206,14 @@
     return { level, channels };
   }
   const CHANNEL_SHORT = { telegram: 'tg', whatsapp: 'wa', email: 'email' };
+  // The words the owner sees for the stored levels (private / users / open).
+  const LEVEL_WORD = { private: 'Only me', users: 'People who sign in', open: 'Everyone (no login)' };
+  const LEVEL_SHORT = { private: 'only me', users: 'sign-in', open: 'everyone' };
   function accessChip(app) {
     const { level, channels } = accessOf(app);
-    if (level === 'open') return '<span class="vc-chip warn" title="Open: the whole app is reachable by anyone without a login. Owner services are revoked for it (Spend &amp; permissions).">open</span>';
-    if (level === 'users') return `<span class="vc-chip ok" title="Users: reachable from the internet at /apps/${escHtml(app.name)}/ — visitors land on app.html and must sign in (${escHtml(channels.join(', '))}); every /api/* route needs a signed-in user except /api/app/pub/*.">users${channels.map((c) => ` · ${CHANNEL_SHORT[c]}`).join('')}</span>`;
-    return '<span class="vc-chip dash" title="Private: only you, from the dashboard. Nothing is reachable without the Vistaclair login.">private</span>';
+    if (level === 'open') return '<span class="vc-chip warn" title="Everyone (no login): the whole app is reachable by anyone without a login. Owner services are revoked for it (Access &amp; limits &rarr; Permissions).">everyone</span>';
+    if (level === 'users') return `<span class="vc-chip ok" title="People who sign in: reachable from the internet at /apps/${escHtml(app.name)}/ — visitors land on app.html and must sign in (${escHtml(channels.join(', '))}); every /api/* route needs a signed-in user except /api/app/pub/*.">sign-in${channels.map((c) => ` · ${CHANNEL_SHORT[c]}`).join('')}</span>`;
+    return '<span class="vc-chip dash" title="Only me: only you, from the dashboard. Nothing is reachable without the Vistaclair login.">only me</span>';
   }
 
   // Runtime placement (phase 4 collapse): `runtime` from the server, with a
@@ -585,11 +588,7 @@
       title: tabTitle(name),
       root,
       setShown() {},
-      destroy() {
-        const ctx = codePanels.get(name);
-        if (ctx?.editor) { try { ctx.editor.dispose(); } catch {} }
-        codePanels.delete(name);
-      },
+      destroy() {},
     };
   }
 
@@ -927,7 +926,7 @@
       <i class="vc-strip-div"></i>
       <div class="vc-strip-actions">
         <button class="vc-btn" ${vcAct.attrs('click', 'appsModule.openToolsOverview', [])} title="Every tool the platform exposes, and who may call it">&#9874; Tools</button>
-        <button class="vc-btn" ${vcAct.attrs('click', 'spendAdmin.showOverview', [])} title="Spend & permissions for every app: policies, caps, ledgers, unit prices">&cent; Spend</button>
+        <button class="vc-btn" ${vcAct.attrs('click', 'spendAdmin.showOverview', [])} title="Spend overview: limits, ledgers and unit prices of every app">&cent; Spend</button>
         <button class="vc-btn" ${vcAct.attrs('click', 'appsModule.openHelp', [])} title="Help">?</button>
         <button class="vc-btn primary" ${vcAct.attrs('click', 'appsModule.showCreate', [])}>+ New app</button>
       </div>
@@ -1283,9 +1282,9 @@
     const name = app.name;
     const out = [];
     const { level, channels } = accessOf(app);
-    if (level === 'open') out.push(`<span class="apps-ico warn" title="Open: the whole app is reachable by anyone without a login. Owner services are revoked for it (Spend &amp; permissions).">${ROW_ICONS.globe}open</span>`);
-    else if (level === 'users') out.push(`<span class="apps-ico ok" title="${escHtml(`Users: reachable from the internet at /apps/${name}/ — visitors land on app.html and must sign in (${channels.join(', ')}); every /api/* route needs a signed-in user except /api/app/pub/*.`)}">${ROW_ICONS.users}${channels.map((c) => CHANNEL_SHORT[c]).join('·')}</span>`);
-    else out.push(`<span class="apps-ico dim" title="Private: only you, from the dashboard. Nothing is reachable without the Vistaclair login.">${ROW_ICONS.lock}</span>`);
+    if (level === 'open') out.push(`<span class="apps-ico warn" title="Everyone (no login): the whole app is reachable by anyone without a login. Owner services are revoked for it (Access &amp; limits &rarr; Permissions).">${ROW_ICONS.globe}everyone</span>`);
+    else if (level === 'users') out.push(`<span class="apps-ico ok" title="${escHtml(`People who sign in: reachable from the internet at /apps/${name}/ — visitors land on app.html and must sign in (${channels.join(', ')}); every /api/* route needs a signed-in user except /api/app/pub/*.`)}">${ROW_ICONS.users}${channels.map((c) => CHANNEL_SHORT[c]).join('·')}</span>`);
+    else out.push(`<span class="apps-ico dim" title="Only me: only you, from the dashboard. Nothing is reachable without the Vistaclair login.">${ROW_ICONS.lock}</span>`);
     const independent = app.platformContribution === false;
     if (independent) out.push(`<span class="apps-ico dim" title="Marked independent: invisible to Horst — no tools in the platform union, no events, no docs in his digest, no governance">${ROW_ICONS.indep}</span>`);
     const tools = apps.tools.get(name) || [];
@@ -3113,74 +3112,6 @@
       const wrap = panel.querySelector('.tools-audit-wrap');
       if (wrap) wrap.innerHTML = renderAuditTable();
     }
-  }
-
-  // --- File editor (per-panel state) ---
-
-  const codePanels = new Map(); // appName → { panel, editorFile, editor }
-
-  function loadFileListFor(name, panel) {
-    if (!codePanels.has(name)) codePanels.set(name, { panel, editorFile: null, editor: null });
-    else codePanels.get(name).panel = panel;
-    sendWs({ type: 'app:files', name });
-  }
-
-  function renderFileList(files) {
-    const active = apps.activeTab;
-    const ctx = codePanels.get(active);
-    if (!ctx?.panel) return;
-    const sidebar = ctx.panel.querySelector('.app-code-sidebar');
-    if (!sidebar) return;
-    sidebar.innerHTML = files.map(f =>
-      `<div class="app-code-file ${f === ctx.editorFile ? 'active' : ''}" data-file="${escHtml(f)}">${escHtml(f)}</div>`
-    ).join('');
-
-    sidebar.querySelectorAll('.app-code-file').forEach(el => {
-      el.addEventListener('click', () => {
-        ctx.editorFile = el.dataset.file;
-        renderFileList(files);
-        sendWs({ type: 'app:readFile', name: active, path: el.dataset.file });
-      });
-    });
-  }
-
-  function renderFileContent(content, filePath) {
-    const active = apps.activeTab;
-    const ctx = codePanels.get(active);
-    if (!ctx?.panel) return;
-    const editorDiv = ctx.panel.querySelector('.app-code-editor');
-    if (!editorDiv) return;
-
-    if (ctx.editor) {
-      ctx.editor.dispose();
-      ctx.editor = null;
-    }
-
-    if (typeof monaco === 'undefined' || !monaco.editor) {
-      editorDiv.innerHTML = `<pre style="padding:14px;overflow:auto;flex:1;font-size:12px;">${escHtml(content || '')}</pre>`;
-      return;
-    }
-
-    const ext = (filePath || '').split('.').pop() || '';
-    const langMap = { js: 'javascript', ts: 'typescript', json: 'json', html: 'html', css: 'css', md: 'markdown', py: 'python' };
-    const language = langMap[ext] || 'plaintext';
-    const theme = 'vs';
-
-    editorDiv.innerHTML = '';
-    ctx.editor = monaco.editor.create(editorDiv, {
-      value: content || '',
-      language,
-      theme,
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
-      fontSize: 12,
-      automaticLayout: true,
-    });
-
-    ctx.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      const val = ctx.editor.getValue();
-      sendWs({ type: 'app:writeFile', name: active, path: filePath, content: val, confirmSlaveEdit: slaveEditConfirmed.has(active) });
-    });
   }
 
   // --- Actions ---
@@ -6166,7 +6097,7 @@
   }
 
   function handleMessage(msg) {
-    // Spend & permissions admin UI lives in spend-admin.js (loads after this file).
+    // The spend admin UI lives in spend-admin.js (loads after this file).
     if (msg.type && msg.type.startsWith('app:spend:') && window.spendAdmin) { window.spendAdmin.onMessage(msg); return; }
     switch (msg.type) {
       case 'app:list':
@@ -6602,11 +6533,6 @@
         if (mdPane && msg.path === 'APP.md') {
           const btn = mdPane.querySelector('.app-appmd-save');
           if (btn) { btn.textContent = 'Saved'; setTimeout(() => { btn.textContent = 'Save'; }, 1200); }
-        }
-        const saveCtx = codePanels.get(msg.appName);
-        if (saveCtx?.panel && saveCtx.editorFile === msg.path) {
-          const fileEl = saveCtx.panel.querySelector('.app-code-file.active');
-          if (fileEl) { fileEl.classList.add('saved-flash'); setTimeout(() => fileEl.classList.remove('saved-flash'), 1200); }
         }
         break;
       }
@@ -7438,11 +7364,9 @@
         }
         break;
       }
-      case 'app:files':
-        renderFileList(msg.files || []);
-        break;
       case 'app:fileContent':
-        renderFileContent(msg.content, msg.path);
+        // The raw manifest view of Access & limits asks for manifest.json.
+        if (apps._onFileContent) apps._onFileContent(msg);
         break;
     }
   }
@@ -7468,7 +7392,7 @@
   // One modal per app behind the row's ⚙. Header: lamp, status line, runtime,
   // access and the quick actions (Start/Stop, Restart, Open, full screen,
   // Change). A left rail picks the tab; the old per-app modals render INTO the
-  // tab (Configure, Tools, APP.md, Logs, Spend & permissions, publish, history,
+  // tab (Access & limits, Tools, APP.md, Logs, publish, history,
   // rename) — nothing stacks on top of it except a vc-dialog confirmation.
   // Renders from server state only (apps.list / meta / tools / needRestart,
   // publishModule.state.fleet); refreshGrid and patchRemoteChips call
@@ -7481,8 +7405,7 @@
     tools: sIc('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
     md: sIc('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>'),
     logs: sIc('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
-    config: sIc('<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><path d="M20 18h0"/><circle cx="18" cy="18" r="2"/>'),
-    spend: sIc('<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 3 5 2 5 5a2.5 2.5 0 0 1-5 0"/><path d="M12 6v1.5"/><path d="M12 16.5V18"/>'),
+    access: sIc('<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><path d="M20 18h0"/><circle cx="18" cy="18" r="2"/>'),
     git: sIc('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11 6"/>'),
     remote: sIc('<path d="M12 17V7"/><path d="m7 12 5-5 5 5"/><path d="M4 21h16"/>'),
     danger: sIc('<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/>'),
@@ -7495,14 +7418,16 @@
     { key: 'tools', label: 'Tools', sub: true },
     { key: 'appmd', label: 'APP.md', icon: 'md', sub: true },
     { key: 'logs', label: 'Logs', sub: true },
-    { key: 'config', label: 'Config' },
+    { key: 'access', label: 'Access &amp; limits' },
     { key: 'sites', label: 'Sites', when: (app) => !!app.sites && typeof app.sites === 'object' && Object.keys(app.sites).length > 0 },
-    { key: 'spend', label: 'Spend &amp; permissions' },
     { key: 'git', label: 'Git' },
     { key: 'remote', label: 'Remote' },
     { key: 'danger', label: 'Danger', cls: 'danger' },
   ];
   const SETTINGS_TABS = new Set(SETTINGS_RAIL.map((r) => r.key));
+  // Former tab keys (config, spend) are the one Access & limits tab.
+  const SETTINGS_TAB_ALIAS = { config: 'access', spend: 'access' };
+  const settingsTabKey = (t) => SETTINGS_TAB_ALIAS[t] || t;
 
   function remoteNeedsAttention(name) {
     const info = remoteInfo(name);
@@ -7512,9 +7437,9 @@
   // The tab that answers the app's most pressing issue, if any.
   function settingsIssueTab(app) {
     if (app._failed || app._crashed) return app.hasServer ? 'logs' : 'overview';
-    if (apps.needRestart.has(app.name)) return 'config';
+    if (apps.needRestart.has(app.name)) return 'access';
     if (remoteNeedsAttention(app.name)) return 'remote';
-    if (apps.meta.spend?.[app.name]?.paused) return 'spend';
+    if (apps.meta.spend?.[app.name]?.paused) return 'access';
     return null;
   }
 
@@ -7524,12 +7449,13 @@
   function openAppSettings(name, tab) {
     const app = apps.list.find((a) => a.name === name);
     if (!app) return;
+    if (tab) tab = settingsTabKey(tab);
     if (tab && !SETTINGS_TABS.has(tab)) tab = null;
     if (settings && settings.name === name) { showSettingsTab(tab || settings.tab); return; }
     if (settings) settings.close();
     hideRemoteTip();
     let stored = null;
-    try { stored = sessionStorage.getItem(SETTINGS_TAB_KEY); } catch {}
+    try { stored = settingsTabKey(sessionStorage.getItem(SETTINGS_TAB_KEY)); } catch {}
     const first = tab || settingsIssueTab(app) || (SETTINGS_TABS.has(stored) ? stored : 'overview');
     const { overlay, close } = openConsole('app-settings-modal', `<div class="vc-console cfg settings"><i class="vc-tick"></i>
       <div class="vc-chead">
@@ -7578,8 +7504,11 @@
     switch (key) {
       case 'tools': { const n = (apps.tools.get(name) || []).length; return n ? `<span class="n">${n}</span>` : ''; }
       case 'logs': return app._failed || app._crashed || app._errors ? '<span class="st warn"></span>' : '';
-      case 'config': return apps.needRestart.has(name) ? '<span class="st warn" title="Restart needed"></span>' : '';
-      case 'spend': { const sp = apps.meta.spend?.[name]; return sp && (sp.paused || sp.blocked) ? '<span class="st warn"></span>' : ''; }
+      case 'access': {
+        if (apps.needRestart.has(name)) return '<span class="st warn" title="Restart needed"></span>';
+        const sp = apps.meta.spend?.[name];
+        return sp && (sp.paused || sp.blocked) ? `<span class="st warn" title="${sp.paused ? 'Limits locked' : 'Calls refused'}"></span>` : '';
+      }
       case 'git': { const g = apps.meta.git[name]; return g && g.dirty ? '<span class="st warn" title="Uncommitted changes"></span>' : ''; }
       case 'remote': {
         const info = remoteInfo(name);
@@ -7598,7 +7527,7 @@
     const sc = appStatusClass(app);
     const standalone = app.standalone === true;
     const rt = standalone ? 'standalone' : appRuntimeOf(app) === 'own-process' ? 'own process' : 'in-process';
-    q('sub').innerHTML = `<span class="vc-lamp ${sc}"></span>${renderCardTele(app, sc)}<span class="sep">&middot;</span>${rt}<span class="sep">&middot;</span>${accessOf(app).level}${app.platformContribution === false ? '<span class="sep">&middot;</span>independent' : ''}`;
+    q('sub').innerHTML = `<span class="vc-lamp ${sc}"></span>${renderCardTele(app, sc)}<span class="sep">&middot;</span>${rt}<span class="sep">&middot;</span>${escHtml(LEVEL_WORD[accessOf(app).level])}${app.platformContribution === false ? '<span class="sep">&middot;</span>independent' : ''}`;
 
     const b = (act, label, o = {}) => `<button class="vc-btn${o.cls ? ' ' + o.cls : ''}" data-sact="${act}" title="${escHtml(o.title || '')}"${o.disabled ? ' disabled' : ''}>${label}</button>`;
     const acts = [];
@@ -7629,6 +7558,7 @@
   function showSettingsTab(tab) {
     const s = settings;
     if (!s) return;
+    tab = settingsTabKey(tab);
     if (!SETTINGS_TABS.has(tab)) tab = 'overview';
     const rail = SETTINGS_RAIL.find((r) => r.key === tab);
     if (rail?.when && !rail.when(apps.list.find((a) => a.name === s.name) || {})) tab = 'overview';
@@ -7676,7 +7606,7 @@
       el('stats').innerHTML = [
         stat('dir', 'disk', disk != null ? escHtml(formatBytes(disk)) : '–', 'open directory &#8599;', { title: 'Open the app directory in a tab' }),
         stat(null, 'database', db != null ? escHtml(formatBytes(db)) : 'none', db != null ? escHtml(dbName || '') : 'not provisioned', { title: db != null ? `Database: ${dbName || '?'}` : 'No database provisioned' }),
-        stat('tab:spend', 'spend today', sp ? `${Math.round(Number(sp.today) || 0).toLocaleString()} cr` : '–', sp ? escHtml(`${sp.preset}${sp.paused ? ' · paused' : ''}${sp.blocked ? ` · ${sp.blocked} refused` : ''}`) : 'policy', { cls: sp && (sp.paused || sp.blocked) ? 'warn' : '', title: 'Spend & permissions' }),
+        stat('tab:access', 'spend today', sp ? `${Math.round(Number(sp.today) || 0).toLocaleString()} cr` : '–', sp ? escHtml(`${sp.preset}${sp.blocked ? ` · ${sp.blocked} refused` : ''}`) : 'limits', { cls: sp && (sp.paused || sp.blocked) ? 'warn' : '', title: 'Access & limits' }),
         stat(app.hasServer ? 'tab:logs' : null, 'runtime errors', String(errs), errs ? (app.hasServer ? 'see logs' : 'recorded') : 'none', { cls: errs ? 'bad' : '', title: errs ? `${errs} runtime error${errs === 1 ? '' : 's'} recorded` : 'No runtime errors' }),
       ].join('');
 
@@ -7773,8 +7703,8 @@
     pre.scrollTop = pre.scrollHeight;
   }
 
-  function paneConfig(name, pane) {
-    return { detach: mountAppConfig(name, pane, settings.foot) };
+  function paneAccess(name, pane) {
+    return mountAccess(name, pane);
   }
 
   // Sites: the app's own web servers (docs/sites.md). One section per declared
@@ -8100,14 +8030,6 @@
     return { detach: () => { gone = true; pending.clear(); liveSubs.clear(); if (apps._onSiteMsg) apps._onSiteMsg = null; if (apps._onAnalyticsMsg) apps._onAnalyticsMsg = null; } };
   }
 
-  function paneSpend(name, pane) {
-    pane.innerHTML = paneHead('Spend &amp; permissions', 'What this app may cost you and which platform capabilities it keeps. Policies are yours, stored on this host outside the app folder.')
-      + '<div class="vc-spend-host"></div>';
-    const host = pane.querySelector('.vc-spend-host');
-    if (!window.spendAdmin?.mountPolicy) { host.innerHTML = '<div class="vc-hint">Spend admin is not loaded.</div>'; return null; }
-    return { detach: window.spendAdmin.mountPolicy(name, host) };
-  }
-
   // Git: what the row's git badge shows, with Commit / Push / Refresh.
   function paneGit(name, pane) {
     const draw = () => {
@@ -8221,7 +8143,7 @@
 
   const SETTINGS_PANES = {
     overview: paneOverview, tools: paneTools, appmd: paneAppMd, logs: paneLogs,
-    config: paneConfig, sites: paneSites, spend: paneSpend, git: paneGit, remote: paneRemote, danger: paneDanger,
+    access: paneAccess, sites: paneSites, git: paneGit, remote: paneRemote, danger: paneDanger,
   };
 
   // Former per-app modals: their entry points open the matching tab.
@@ -8235,268 +8157,304 @@
     if (settings?.name === name) settings.main.querySelector('[data-ov-edit]')?.click();
   }
 
-  // --- Config tab of the app settings modal: startup & display (autostart,
-  // full screen — applied at once), then ONE access level (private / users /
-  // open), login channels, licence, Horst contribution and website domain,
-  // saved together. Renders into `root`; returns the detach function. ---
+  // --- Access & limits tab of the app settings modal -------------------------
+  // One tab, top to bottom: the summary card (read-only, plain words, from the
+  // server's app:spend:app payload), WHO CAN COME IN (access level + login
+  // channels, saved by its own button), LIMITS (the app's one profile —
+  // spend-admin.js mountPolicy, embedded) and an Advanced fold (website domain,
+  // startup & display, the independent switch, overrides / storage / alerts /
+  // permissions / ledger, then the read-only manifest). The payload that feeds
+  // the limits also feeds the card and the manifest: ONE request, answered
+  // again after every save. The page keeps no state the server lacks: the tab
+  // loads from the server on mount and after each save, and a dirty form is
+  // dropped only by "Discard changes". Returns { detach, refresh }.
 
-  function mountAppConfig(name, root, foot) {
-    const app = apps.list.find(a => a.name === name);
-    if (!app) return;
-    const auth = app.auth || {};
-    const origin = location.origin;
-    const access = accessOf(app);
-    const srf = (app.surfaces && typeof app.surfaces === 'object') ? app.surfaces : {};
-    const srfPub = (srf.public && typeof srf.public === 'object') ? srf.public : {};
-    const landing = typeof srfPub.landing === 'string' ? srfPub.landing : '';
-    const extraApi = Array.isArray(srfPub.api) ? srfPub.api : [];
-    const contributes = app.platformContribution !== false;
-    const mirror = isMasterMirror(app);
+  const ACL_DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+
+  function mountAccess(name, root) {
+    const appNow = () => apps.list.find((a) => a.name === name);
+    if (!appNow()) return null;
+    const url = `${location.origin}/apps/${name}/`;
+    const mirror = isMasterMirror(appNow());
+    const landingOf = (a) => { const p = a?.surfaces?.public; return p && typeof p.landing === 'string' ? p.landing : ''; };
+    const extraApiOf = (a) => { const p = a?.surfaces?.public; return p && Array.isArray(p.api) ? p.api : []; };
+
+    let P = null;            // the last app:spend:app payload
+    let level = 'private';   // the access level in the form (not yet saved)
+    let dirty = false;       // the access form differs from the server
+    let saving = false;      // app:configSaved also answers the instant toggles
+    let info = null;         // app:accessInfo (the server-derived public picture)
+    let accounts = null;     // app:emailAccounts
+    let formSig = '';        // what the form was last drawn from
+    let status = { text: '', cls: '' };
+    let rawText = null;      // the manifest.json text once asked for
+    let rawShown = false;
+    let rawPending = false;
+    let gone = false;
+
+    const q = (sel) => root.querySelector(sel);
+    const sigOf = (a) => JSON.stringify([accessOf(a), (a.auth || {}).sender || '', a.domain || '', a.platformContribution !== false]);
 
     const row = (id, label, desc, checked) => `
       <div class="vc-row"><div class="t"><b>${escHtml(label)}</b><span>${desc}</span></div>
         <label class="app-menu-switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="app-menu-switch-track"><span class="app-menu-switch-thumb"></span></span></label>
       </div>`;
-    const url = `${origin}/apps/${name}/`;
-
     const toggle = (cls, label, desc, checked) => `
       <div class="vc-row"><label class="app-menu-toggle-row" style="display:flex;align-items:center;gap:12px;width:100%;cursor:pointer">
         <span class="app-menu-item-text t"><b>${escHtml(label)}</b><span>${desc}</span></span>
         <span class="app-menu-switch"><input type="checkbox" class="${cls}" ${checked ? 'checked' : ''}><span class="app-menu-switch-track"><span class="app-menu-switch-thumb"></span></span></span>
       </label></div>`;
 
-    root.innerHTML = `<div class="cfg-embed">
-          ${mirror ? `<div class="vc-callout">Published here from the master. What you set here is stored for <strong>this host</strong> only and survives the next publish; anything you leave unchanged keeps following the master.</div>` : ''}
-          <div class="vc-pane on" data-pane="startup">
-            <div><h4>Startup &amp; display</h4><p class="vc-intro">Applied at once, no save needed.</p></div>
-            <div class="vc-panel">
-              ${toggle('app-menu-autostart', 'Autostart', 'Start this app when the server boots. Turning it on starts a stopped app now.', app.autostart)}
-              ${toggle('app-menu-fullscreen', 'Full screen', 'How YOU open it from the dashboard: a chrome-free tab instead of a panel. No effect on visitors.', app.display === 'fullscreen')}
-            </div>
+    root.innerHTML = `${paneHead('Access &amp; limits', 'Who can come in, what they may spend, and how this app is exposed. Access applies on save, no restart; limits apply at once.')}
+      <div class="cfg-embed acl">
+        ${mirror ? '<div class="vc-callout">Published here from the master. What you set here is stored for <strong>this host</strong> only and survives the next publish; anything you leave unchanged keeps following the master.</div>' : ''}
+        <div class="vc-panel acl-card" data-acl="card"><div class="vc-row col"><span class="vc-hint">Loading&hellip;</span></div></div>
+        <section class="acl-sec" data-acl="who"></section>
+        <section class="acl-sec" data-acl="limits">
+          <div><h4>Limits</h4><p class="vc-intro">What this app may spend: one profile, stored on this host outside the app folder.</p></div>
+          <div data-acl="limits-body"></div>
+        </section>
+        <details class="acl-adv" data-acl="adv">
+          <summary>Advanced</summary>
+          <div class="acl-adv-body">
+            <section class="acl-sec" data-acl="app-set"></section>
+            <section class="acl-sec" data-acl="policy-adv"></section>
+            <section class="acl-sec" data-acl="manifest"></section>
           </div>
-
-          <div class="vc-pane on" data-pane="access">
-            <div><h4>Access</h4><p class="vc-intro">Who can reach this app. One decision; everything else follows from it. Applies on save, no restart.</p></div>
-            <div class="vc-seg" id="cfgLevel" role="radiogroup">
-              <button type="button" data-level="private" class="${access.level === 'private' ? 'on' : ''}"><b>Private</b><span>Only you, from the dashboard.</span></button>
-              <button type="button" data-level="users" class="${access.level === 'users' ? 'on' : ''}"><b>Users</b><span>Reachable from the internet; visitors must sign in.</span></button>
-              <button type="button" data-level="open" class="${access.level === 'open' ? 'on' : ''}"><b>Open</b><span>Whole app reachable by anyone, no login.</span></button>
-            </div>
-
-            <div id="cfgPublic" class="cfg-stack" style="display:${access.level === 'private' ? 'none' : ''}">
-              <div class="vc-panel">
-                <div class="vc-ph"><span class="vc-lbl">public url</span><span class="right" id="cfgBaseSrc">&hellip;</span></div>
-                <div class="vc-row col">
-                  <div class="vc-url"><span id="cfgEntryUrl">${escHtml(url)}</span><button class="app-config-copy" type="button">Copy</button></div>
-                  <div class="vc-hint" id="cfgBaseHint">Reading the platform&rsquo;s external address&hellip;</div>
-                </div>
-                <div class="vc-row col" id="cfgMiniRow" style="display:none">
-                  <div class="vc-url"><span id="cfgMiniUrl"></span><button class="app-config-copy" type="button">Copy</button></div>
-                  <div class="vc-hint">What the bot&rsquo;s mini-app button opens. Telegram always uses the platform address, never a custom domain.</div>
-                </div>
-                <div class="vc-row col">
-                  <span class="vc-lbl">reachable without the vistaclair login</span>
-                  <div class="vc-paths" id="cfgPaths"><span class="vc-hint">&hellip;</span></div>
-                  <div class="vc-hint" id="cfgReach"></div>
-                </div>
-              </div>
-              <div id="cfgAccessWarn"></div>
-            </div>
-
-            <div id="cfgPrivate" class="vc-panel" style="display:${access.level === 'private' ? 'block' : 'none'}">
-              <div class="vc-row col"><div class="vc-hint">Nothing is reachable without the Vistaclair login. Bots, cron and Horst still work — they run inside the platform. Choose <strong>Users</strong> when people other than you should use it (from a browser, a Telegram or WhatsApp mini-app, or a custom domain).</div></div>
-            </div>
-
-            <div id="cfgUsers" class="cfg-stack" style="display:${access.level === 'users' ? '' : 'none'}">
-              <div class="vc-panel">
-                <div class="vc-ph"><span class="vc-lbl">login channels</span></div>
-                ${row('cfgAuthTelegram', 'Telegram', 'Telegram mini-app (initData) and the bot <code>/link</code> code.', !!auth.telegram)}
-                ${row('cfgAuthWhatsapp', 'WhatsApp', 'WhatsApp users sign in through the bot <code>/link</code> code (there is no WhatsApp mini-app).', !!auth.whatsapp)}
-                ${row('cfgAuthEmail', 'Email', 'Email + password accounts with verification. Needs an email account in Setup.', !!auth.email)}
-                <div id="cfgSenderWrap" class="vc-sub-row" style="display:${auth.email ? 'flex' : 'none'}">
-                  <div class="vc-field"><label for="cfgSender">verification sender</label><select id="cfgSender" class="vc-inp app-config-select"><option value="">Loading…</option></select></div>
-                  <div class="vc-hint">Email account used to send verification links.</div>
-                </div>
-              </div>
-              <div class="vc-panel">
-                <div class="vc-ph"><span class="vc-lbl">licence</span></div>
-                <div class="vc-row col">
-                  ${typeof auth.license === 'object' && auth.license
-                    ? `<div class="vc-hint">Licence <strong>${escHtml(auth.license.product || '')}</strong> with a tier map &mdash; configured in <code>manifest.json</code> (edit it there; this console won't touch it).</div>`
-                    : `<div class="vc-field"><label for="cfgLicense">product slug</label><input type="text" id="cfgLicense" class="vc-inp" placeholder="e.g. buddy — product/family slug on the licence server" value="${escHtml(typeof auth.license === 'string' ? auth.license : '')}"></div>
-                  <div class="vc-hint">Users must claim a valid licence key before using the app's routes. Tier features and a free tier go in <code>manifest.json</code>'s <code>auth.license</code> object form. Empty = off. Takes effect on app restart.</div>`}
-                </div>
-              </div>
-            </div>
-
-            <div id="cfgOpen" class="cfg-stack" style="display:${access.level === 'open' ? '' : 'none'}">
-              <div class="vc-callout warn">
-                <p>&#9888; Anyone with the URL reaches every route and file of this app. There is no login and no user identity.</p>
-                <p>On save the owner services &mdash; <strong>email, calendar, Google, Telegram, WhatsApp, other apps, Horst</strong> &mdash; are revoked for this app so a bug can't reach your data. Re-grant any of them in <strong>Spend &amp; permissions</strong>; changes apply on restart.</p>
-                <p>An app with a bot or users must not be open: choose <strong>Users</strong> instead.</p>
-              </div>
-            </div>
-
-          </div>
-
-          <div class="vc-pane on" data-pane="horst">
-            <div><h4>Horst &amp; platform</h4><p class="vc-intro">Whether the resident agent and other apps can see this app.</p></div>
-            <div class="vc-panel">
-              ${row('cfgContribute', 'Platform contribution', 'Horst can see and use this app: tools, events, docs, approvals. Other apps may call its exposed tools.', contributes)}
-            </div>
-            <div id="cfgContributeWarn" class="vc-callout bad" style="display:${contributes ? 'none' : 'block'}">
-              This app is <strong>independent</strong>: invisible to Horst &mdash; no tools in the platform union, no events on the bus, no APP.md in his digest, no governance. Other apps cannot call its tools either.
-            </div>
-          </div>
-
-          <div class="vc-pane on" data-pane="domain">
-            <div><h4>Website domain</h4><p class="vc-intro">The address people type in a browser for this app. You run the reverse proxy (nginx); the platform records the domain and hands out its links. The Telegram mini-app is not affected.</p></div>
-            <div id="cfgDomainFleet" class="vc-callout" style="display:none"></div>
-            <div id="cfgDomainOff" class="vc-callout" style="display:${access.level === 'private' ? 'block' : 'none'}">A <strong>Private</strong> app is only reachable through the Vistaclair login, so a website domain cannot serve it. Choose <strong>Users</strong> or <strong>Open</strong> under Access above first.</div>
-            <div class="vc-panel">
-              <div class="vc-row col">
-                <div class="vc-field"><label for="cfgDomain">website domain</label><input type="text" id="cfgDomain" class="vc-inp" placeholder="e.g. app.example.com — empty = none" value="${escHtml(app.domain || '')}" autocomplete="off" spellcheck="false" ${access.level === 'private' ? 'disabled' : ''}></div>
-                <div class="vc-hint" id="cfgDomainHint">Hostname only. ${mirror ? 'Stored for <strong>this host</strong> — the next publish keeps it.' : 'Stored on this host.'}</div>
-              </div>
-              <div id="cfgDomainOut" style="display:none">
-                <div class="vc-row col">
-                  <span class="vc-lbl">website</span>
-                  <div class="vc-url"><span id="cfgWebsiteUrl"></span><button class="app-config-copy" type="button">Copy</button></div>
-                  <div class="vc-hint" id="cfgWebsiteHint"></div>
-                </div>
-                <div class="vc-row col">
-                  <span class="vc-lbl">nginx for this host</span>
-                  <code class="vc-code" id="cfgNginx"></code>
-                  <div><button class="vc-btn app-config-copy-nginx" type="button">Copy nginx block</button> <button class="vc-btn" id="cfgDomainCheck" type="button">Check</button></div>
-                  <div class="vc-hint" id="cfgDomainCheckOut"></div>
-                </div>
-              </div>
-              <div class="vc-row col">
-                <details><summary class="vc-hint">Details</summary>
-                  <div class="vc-hint">Visitors via this domain carry no Vistaclair login cookie &mdash; that is why only Users and Open apps can be served there. <code>https://&lt;domain&gt;/</code> lands on the app&rsquo;s entry page on its own; nothing else to configure.</div>
-                  <div class="vc-hint">The app is then served from <strong>two origins</strong> &mdash; this domain and the platform&rsquo;s own address under <code>/apps/${escHtml(name)}/</code>. Sessions, <code>localStorage</code> and cookies do not carry across them.</div>
-                  <div class="vc-hint">An app that runs its own listener (a game server, a media port) maps that port in nginx too &mdash; the block above only covers <code>/apps/${escHtml(name)}/</code>.</div>
-                </details>
-              </div>
-            </div>
-            <div id="cfgDomainWarn" class="vc-callout warn" style="display:none"></div>
-          </div>
-
+        </details>
       </div>`;
-    // The save bar sits in the modal's footer (`foot`), outside the scroll.
-    foot.innerHTML = '<span class="status app-config-status">Access, Horst &amp; domain are saved together</span><span class="sp"></span><button class="vc-btn ghost app-config-cancel">Discard changes</button><button class="vc-btn signal app-config-save">Save configuration</button>';
-    foot.style.display = '';
-    const modal = root;
-    const detach = () => {
-      apps._onEmailAccounts = null; apps._onAccessInfo = null; apps._onDomainCheck = null; apps._onConfigSaved = null; apps._onConfigError = null;
-      foot.innerHTML = ''; foot.style.display = 'none';
+
+    // --- status line (one text, shown by every save bar of the tab) -----------
+    const setStatus = (text, cls) => {
+      status = { text, cls: cls || '' };
+      root.querySelectorAll('[data-acl-status]').forEach((el) => { el.textContent = text; el.className = `acl-status${cls ? ' ' + cls : ''}`; });
     };
-    // Discard: render again from the server's state (apps.list).
-    foot.querySelector('.app-config-cancel').addEventListener('click', () => { detach(); mountAppConfig(name, root, foot); });
-
-    // Sections are stacked; "showing" one scrolls it into view.
-    const showPane = (key) => { modal.querySelector(`.vc-pane[data-pane="${key}"]`)?.scrollIntoView({ block: 'start' }); };
-
-    // Startup & display apply at once (no save), with the applied badge.
-    const applied = (row, text) => {
-      row.classList.remove('app-menu-applied');
-      void row.offsetWidth; // restart the animation
-      row.classList.add('app-menu-applied');
-      let badge = row.querySelector('.app-menu-applied-badge');
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'app-menu-applied-badge';
-        row.querySelector('.app-menu-item-text').appendChild(badge);
-      }
-      badge.textContent = text;
-      badge.classList.remove('show');
-      void badge.offsetWidth;
-      badge.classList.add('show');
+    const markDirty = () => {
+      if (dirty) return;
+      dirty = true;
+      setStatus('unsaved changes', 'dirty');
+      root.querySelectorAll('[data-acl-discard]').forEach((b) => { b.disabled = false; });
     };
-    modal.querySelector('.app-menu-fullscreen').addEventListener('change', (e) => {
-      const on = e.target.checked;
-      sendWs({ type: 'app:setConfig', name, display: on ? 'fullscreen' : 'inline' });
-      applied(e.target.closest('.app-menu-toggle-row'), on ? 'Opens full screen' : 'Opens in a panel');
-    });
-    modal.querySelector('.app-menu-autostart').addEventListener('change', (e) => {
-      const on = e.target.checked;
-      sendWs({ type: 'app:setAutostart', name, autostart: on });
-      applied(e.target.closest('.app-menu-toggle-row'), on ? 'Autostart on' : 'Autostart off');
-    });
 
-    const status = foot.querySelector('.app-config-status');
-    let dirty = false;
-    let saving = false;   // app:configSaved also answers the instant toggles above
-    const markDirty = (e) => {
-      if (e && e.target && e.target.closest && e.target.closest('[data-pane="startup"]')) return;
-      if (dirty) return; dirty = true; status.textContent = 'unsaved changes'; status.className = 'status app-config-status dirty';
+    // --- the summary card -----------------------------------------------------
+    const renderCard = () => {
+      const el = q('[data-acl="card"]');
+      if (!P || !P.card) return;
+      const c = P.card, w = c.who, pr = c.protection;
+      const line = (k, v) => `<div class="vc-row acl-line"><span class="acl-k">${k}</span><div class="acl-v">${v}</div></div>`;
+      const subs = w.sites.map((s) => `<div class="acl-sub">website <b>${escHtml(s.site)}</b> on port ${escHtml(s.port == null ? '?' : s.port)}${s.domain ? ` &middot; <code>${escHtml(s.domain)}</code>` : ''}</div>`);
+      if (w.domain) subs.push(`<div class="acl-sub">app domain <code>${escHtml(w.domain)}</code></div>`);
+      const cur = pr.override || 'default';
+      const prot = ['default', 'local', 'deployed'].map((m) => `<button type="button" data-acl-prot="${m}" class="${cur === m ? 'on' : ''}">${m === 'default' ? `Server default (currently ${escHtml(pr.hostLabel)})` : m === 'local' ? 'Local' : 'Deployed'}</button>`).join('');
+      el.innerHTML = line('Who can come in', `<b>${escHtml(w.text)}</b>${subs.join('')}`)
+        + line('What their AI may do', `<b>${escHtml(c.ai.text)}</b>${c.ai.limited ? '' : `<div class="acl-sub">the app declares: ${escHtml(c.ai.declared)}</div>`}`)
+        + line('Protection', `<b>${escHtml(pr.label)}</b><div class="acl-seg" role="radiogroup">${prot}</div><div class="acl-sub">${escHtml(pr.why)}</div>`)
+        + (c.licences ? line('Licences', escHtml(c.licences)) : '');
     };
-    const form = modal.querySelector('.cfg-embed');
-    form.addEventListener('input', markDirty);
-    form.addEventListener('change', markDirty);
 
-    // --- Access level state ---
-    let level = access.level;
-    const chan = {
-      telegram: modal.querySelector('#cfgAuthTelegram'),
-      whatsapp: modal.querySelector('#cfgAuthWhatsapp'),
-      email: modal.querySelector('#cfgAuthEmail'),
+    // --- the manifest (read-only; raw JSON on request) ------------------------
+    const renderManifest = () => {
+      const el = q('[data-acl="manifest"]');
+      if (!P) return;
+      const standalone = appNow()?.standalone === true;
+      const groups = (P.manifestView || []).map((g) => `<div class="acl-mf-group"><div class="acl-mf-title">${escHtml(g.title)}</div>${g.rows.map((r) => `<div class="acl-mf-row"><span class="acl-mf-k" title="${escHtml(r.key)}">${escHtml(r.label)}</span><span class="acl-mf-v">${escHtml(r.text)}</span></div>`).join('')}</div>`).join('');
+      el.innerHTML = `<div><h4>Manifest</h4><p class="vc-intro">What the app declares about itself, in plain words. Read-only: ask AI to change it.</p></div>
+        <div class="vc-panel">
+          <div class="vc-ph"><span class="vc-lbl">manifest.json</span><span class="right"><button class="vc-btn ghost sm" type="button" data-acl-raw>${rawShown ? 'Hide raw JSON' : 'Show raw JSON'}</button> <button class="vc-btn sm" type="button" data-acl-change${standalone ? ' disabled' : ''} title="${standalone ? 'Standalone apps are changed outside the platform' : 'Start a change session with AI'}">Change with AI</button></span></div>
+          <div class="vc-row col">${groups || '<span class="vc-hint">The manifest declares nothing.</span>'}
+            <pre class="acl-raw" data-acl-rawpre${rawShown ? '' : ' hidden'}>${rawPending ? 'Loading…' : rawText == null ? '' : escHtml(rawText)}</pre>
+          </div>
+        </div>`;
     };
-    const channelsOn = () => Object.keys(chan).filter((k) => chan[k].checked);
-    const domainInput = modal.querySelector('#cfgDomain');
-    const domainWarn = modal.querySelector('#cfgDomainWarn');
 
-    // The server's derived public picture (app:accessInfo → app-manager
-    // .accessInfo → surfaces.js). Null until it arrives; every render falls
-    // back to this browser's origin and says which it is showing.
-    let info = null;
+    apps._onFileContent = (msg) => {
+      if (gone || msg.appName !== name || msg.path !== 'manifest.json') return;
+      rawPending = false;
+      let text = typeof msg.content === 'string' ? msg.content : '';
+      try { text = JSON.stringify(JSON.parse(text), null, 2); } catch { /* shown as stored */ }
+      rawText = text || '(empty)';
+      const pre = q('[data-acl-rawpre]');
+      if (pre) pre.textContent = rawText;
+    };
+
+    // --- spend-admin's policy half (limits + the Advanced policy sections) ----
+    let detachPolicy = null;
+    if (window.spendAdmin?.mountPolicy) {
+      detachPolicy = window.spendAdmin.mountPolicy(name, q('[data-acl="limits-body"]'), {
+        embedded: true,
+        advanced: q('[data-acl="policy-adv"]'),
+        onApp: (payload) => { P = payload; renderCard(); renderManifest(); },
+        onError: () => { if (P) renderCard(); },   // a refused protection change: give the buttons back
+      });
+    } else {
+      q('[data-acl="limits-body"]').innerHTML = '<div class="vc-hint">Spend admin is not loaded.</div>';
+    }
+
+    // --- who can come in + this app (drawn from apps.list, redrawn on discard) -
+    const whoHtml = (app, access, auth) => `
+      <div><h4>Who can come in</h4><p class="vc-intro">One decision; everything else follows from it. Applies on save, no restart.</p></div>
+      <div class="vc-seg" id="cfgLevel" role="radiogroup">
+        <button type="button" data-level="private" class="${access.level === 'private' ? 'on' : ''}"><b>${LEVEL_WORD.private}</b><span>Only you, from the dashboard.</span></button>
+        <button type="button" data-level="users" class="${access.level === 'users' ? 'on' : ''}"><b>${LEVEL_WORD.users}</b><span>Reachable from the internet; visitors must sign in.</span></button>
+        <button type="button" data-level="open" class="${access.level === 'open' ? 'on' : ''}"><b>${LEVEL_WORD.open}</b><span>Whole app reachable by anyone, no login.</span></button>
+      </div>
+
+      <div id="cfgPublic" class="cfg-stack" style="display:${access.level === 'private' ? 'none' : ''}">
+        <details class="acl-reach"><summary>Addresses and what is reachable without the login</summary>
+          <div class="vc-panel">
+            <div class="vc-ph"><span class="vc-lbl">public url</span><span class="right" id="cfgBaseSrc">&hellip;</span></div>
+            <div class="vc-row col">
+              <div class="vc-url"><span id="cfgEntryUrl">${escHtml(url)}</span><button class="app-config-copy" type="button">Copy</button></div>
+              <div class="vc-hint" id="cfgBaseHint">Reading the platform&rsquo;s external address&hellip;</div>
+            </div>
+            <div class="vc-row col" id="cfgMiniRow" style="display:none">
+              <div class="vc-url"><span id="cfgMiniUrl"></span><button class="app-config-copy" type="button">Copy</button></div>
+              <div class="vc-hint">What the bot&rsquo;s mini-app button opens. Telegram always uses the platform address, never a custom domain.</div>
+            </div>
+            <div class="vc-row col">
+              <span class="vc-lbl">reachable without the vistaclair login</span>
+              <div class="vc-paths" id="cfgPaths"><span class="vc-hint">&hellip;</span></div>
+              <div class="vc-hint" id="cfgReach"></div>
+            </div>
+          </div>
+        </details>
+        <div id="cfgAccessWarn"></div>
+      </div>
+
+      <div id="cfgPrivate" class="vc-panel" style="display:${access.level === 'private' ? 'block' : 'none'}">
+        <div class="vc-row col"><div class="vc-hint">Nothing is reachable without the Vistaclair login. Bots, cron and Horst still work &mdash; they run inside the platform. Choose <strong>${LEVEL_WORD.users}</strong> when people other than you should use it (from a browser, a Telegram or WhatsApp mini-app, or a custom domain). Saving <strong>${LEVEL_WORD.private}</strong> turns every login channel off.</div></div>
+      </div>
+
+      <div id="cfgUsers" class="cfg-stack" style="display:${access.level === 'users' ? '' : 'none'}">
+        <div class="vc-panel">
+          <div class="vc-ph"><span class="vc-lbl">login channels</span></div>
+          ${row('cfgAuthTelegram', 'Telegram', 'Telegram mini-app (initData) and the bot <code>/link</code> code.', !!auth.telegram)}
+          ${row('cfgAuthWhatsapp', 'WhatsApp', 'WhatsApp users sign in through the bot <code>/link</code> code (there is no WhatsApp mini-app).', !!auth.whatsapp)}
+          ${row('cfgAuthEmail', 'Email', 'Email + password accounts with verification. Needs an email account in Setup.', !!auth.email)}
+          <div id="cfgSenderWrap" class="vc-sub-row" style="display:${auth.email ? 'flex' : 'none'}">
+            <div class="vc-field"><label for="cfgSender">verification sender</label><select id="cfgSender" class="vc-inp app-config-select"><option value="">Loading…</option></select></div>
+            <div class="vc-hint">Email account used to send verification links.</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="cfgOpen" class="cfg-stack" style="display:${access.level === 'open' ? '' : 'none'}">
+        <div class="vc-callout warn">
+          <p>&#9888; Anyone with the URL reaches every route and file of this app. There is no login and no user identity.</p>
+          <p>On save the owner services &mdash; <strong>email, calendar, Google, Telegram, WhatsApp, other apps, Horst</strong> &mdash; are revoked for this app so a bug can't reach your data. Re-grant any of them under <strong>Permissions</strong> (Advanced); changes apply on restart.</p>
+          <p>An app with a bot or sign-in users must not be open to everyone: choose <strong>${LEVEL_WORD.users}</strong> instead.</p>
+        </div>
+      </div>
+
+      <div class="acl-save"><span class="acl-status" data-acl-status></span><span class="sp"></span><button class="vc-btn ghost" type="button" data-acl-discard disabled>Discard changes</button><button class="vc-btn signal" type="button" data-acl-save>Save</button></div>`;
+
+    const appSetHtml = (app, access) => {
+      const independent = app.platformContribution === false;
+      const hasSites = !!app.sites && typeof app.sites === 'object' && Object.keys(app.sites).length > 0;
+      return `
+      <div><h4>This app</h4><p class="vc-intro">Autostart and full screen apply at once. The website domain and the independent switch are saved together with Who can come in.</p></div>
+      <div class="vc-panel">
+        ${toggle('app-menu-autostart', 'Autostart', 'Start this app when the server boots. Turning it on starts a stopped app now.', app.autostart)}
+        ${toggle('app-menu-fullscreen', 'Full screen', 'How YOU open it from the dashboard: a chrome-free tab instead of a panel. No effect on visitors.', app.display === 'fullscreen')}
+        ${row('cfgIndependent', 'Independent', 'Hide this app from Horst and the platform: no tools in the platform union, no events on the bus, no APP.md in his digest, no governance. Other apps cannot call its tools either.', independent)}
+      </div>
+      <div id="cfgContributeWarn" class="vc-callout bad" style="display:${independent ? 'block' : 'none'}">
+        This app is <strong>independent</strong>: invisible to Horst &mdash; no tools in the platform union, no events on the bus, no APP.md in his digest, no governance. Other apps cannot call its tools either.
+      </div>
+
+      <div><h4>Website domain</h4><p class="vc-intro">The address people type in a browser for this app. You run the reverse proxy (nginx); the platform records the domain and hands out its links. The Telegram mini-app is not affected.${hasSites ? ' The domains of the app&rsquo;s own websites are edited in the <strong>Sites</strong> tab.' : ''}</p></div>
+      <div id="cfgDomainFleet" class="vc-callout" style="display:none"></div>
+      <div id="cfgDomainOff" class="vc-callout" style="display:${access.level === 'private' ? 'block' : 'none'}">An app that is <strong>${LEVEL_WORD.private}</strong> is only reachable through the Vistaclair login, so a website domain cannot serve it. Choose <strong>${LEVEL_WORD.users}</strong> or <strong>${LEVEL_WORD.open}</strong> under Who can come in first.</div>
+      <div class="vc-panel">
+        <div class="vc-row col">
+          <div class="vc-field"><label for="cfgDomain">website domain</label><input type="text" id="cfgDomain" class="vc-inp" placeholder="e.g. app.example.com — empty = none" value="${escHtml(app.domain || '')}" autocomplete="off" spellcheck="false" ${access.level === 'private' ? 'disabled' : ''}></div>
+          <div class="vc-hint" id="cfgDomainHint">Hostname only. ${mirror ? 'Stored for <strong>this host</strong> — the next publish keeps it.' : 'Stored on this host.'}</div>
+        </div>
+        <div id="cfgDomainOut" style="display:none">
+          <div class="vc-row col">
+            <span class="vc-lbl">website</span>
+            <div class="vc-url"><span id="cfgWebsiteUrl"></span><button class="app-config-copy" type="button">Copy</button></div>
+            <div class="vc-hint" id="cfgWebsiteHint"></div>
+          </div>
+          <div class="vc-row col">
+            <span class="vc-lbl">nginx for this host</span>
+            <code class="vc-code" id="cfgNginx"></code>
+            <div><button class="vc-btn app-config-copy-nginx" type="button">Copy nginx block</button> <button class="vc-btn" id="cfgDomainCheck" type="button">Check</button></div>
+            <div class="vc-hint" id="cfgDomainCheckOut"></div>
+          </div>
+        </div>
+        <div class="vc-row col">
+          <details><summary class="vc-hint">Details</summary>
+            <div class="vc-hint">Visitors via this domain carry no Vistaclair login cookie &mdash; that is why only apps open to people who sign in or to everyone can be served there. <code>https://&lt;domain&gt;/</code> lands on the app&rsquo;s entry page on its own; nothing else to configure.</div>
+            <div class="vc-hint">The app is then served from <strong>two origins</strong> &mdash; this domain and the platform&rsquo;s own address under <code>/apps/${escHtml(name)}/</code>. Sessions, <code>localStorage</code> and cookies do not carry across them.</div>
+            <div class="vc-hint">An app that runs its own listener (a game server, a media port) maps that port in nginx too &mdash; the block above only covers <code>/apps/${escHtml(name)}/</code>.</div>
+          </details>
+        </div>
+      </div>
+      <div id="cfgDomainWarn" class="vc-callout warn" style="display:none"></div>
+      <div class="acl-save"><span class="acl-status" data-acl-status></span><span class="sp"></span><button class="vc-btn ghost" type="button" data-acl-discard disabled>Discard changes</button><button class="vc-btn signal" type="button" data-acl-save>Save</button></div>`;
+    };
+
+    // The server's derived public picture lands asynchronously; reopening the
+    // tab asks again, nothing is cached in the client.
+    const BASE_LABEL = { domain: 'custom domain', 'public-url': 'platform public url' };
+    const BASE_HINT = {
+      domain: () => `Recorded custom domain &mdash; your reverse proxy maps it onto <code>/apps/${escHtml(name)}/</code>. See <strong>Website domain</strong> under Advanced for the nginx block.`,
+      'public-url': () => 'The platform&rsquo;s external address, set once in <strong>Setup &rarr; Telegram</strong>. Everything the platform hands out &mdash; bot links, the mini-app, verification emails &mdash; is built from it.',
+      none: () => 'No external address is configured, so this is the origin <em>you</em> are using right now &mdash; it may not be reachable from the internet. Set one in <strong>Setup &rarr; Telegram</strong>, or record a custom domain.',
+    };
+    const chanBox = () => ({ telegram: q('#cfgAuthTelegram'), whatsapp: q('#cfgAuthWhatsapp'), email: q('#cfgAuthEmail') });
+    const channelsOn = () => { const c = chanBox(); return Object.keys(c).filter((k) => c[k] && c[k].checked); };
+    const typedDomain = () => (q('#cfgDomain')?.value || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
     const updateReach = () => {
+      const app = appNow();
+      if (!app || !q('#cfgReach')) return;
       const on = channelsOn();
       const lines = [];
       if (level === 'open') {
         lines.push('Every file and every route of this app is served to anyone. There is no user identity, so no route can tell callers apart.');
       } else {
-        if (!app.hasEntryPage && !landing) lines.push(`<span style="color:var(--vcp-warn)">&#9888; <code>public/app.html</code> does not exist yet &mdash; app users have no entry page, so the app root stays owner-gated until it does.</span>`);
+        const landing = landingOf(app);
+        if (!app.hasEntryPage && !landing) lines.push('<span style="color:var(--vcp-warn)">&#9888; <code>public/app.html</code> does not exist yet &mdash; app users have no entry page, so the app root stays owner-gated until it does.</span>');
         lines.push(`Anonymous visitors at the root are sent to <code>${escHtml(landing || 'app.html')}</code>${landing ? ' (declared landing page)' : ''}.`);
-        lines.push(`Every <code>/api/*</code> route needs a signed-in user (${on.length ? escHtml(on.join(', ')) : 'no channel yet'}) except <code>/api/app/pub/*</code>${extraApi.length ? ' and ' + extraApi.map((p) => `<code>${escHtml(p)}</code>`).join(', ') : ''}.`);
+        const api = extraApiOf(app);
+        lines.push(`Every <code>/api/*</code> route needs a signed-in user (${on.length ? escHtml(on.join(', ')) : 'no channel yet'}) except <code>/api/app/pub/*</code>${api.length ? ' and ' + api.map((p) => `<code>${escHtml(p)}</code>`).join(', ') : ''}.`);
       }
-      lines.push('Bots, cron, Horst and the dashboard keep the full platform; only what you revoke in Spend &amp; permissions is taken away.');
-      modal.querySelector('#cfgReach').innerHTML = lines.join('<br>');
+      lines.push('Bots, cron, Horst and the dashboard keep the full platform; only what you revoke under Permissions (Advanced) is taken away.');
+      q('#cfgReach').innerHTML = lines.join('<br>');
     };
 
-    // --- Website domain: one field; the URL, nginx block and Check under it.
-    // The snippet and the landing URL are server-built (accessInfo), for the
-    // SAVED domain — an edited, unsaved value only shows its would-be URL.
-    const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
-    const typedDomain = () => domainInput.value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    function renderDomain() {
+    // Website domain: the URL, nginx block and Check under one field. The
+    // snippet is server-built (accessInfo) for the SAVED domain; an edited,
+    // unsaved value only shows its would-be URL.
+    const renderDomain = () => {
+      if (!q('#cfgDomain')) return;
       const off = level === 'private';
-      domainInput.disabled = off;
-      modal.querySelector('#cfgDomainOff').style.display = off ? 'block' : 'none';
+      q('#cfgDomain').disabled = off;
+      q('#cfgDomainOff').style.display = off ? 'block' : 'none';
       const d = typedDomain();
-      const valid = !d || DOMAIN_RE.test(d);
-      modal.querySelector('#cfgDomainHint').innerHTML = valid
+      const valid = !d || ACL_DOMAIN_RE.test(d);
+      q('#cfgDomainHint').innerHTML = valid
         ? `Hostname only. ${mirror ? 'Stored for <strong>this host</strong> &mdash; the next publish keeps it.' : 'Stored on this host.'}`
-        : `<span style="color:var(--vcp-warn)">&#9888; Not a hostname &mdash; e.g. <code>app.example.com</code>, no path or port.</span>`;
-      const out = modal.querySelector('#cfgDomainOut');
+        : '<span style="color:var(--vcp-warn)">&#9888; Not a hostname &mdash; e.g. <code>app.example.com</code>, no path or port.</span>';
+      const out = q('#cfgDomainOut');
       out.style.display = !off && d && valid ? '' : 'none';
       if (off || !d || !valid) return;
       const saved = info && info.domain === d;
-      const entry = saved && info.websiteUrl ? info.websiteUrl : `https://${d}/`;
-      modal.querySelector('#cfgWebsiteUrl').textContent = entry;
+      q('#cfgWebsiteUrl').textContent = saved && info.websiteUrl ? info.websiteUrl : `https://${d}/`;
       const mini = info && info.miniAppUrl;
-      modal.querySelector('#cfgWebsiteHint').innerHTML = (saved ? '' : 'Unsaved &mdash; save to record it. ')
+      q('#cfgWebsiteHint').innerHTML = (saved ? '' : 'Unsaved &mdash; save to record it. ')
         + `<code>https://${escHtml(d)}/</code> lands on the entry page by itself. `
         + (mini ? `The Telegram mini-app stays on <code>${escHtml(mini)}</code>.` : 'The Telegram mini-app keeps the platform address.');
       const nginx = (info && info.nginx ? info.nginx : '').replace(/server_name [^;]*;/, `server_name ${d};`);
-      modal.querySelector('#cfgNginx').textContent = nginx || '…';
-    }
+      q('#cfgNginx').textContent = nginx || '…';
+    };
 
-    // Master side of a published app: each slave sets its own domain (per-host
-    // config) and reports it in the fleet snapshot, so say where it lives.
+    // Master side of a published app: each slave sets its own domain.
     const renderDomainFleet = () => {
-      const el = modal.querySelector('#cfgDomainFleet');
+      const el = q('#cfgDomainFleet');
+      if (!el) return;
       const ri = remoteInfo(name);
       if (!ri || !ri.rows.length) { el.style.display = 'none'; return; }
       const fleet = window.publishModule?.state?.fleet || [];
@@ -8507,37 +8465,25 @@
         return `<p>Runs on slave <strong>${escHtml(r.peer)}</strong> &mdash; its website domain: ${val}.</p>`;
       });
       el.innerHTML = lines.join('')
-        + `<p>The field below is <strong>this host&rsquo;s</strong>. A slave&rsquo;s domain is set in that slave&rsquo;s own app settings (Config) (Setup &rarr; Remote &rarr; Access opens its dashboard) and its nginx points at the slave.</p>`;
+        + '<p>The field below is <strong>this host&rsquo;s</strong>. A slave&rsquo;s domain is set in that slave&rsquo;s own app settings (Access &amp; limits) (Setup &rarr; Remote &rarr; Access opens its dashboard) and its nginx points at the slave.</p>';
       el.style.display = 'block';
     };
 
-    // --- Public URL block: the one place an admin reads what to map ---------
-    const BASE_LABEL = {
-      domain: 'custom domain',
-      'public-url': 'platform public url',
-    };
-    const BASE_HINT = {
-      domain: () => `Recorded custom domain &mdash; your reverse proxy maps it onto <code>/apps/${escHtml(name)}/</code>. See <strong>Website domain</strong> for the nginx block.`,
-      'public-url': () => 'The platform&rsquo;s external address, set once in <strong>Setup &rarr; Telegram</strong>. Everything the platform hands out &mdash; bot links, the mini-app, verification emails &mdash; is built from it.',
-      none: () => 'No external address is configured, so this is the origin <em>you</em> are using right now &mdash; it may not be reachable from the internet. Set one in <strong>Setup &rarr; Telegram</strong>, or record a custom domain.',
-    };
     const renderPublic = () => {
-      const wrap = modal.querySelector('#cfgPublic');
+      const wrap = q('#cfgPublic');
+      if (!wrap) return;
       wrap.style.display = level === 'private' ? 'none' : '';
-      if (level === 'private') return;
-
+      if (level === 'private') { renderDomain(); return; }
       const src = info && info.baseSource ? info.baseSource : 'none';
-      modal.querySelector('#cfgBaseSrc').textContent = info ? (BASE_LABEL[src] || 'this browser’s origin') : '…';
-      modal.querySelector('#cfgEntryUrl').textContent = (info && info.entryUrl) || url;
-      modal.querySelector('#cfgBaseHint').innerHTML = info ? BASE_HINT[src]() : 'Reading the platform&rsquo;s external address&hellip;';
-
-      const miniRow = modal.querySelector('#cfgMiniRow');
-      const mini = info && info.miniAppUrl && chan.telegram.checked ? info.miniAppUrl : null;
+      q('#cfgBaseSrc').textContent = info ? (BASE_LABEL[src] || 'this browser’s origin') : '…';
+      q('#cfgEntryUrl').textContent = (info && info.entryUrl) || url;
+      q('#cfgBaseHint').innerHTML = info ? BASE_HINT[src]() : 'Reading the platform&rsquo;s external address&hellip;';
+      const miniRow = q('#cfgMiniRow');
+      const tg = chanBox().telegram;
+      const mini = info && info.miniAppUrl && tg && tg.checked ? info.miniAppUrl : null;
       miniRow.style.display = mini ? 'flex' : 'none';
-      if (mini) modal.querySelector('#cfgMiniUrl').textContent = mini;
-
-      // Paths + guard exemptions, exactly as the request path computes them.
-      const paths = modal.querySelector('#cfgPaths');
+      if (mini) q('#cfgMiniUrl').textContent = mini;
+      const paths = q('#cfgPaths');
       if (!info) { paths.innerHTML = '<span class="vc-hint">&hellip;</span>'; }
       else {
         const rows = info.paths.map((p) => `<div><code>${escHtml(p)}</code></div>`);
@@ -8546,162 +8492,228 @@
         }
         paths.innerHTML = rows.join('');
       }
-
-      // Warnings, plus the one the client alone knows: an unsaved level change
-      // means the paths above still describe the SAVED configuration.
+      // Server warnings, plus the one only the client knows: an unsaved level
+      // change means the paths above still describe the SAVED configuration.
       const notes = info ? info.warnings.slice() : [];
       if (info && info.level !== level) {
-        notes.unshift({ level: 'info', code: 'pending', text: `Showing the saved configuration (${info.level}). Save to apply “${level}”.` });
+        notes.unshift({ level: 'info', code: 'pending', text: `Showing the saved configuration (${LEVEL_WORD[info.level] || info.level}). Save to apply “${LEVEL_WORD[level]}”.` });
       }
-      modal.querySelector('#cfgAccessWarn').innerHTML = notes.length
+      q('#cfgAccessWarn').innerHTML = notes.length
         ? `<div class="vc-callout ${notes.some((n) => n.level === 'warn') ? 'warn' : ''}">${notes.map((n) => `<p>${n.level === 'warn' ? '&#9888; ' : ''}${escHtml(n.text)}</p>`).join('')}</div>`
         : '';
-
       renderDomain();
     };
     const updateDomainWarn = () => {
-      const d = domainInput.value.trim();
+      const w = q('#cfgDomainWarn');
+      if (!w) return;
+      const d = (q('#cfgDomain')?.value || '').trim();
       const show = !!d && level === 'private';
-      domainWarn.style.display = show ? 'block' : 'none';
-      if (show) domainWarn.innerHTML = `&#9888; <strong>${escHtml(d)}</strong> is set but the app is <strong>Private</strong> &mdash; visitors via that domain have no Vistaclair login and will be blocked. Choose Users or Open under Access above.`;
+      w.style.display = show ? 'block' : 'none';
+      if (show) w.innerHTML = `&#9888; <strong>${escHtml(d)}</strong> is set but the app is <strong>${LEVEL_WORD.private}</strong> &mdash; visitors via that domain have no Vistaclair login and will be blocked. Choose ${LEVEL_WORD.users} or ${LEVEL_WORD.open} under Who can come in.`;
       renderDomain();
     };
+
+    const fillSender = () => {
+      const sel = q('#cfgSender');
+      if (!sel || !accounts) return;
+      const cur = (appNow()?.auth || {}).sender || '';
+      sel.innerHTML = ['<option value="">— select —</option>']
+        .concat(accounts.map((a) => `<option value="${escHtml(a.email)}"${a.email === cur ? ' selected' : ''}>${escHtml(a.email)}</option>`)).join('');
+    };
+
+    const applied = (rowEl, text) => {
+      rowEl.classList.remove('app-menu-applied');
+      void rowEl.offsetWidth; // restart the animation
+      rowEl.classList.add('app-menu-applied');
+      let badge = rowEl.querySelector('.app-menu-applied-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'app-menu-applied-badge';
+        rowEl.querySelector('.app-menu-item-text').appendChild(badge);
+      }
+      badge.textContent = text;
+      badge.classList.remove('show');
+      void badge.offsetWidth;
+      badge.classList.add('show');
+    };
+
     const setLevel = async (next) => {
       if (next === 'open' && channelsOn().length) {
-        if (!(await showConfirm('Open never coexists with users: switching to Open turns every login channel off and revokes the owner services for this app on save. Continue?', { confirmLabel: 'Switch to Open', danger: true }))) return;
-        for (const k of Object.keys(chan)) chan[k].checked = false;
+        if (!(await showConfirm(`${LEVEL_WORD.open} never coexists with sign-in: switching to it turns every login channel off and revokes the owner services for this app on save. Continue?`, { confirmLabel: `Switch to ${LEVEL_WORD.open}`, danger: true }))) return;
+        const c = chanBox();
+        for (const k of Object.keys(c)) if (c[k]) c[k].checked = false;
       }
       level = next;
-      modal.querySelectorAll('#cfgLevel button').forEach((b) => b.classList.toggle('on', b.dataset.level === level));
-      modal.querySelector('#cfgPrivate').style.display = level === 'private' ? 'block' : 'none';
-      modal.querySelector('#cfgUsers').style.display = level === 'users' ? '' : 'none';
-      modal.querySelector('#cfgOpen').style.display = level === 'open' ? '' : 'none';
+      root.querySelectorAll('#cfgLevel button').forEach((b) => b.classList.toggle('on', b.dataset.level === level));
+      q('#cfgPrivate').style.display = level === 'private' ? 'block' : 'none';
+      q('#cfgUsers').style.display = level === 'users' ? '' : 'none';
+      q('#cfgOpen').style.display = level === 'open' ? '' : 'none';
       updateReach();
       renderPublic();
       updateDomainWarn();
       markDirty();
     };
-    modal.querySelectorAll('#cfgLevel button').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.level)));
-    for (const k of Object.keys(chan)) chan[k].addEventListener('change', () => {
-      if (k === 'email') modal.querySelector('#cfgSenderWrap').style.display = chan.email.checked ? 'flex' : 'none';
+
+    // Draw the two form blocks from the server's state and wire them.
+    const drawForm = () => {
+      const app = appNow();
+      if (!app) return;
+      const access = accessOf(app);
+      const auth = app.auth || {};
+      level = access.level;
+      dirty = false;
+      formSig = sigOf(app);
+      q('[data-acl="who"]').innerHTML = whoHtml(app, access, auth);
+      q('[data-acl="app-set"]').innerHTML = appSetHtml(app, access);
+      setStatus(status.text, status.cls);
+
+      root.querySelectorAll('#cfgLevel button').forEach((b) => b.addEventListener('click', () => setLevel(b.dataset.level)));
+      const c = chanBox();
+      for (const k of Object.keys(c)) c[k].addEventListener('change', () => {
+        if (k === 'email') q('#cfgSenderWrap').style.display = c.email.checked ? 'flex' : 'none';
+        updateReach();
+        renderPublic();
+      });
+      q('#cfgDomain').addEventListener('input', () => { q('#cfgDomainCheckOut').textContent = ''; updateDomainWarn(); });
+      const ind = q('#cfgIndependent');
+      ind.addEventListener('change', () => { q('#cfgContributeWarn').style.display = ind.checked ? 'block' : 'none'; });
+      // Autostart and full screen apply at once, with the applied badge.
+      q('.app-menu-fullscreen').addEventListener('change', (e) => {
+        const on = e.target.checked;
+        sendWs({ type: 'app:setConfig', name, display: on ? 'fullscreen' : 'inline' });
+        applied(e.target.closest('.app-menu-toggle-row'), on ? 'Opens full screen' : 'Opens in a panel');
+      });
+      q('.app-menu-autostart').addEventListener('change', (e) => {
+        const on = e.target.checked;
+        sendWs({ type: 'app:setAutostart', name, autostart: on });
+        applied(e.target.closest('.app-menu-toggle-row'), on ? 'Autostart on' : 'Autostart off');
+      });
+      // Check: the server resolves the typed domain and follows `/` once.
+      const checkBtn = q('#cfgDomainCheck');
+      const checkOut = q('#cfgDomainCheckOut');
+      apps._onDomainCheck = (msg) => {
+        if (msg.appName !== name || !checkBtn.isConnected) return;
+        checkBtn.disabled = false;
+        const r = msg.result;
+        if (msg.error || !r) { checkOut.innerHTML = `<span style="color:var(--vcp-warn)">&#9888; ${escHtml(msg.error || 'Check failed.')}</span>`; return; }
+        checkOut.innerHTML = `<span style="color:var(${r.ok ? '--vc-ok' : '--vcp-warn'})">${r.ok ? '&#10003;' : '&#9888;'} ${escHtml(r.text)}</span>`
+          + (r.addresses && r.addresses.length ? ` <span>(${escHtml(r.domain)} &rarr; ${escHtml(r.addresses.join(', '))})</span>` : '');
+      };
+      checkBtn.addEventListener('click', () => {
+        checkBtn.disabled = true;
+        checkOut.textContent = 'Checking…';
+        sendWs({ type: 'app:checkDomain', name, domain: typedDomain() });
+      });
+      q('.app-config-copy-nginx').addEventListener('click', (e) => {
+        const btn = e.currentTarget;
+        try { navigator.clipboard.writeText(q('#cfgNginx').textContent); btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy nginx block'; }, 1200); } catch {}
+      });
       updateReach();
       renderPublic();
-    });
-    domainInput.addEventListener('input', () => { modal.querySelector('#cfgDomainCheckOut').textContent = ''; updateDomainWarn(); });
-    updateReach();
-    renderPublic();
-    updateDomainWarn();
-    renderDomainFleet();
-
-    // Check: the server resolves the typed domain and follows `/` once.
-    const checkBtn = modal.querySelector('#cfgDomainCheck');
-    const checkOut = modal.querySelector('#cfgDomainCheckOut');
-    apps._onDomainCheck = (msg) => {
-      if (msg.appName !== name) return;
-      checkBtn.disabled = false;
-      const r = msg.result;
-      if (msg.error || !r) { checkOut.innerHTML = `<span style="color:var(--vcp-warn)">&#9888; ${escHtml(msg.error || 'Check failed.')}</span>`; return; }
-      checkOut.innerHTML = `<span style="color:var(${r.ok ? '--vc-ok' : '--vcp-warn'})">${r.ok ? '&#10003;' : '&#9888;'} ${escHtml(r.text)}</span>`
-        + (r.addresses && r.addresses.length ? ` <span>(${escHtml(r.domain)} &rarr; ${escHtml(r.addresses.join(', '))})</span>` : '');
+      updateDomainWarn();
+      renderDomainFleet();
+      fillSender();
     };
-    checkBtn.addEventListener('click', () => {
-      checkBtn.disabled = true;
-      checkOut.textContent = 'Checking…';
-      sendWs({ type: 'app:checkDomain', name, domain: typedDomain() });
-    });
-    modal.querySelector('.app-config-copy-nginx').addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      try { navigator.clipboard.writeText(modal.querySelector('#cfgNginx').textContent); btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy nginx block'; }, 1200); } catch {}
+
+    const save = () => {
+      const on = channelsOn();
+      const fail = (text, sel) => {
+        setStatus(text, 'va-err');
+        if (sel === '[data-acl="app-set"]') q('[data-acl="adv"]').open = true;
+        q(sel)?.scrollIntoView({ block: 'start' });
+      };
+      if (level === 'users' && !on.length) return fail(`${LEVEL_WORD.users} needs at least one login channel (Telegram, WhatsApp or Email).`, '[data-acl="who"]');
+      const d = typedDomain();
+      if (d && !ACL_DOMAIN_RE.test(d)) return fail('The website domain is not a hostname (e.g. app.example.com).', '[data-acl="app-set"]');
+      const senderEmail = q('#cfgSender')?.value || '';
+      const c = chanBox();
+      if (level === 'users' && c.email.checked && !senderEmail) return fail('Pick a verification sender for email login.', '[data-acl="who"]');
+      const auth = { telegram: level === 'users' && c.telegram.checked, whatsapp: level === 'users' && c.whatsapp.checked, email: level === 'users' && c.email.checked };
+      sendWs({ type: 'app:setConfig', name, access: level, auth, senderEmail, platformContribution: !q('#cfgIndependent').checked, domain: d });
+      saving = true;
+      setStatus('Saving…', '');
+    };
+
+    // Delegated clicks: the save bars, the protection control, the manifest.
+    root.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!t.closest) return;
+      const copy = t.closest('.app-config-copy');
+      if (copy) {
+        const text = copy.closest('.vc-url')?.querySelector('span')?.textContent || url;
+        try { navigator.clipboard.writeText(text); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); } catch {}
+        return;
+      }
+      if (t.closest('[data-acl-save]')) { save(); return; }
+      if (t.closest('[data-acl-discard]')) { setStatus('', ''); drawForm(); return; }
+      const prot = t.closest('[data-acl-prot]');
+      if (prot) {
+        if (prot.classList.contains('on')) return;
+        root.querySelectorAll('[data-acl-prot]').forEach((b) => { b.disabled = true; });
+        sendWs({ type: 'app:spend:appMode', name, mode: prot.dataset.aclProt });
+        return;
+      }
+      if (t.closest('[data-acl-raw]')) {
+        rawShown = !rawShown;
+        if (rawShown && rawText == null && !rawPending) { rawPending = true; sendWs({ type: 'app:readFile', name, path: 'manifest.json' }); }
+        renderManifest();
+        return;
+      }
+      if (t.closest('[data-acl-change]')) { settings?.close(); openCli(name); }
     });
 
-    // The public picture is server-derived; it lands asynchronously and
-    // re-renders the block in place (GUI-reload resilient: reopening the modal
-    // asks again, nothing is cached in the client).
+    apps._onEmailAccounts = (list) => { accounts = list; fillSender(); };
     apps._onAccessInfo = (msg) => {
       if (msg.appName !== name) return;
       if (msg.error) {
         info = null;
-        modal.querySelector('#cfgBaseHint').innerHTML = `<span style="color:var(--vcp-warn)">Could not read the public URL: ${escHtml(msg.error)}</span>`;
+        const h = q('#cfgBaseHint');
+        if (h) h.innerHTML = `<span style="color:var(--vcp-warn)">Could not read the public URL: ${escHtml(msg.error)}</span>`;
         return;
       }
       info = msg.info;
       renderPublic();
     };
-    sendWs({ type: 'app:getAccessInfo', name });
-
-    const contributeToggle = modal.querySelector('#cfgContribute');
-    contributeToggle.addEventListener('change', () => {
-      modal.querySelector('#cfgContributeWarn').style.display = contributeToggle.checked ? 'none' : 'block';
-    });
-    // Copy the URL of the row the button sits in (entry, mini-app, …).
-    modal.addEventListener('click', (e) => {
-      const btn = e.target.closest('.app-config-copy');
-      if (!btn) return;
-      const text = btn.closest('.vc-url')?.querySelector('span')?.textContent || url;
-      try { navigator.clipboard.writeText(text); btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1200); } catch {}
-    });
-
-    // Populate sender dropdown from the owner's registered email accounts.
-    const sel = modal.querySelector('#cfgSender');
-    apps._onEmailAccounts = (accounts) => {
-      const cur = auth.sender || '';
-      const opts = ['<option value="">— select —</option>']
-        .concat(accounts.map(a => `<option value="${escHtml(a.email)}"${a.email === cur ? ' selected' : ''}>${escHtml(a.email)}</option>`));
-      sel.innerHTML = opts.join('');
-    };
-    sendWs({ type: 'app:getEmailAccounts' });
-
     apps._onConfigSaved = (savedName) => {
       if (savedName !== name || !saving) return;
       saving = false;
-      dirty = false;
-      status.textContent = 'Saved.'; status.className = 'status app-config-status va-ok';
+      drawForm();                                  // apps.list already carries the saved state
+      setStatus('Saved.', 'va-ok');
+      sendWs({ type: 'app:getAccessInfo', name });
+      sendWs({ type: 'app:spend:get', name });     // the card and the limits follow the new level
     };
     apps._onConfigError = (savedName, error) => {
       if (savedName !== name) return;
       saving = false;
-      status.textContent = error || 'Could not save.'; status.className = 'status app-config-status va-err';
+      setStatus(error || 'Could not save.', 'va-err');
     };
-    foot.querySelector('.app-config-save').addEventListener('click', () => {
-      const on = channelsOn();
-      if (level === 'users' && !on.length) {
-        status.textContent = 'Users needs at least one login channel (Telegram, WhatsApp or Email).';
-        status.className = 'status app-config-status va-err';
-        showPane('access');
-        return;
-      }
-      const d = typedDomain();
-      if (d && !DOMAIN_RE.test(d)) {
-        status.textContent = 'The website domain is not a hostname (e.g. app.example.com).';
-        status.className = 'status app-config-status va-err';
-        showPane('domain');
-        return;
-      }
-      const senderEmail = sel.value || '';
-      if (level === 'users' && chan.email.checked && !senderEmail) {
-        status.textContent = 'Pick a verification sender for email login.';
-        status.className = 'status app-config-status va-err';
-        showPane('access');
-        return;
-      }
-      const authPayload = { telegram: level === 'users' && chan.telegram.checked, whatsapp: level === 'users' && chan.whatsapp.checked, email: level === 'users' && chan.email.checked };
-      // Only send `license` when the string input was rendered — an object-form
-      // (tiers) licence lives in manifest.json and must not be clobbered here.
-      const licenseInput = modal.querySelector('#cfgLicense');
-      if (licenseInput) authPayload.license = licenseInput.value.trim() || null;
-      sendWs({
-        type: 'app:setConfig',
-        name,
-        access: level,
-        auth: authPayload,
-        senderEmail,
-        platformContribution: contributeToggle.checked,
-        domain: typedDomain(),
-      });
-      saving = true;
-      status.textContent = 'Saving…'; status.className = 'status app-config-status';
-    });
-    return detach;
+
+    // The two form blocks are redrawn in place; their edit listeners stay.
+    for (const sec of ['who', 'app-set']) {
+      const el = q(`[data-acl="${sec}"]`);
+      const onEdit = (e) => { if (e.target.closest && e.target.closest('.app-menu-autostart, .app-menu-fullscreen')) return; markDirty(); };
+      el.addEventListener('input', onEdit);
+      el.addEventListener('change', onEdit);
+    }
+    drawForm();
+    sendWs({ type: 'app:getAccessInfo', name });
+    sendWs({ type: 'app:getEmailAccounts' });
+
+    return {
+      detach: () => {
+        gone = true;
+        apps._onEmailAccounts = null; apps._onAccessInfo = null; apps._onDomainCheck = null;
+        apps._onConfigSaved = null; apps._onConfigError = null; apps._onFileContent = null;
+        if (detachPolicy) detachPolicy();
+      },
+      // The list changed under the open tab: follow it unless the form is being edited.
+      refresh: () => {
+        const app = appNow();
+        if (!app || dirty || saving || sigOf(app) === formSig) return;
+        drawForm();
+        sendWs({ type: 'app:spend:get', name });
+      },
+    };
   }
 
   // --- APP.md viewer ---
