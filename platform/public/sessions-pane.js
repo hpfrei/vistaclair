@@ -66,7 +66,7 @@
   // the first keystroke, a Save button, Enter saves, ✓ Saved after the ack, the
   // server's rule text at the field when it refuses. A re-render keeps an edit.
   // ctx: { sendWs, escHtml, newReq, feedback, fbSpan, fbRestore, syncControl,
-  // revertControl, formGroup } — the apps.js Setup helpers.
+  // revertControl, formGroup, fbSlot, saveRow } — the apps.js Setup helpers.
   let seq = 0;
   function render(rootEl, answer, ctx) {
     const model = rowsOf(answer);
@@ -103,9 +103,9 @@
       else {
         if (row.type === 'number') ctl = `<input type="number" step="any" min="0" ${attrs} value="${e(String(row.value))}" class="sp-num" aria-label="${e(row.label)}">`;
         else ctl = `<input type="text" ${attrs} value="${e(String(row.value))}" aria-label="${e(row.label)}">`;
-        save = ` <button type="button" class="setup-btn setup-btn-primary sp-save" id="${e('sps-' + row.key)}" data-sp-save="${e(row.key)}" disabled>Save</button>`;
+        save = ctx.fbSlot(fb) + ctx.saveRow(`<button type="button" class="setup-btn setup-btn-primary sp-save" id="${e('sps-' + row.key)}" data-sp-save="${e(row.key)}" disabled>Save</button>`);
       }
-      return `<td class="sp-cell">${ctl}${save}${ctx.fbSpan(fb)}</td>`;
+      return `<td class="sp-cell">${ctl}${save || ctx.fbSpan(fb)}</td>`;
     };
     const body = model.rows.map((row) => `<tr><td class="sp-label" title="${e(row.hint)}">${e(row.label)}<div class="setup-hint">${e(row.hint)}</div></td>${cellHtml(row)}</tr>`).join('');
     rootEl.innerHTML = model.rows.length

@@ -3120,3 +3120,6 @@ header.slave-role-header {
 .acl-mf-v { min-width: 0; overflow-wrap: anywhere; color: var(--vc-ink); }
 .acl-raw { margin: 10px 0 0; max-height: 360px; overflow: auto; padding: 10px 12px; border-radius: 9px; background: var(--vc-ink); color: var(--bg-surface); font-family: var(--vc-mono); font-size: 11px; line-height: 1.5; white-space: pre; }
 .acl-raw[hidden] { display: none; }
+/* Save row of a form that sits inside a table cell or a card row (Sessions, media defaults) */
+.sp-cell .setup-status, .setup-media-row .setup-status { margin-top: 6px; min-height: 0; }
+.sp-cell .setup-btn-row, .setup-media-row .setup-btn-row { margin-top: 4px; }

@@ -136,9 +136,16 @@ result across a re-render; also `appsModule.setup.*` for `publish.js`).
 
 One rule for every pane: **a single switch applies at once, a typed value is saved explicitly.**
 The Save button is `setup-btn setup-btn-primary`, disabled while clean; Enter in a one-line
-field of a form group saves (`setupFormGroup`, one place); the feedback is the `setup-status`
-slot (`setupFbSpan` inline next to a row, the pane's status line under a form), with the
-same Saving… / ✓ Saved / red message with the server's rule text.
+field of a form group saves (`setupFormGroup`, one place). **One placement:** the `setup-status`
+slot (a `<div class="setup-status">`, or `setupFbSlot(key)` in re-rendered markup) sits directly
+above a `setup-btn-row` made by `setupSaveRow(saveHtml, leftHtml)`: the form's own secondary
+actions (Test, Remove, Disconnect…) on the left, a spacer, Save last on the right. Every saving
+form uses it: DB, Google OAuth, calendar selection, Telegram (control bot, per-app bot, public
+URL), WhatsApp, provider keys, Memory tuning, Drucker, email signature / AI-managed mailbox /
+account modal, the Unity serial, the media-default rows and the Sessions rows. Only a live-apply
+switch (kind 1) keeps its inline `setupFbSpan` next to the control, and an action button (kind 4)
+its own result line. Same Saving… / ✓ Saved / red message with the server's rule text everywhere.
+`platform/test/setup-feedback.test.js` "one placement" checks it over the rendered markup.
 
 - **Server ack.** `app:settings:set` carries a `reqId`; the server echoes it as
   `ack: { reqId, key }` on its `app:settings` broadcast, or replies
