@@ -105,7 +105,10 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   a live apply (kind 1 below): `prefs:sessions:set { key, value, reqId }`,
   ✓ Saved on the `ack: { reqId }` of the `prefs:sessions` broadcast, an error
   (`prefs:sessions:error { reqId, error }`) reverts the control. The script is
-  loaded on first use of the pane; `test/session-prefs-pane.test.js`.
+  loaded on first use of the pane; `test/session-prefs-pane.test.js`. The platform's
+  own replacements for the user's Claude Code settings are rows here (Context cap,
+  Spawn-depth guard, API timeout, Effort; `docs/session-limits.md`): each persists
+  server-side and applies to sessions and AI calls started afterwards.
 - Tests: `platform/test/apps-tabs.test.js`, `platform/test/setup-email.test.js`,
   `platform/test/setup-feedback.test.js`.
 

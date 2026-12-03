@@ -39,7 +39,8 @@ discovery off (`hooks.json`: `env.CLAUDE_CODE_DISABLE_CLAUDE_MDS`; the net is
 `claudeMdExcludes` `<appsDir>/**/CLAUDE.md`), so no CLAUDE.md can add to it.
 `<appsDir>/CLAUDE.md` is the same text generated for sessions opened by hand
 (`npm run apps:claudemd`; `test/standing-rules.test.js` fails on drift).
-Headless runs (`aiPromptOnce`, `aiRepairJson`) pass `--setting-sources user`.
+Headless runs (`aiPrompt`, `aiRepairJson`) pass `--setting-sources ""` (no settings file: neither the standing rules nor the
+owner's `~/.claude/settings.json`) and one `--settings` from core's `headlessSession` (`docs/session-limits.md`, "The user's settings are not read").
 
 **What the session reads.** App sessions cannot see this repository. Their
 documentation is a brief prompt plus the sidecars every launch rewrites into
@@ -195,7 +196,9 @@ change sessions on neither engine.
 The prompt with the standing rules, `hooks.json` (read ledger, CLAUDE.md off),
 `sessionsRoot`, the stamp and change-request delivery carry over;
 `spawnOpts.resume` reads Claude Code's own transcript store, so either engine
-continues the other's. Its exit fires `addExitHook` like a PTY's; the APP.md
+continues the other's. The SDK session reads no `~/.claude/settings.json`
+(`settingSources: ['project', 'local']`); the platform's own settings come with it
+(`docs/session-limits.md`). Its exit fires `addExitHook` like a PTY's; the APP.md
 follow-up takes `openCli`'s `engine` and `auth`. Commit pins
 `engine: 'cli'`.
 

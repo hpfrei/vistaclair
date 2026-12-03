@@ -428,6 +428,19 @@ const JSON_REPAIR_SYSTEM_PROMPT = `You are a JSON repair tool. The user will giv
 // own login, PATH, HOME) is kept.
 const CHILD_ENV_STRIP = Object.freeze({ AUTH_TOKEN: undefined, VISTACLAIR_AUTH_TOKEN: undefined });
 
+// The platform's own settings for a `claude -p` it starts (core's session prefs: the depth guard,
+// the API timeout) in place of the owner's settings file: { settings: JSON | null, env }.
+// An older host without the hook gives { settings: null, env: {} }.
+function headlessIsolation(base) {
+  try {
+    if (typeof core.headlessSession === 'function') {
+      const r = core.headlessSession(base);
+      if (r && typeof r.settings === 'string') return { settings: r.settings, env: r.env || {} };
+    }
+  } catch {}
+  return { settings: null, env: {} };
+}
+
 function aiRepairJson(appName, appDir, rawText, authMode, instanceId) {
   return new Promise((resolve) => {
     const repairArgs = core.buildClaudeArgs(
@@ -435,10 +448,13 @@ function aiRepairJson(appName, appDir, rawText, authMode, instanceId) {
       { skipTools: true, outputFormat: 'text' }
     );
     repairArgs.push('--dangerously-skip-permissions');
-    // A headless run in the app directory must not inherit the app sessions'
-    // standing rules (`<appsDir>/CLAUDE.md`, meant for the interactive tabs):
-    // `user` keeps the owner's settings and drops every project-level file.
-    repairArgs.push('--setting-sources', 'user');
+    // A headless run in the app directory reads no settings file at all: not the
+    // app sessions' standing rules (`<appsDir>/CLAUDE.md`, meant for the
+    // interactive tabs) and not the owner's ~/.claude/settings.json. What the
+    // platform needs from settings comes with the call (headlessIsolation).
+    const iso = headlessIsolation();
+    repairArgs.push('--setting-sources', '');
+    if (iso.settings) repairArgs.push('--settings', iso.settings);
 
     const proc = core.spawnClaude(repairArgs, {
       cwd: appDir,
@@ -448,7 +464,7 @@ function aiRepairJson(appName, appDir, rawText, authMode, instanceId) {
       instanceId: instanceId || `${appName}-json-repair-${Date.now()}`,
       sourceContext: { appName, type: 'json-repair' },
       anthropicApiKey: core.resolveHeadlessAuth(authMode),
-      extraEnv: CHILD_ENV_STRIP,
+      extraEnv: { ...CHILD_ENV_STRIP, ...iso.env },
     });
 
     let stdout = '';
@@ -761,16 +777,22 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
     );
 
     aiArgs.push('--dangerously-skip-permissions');
-    // A headless run in the app directory must not inherit the app sessions'
-    // standing rules (`<appsDir>/CLAUDE.md`, meant for the interactive tabs):
-    // `user` keeps the owner's settings and drops every project-level file.
-    aiArgs.push('--setting-sources', 'user');
+    // A headless run in the app directory reads no settings file at all: not the
+    // app sessions' standing rules (`<appsDir>/CLAUDE.md`, meant for the
+    // interactive tabs) and not the owner's ~/.claude/settings.json.
+    aiArgs.push('--setting-sources', '');
     // Read scope: register only the granted built-ins and run the path hook
     // before every tool call. (`--tools ""` = none.)
+    let scopeSettings = null;
     if (readScope?.scoped) {
       aiArgs.push('--tools', readScope.builtinTools.join(','));
-      if (readScope.active && readScope.file) aiArgs.push('--settings', readScopeLib.hookSettingsJson(readScope.file));
+      if (readScope.active && readScope.file) scopeSettings = JSON.parse(readScopeLib.hookSettingsJson(readScope.file));
     }
+    // One --settings: the read-scope hook plus what the platform needs from settings
+    // (the spawn-depth guard, the API timeout; headlessIsolation).
+    const iso = headlessIsolation(scopeSettings || {});
+    if (iso.settings) aiArgs.push('--settings', iso.settings);
+    else if (scopeSettings) aiArgs.push('--settings', JSON.stringify(scopeSettings));
 
     const mcp = writeAppToolsMcp(appName, instanceId, sidecarTools, toolToken);
     if (mcp.mcpConfigFile) aiArgs.push('--mcp-config', mcp.mcpConfigFile);
@@ -781,7 +803,7 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
       instanceId,
       sourceContext: { appName, type: 'ai-prompt' },
       anthropicApiKey: core.resolveHeadlessAuth(params.authMode),
-      extraEnv: CHILD_ENV_STRIP,
+      extraEnv: { ...CHILD_ENV_STRIP, ...iso.env },
     });
 
     const sid = spawnManager.nextId();

@@ -18,6 +18,10 @@ a missing or invalid stored value reads as the default.
 | `pruneFolderDays` | `sessions.pruneFolderDays` | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
 | `agyWorkerContext` | `sessions.agyWorkerContext` | `200000` | context size of an agy worker: its `agyContextLimit` (integer > 0) |
 | `agyWorkerRestartTurns` | `sessions.agyWorkerRestartTurns` | `30` | turns after which an agy worker with no context count is restarted (integer > 0) |
+| `contextWindowCap` | `sessions.contextWindowCap` | `0` (no cap) | an Agent SDK session's `autoCompactWindow`, tokens (`0` or 100000 to 1000000) |
+| `depthGuard` | `sessions.depthGuard` | `true` | a subagent may not start subagents (below) |
+| `apiTimeoutMs` | `sessions.apiTimeoutMs` | `1800000` | `API_TIMEOUT_MS` of an Agent SDK session and an app AI call; `0` = the CLI's own (integer ≥ 0) |
+| `sessionEffort` | `sessions.sessionEffort` | `''` (the model's own) | effort of an Agent SDK session that names none: `low`, `medium`, `high`, `xhigh`, `max` |
 
 `createSessionPrefs(dataHome)` → `get(key)`, `set(key, value)`, `all()`.
 `get` and `set` throw on an unknown key; `set` also on a value of the wrong type or range (no coercion).
@@ -31,6 +35,36 @@ The dashboard reaches it over the socket (`src/ws/capabilities-handler.js`):
 |---|---|
 | `{ type: 'prefs:sessions:get' }` | `{ type: 'prefs:sessions', ...all() }` to the sender |
 | `{ type: 'prefs:sessions:set', key, value, reqId? }` | `{ type: 'prefs:sessions', ...all() }` broadcast (with `ack: { reqId, key }` when a `reqId` came); an invalid one `{ type: 'chat:error', text }`, or `{ type: 'prefs:sessions:error', reqId, error }` when a `reqId` came (the Setup pane) |
+
+## The user's settings are not read
+
+Agent SDK panel sessions (`src/sdk-session.js`: orchestrators, workers, app sessions) and app AI calls
+(`platform/src/apps/ai-service.js`: `aiPrompt`, `aiRepairJson`) never load `~/.claude/settings.json`.
+SDK sessions pass `settingSources: ['project', 'local']`; an AI call `--setting-sources ""` (it runs in
+an app directory and must not take the app sessions' `CLAUDE.md` either). A plain CLI terminal tab
+(`src/cli-session*.js`) is not covered: it keeps the user's settings and the reporter
+`capabilities.ensureHookReporters` installs there. Login credentials are not settings
+(`~/.claude/.credentials.json`, the API key, `src/claude-auth.js`): unaffected.
+
+`src/session-isolation.js` builds what the platform needs, read from the settings above at every spawn
+(a change reaches sessions started or resumed afterwards):
+
+| What | SDK session | App AI call |
+|---|---|---|
+| `options.settings` / `--settings` | one object: the caller's settings file (orchestration hooks, read ledger, `env`) plus the platform's | one JSON: the read-scope hook plus the platform's |
+| hook reporter (`lib/hook-reporter.js`, every `HOOK_EVENTS`): Inspector, pause, ask lifecycle | yes | no (the child has no dashboard identity) |
+| depth guard (`lib/depth-guard.js`, PreToolUse `Agent\|Task\|Workflow`, while `depthGuard`) | yes | yes |
+| `autoCompactWindow` = `contextWindowCap`, only when `> 0` | yes | no |
+| `API_TIMEOUT_MS` = `apiTimeoutMs`, only when `> 0` | `options.env` | the child's `extraEnv` |
+| `effort` = `sessionEffort`, a session's own `effort` wins | yes | no |
+
+The depth guard denies `Agent`, `Task` and `Workflow` when the hook payload has `agent_id` (the hook runs
+inside a subagent): the main session delegates freely, a subagent not at all. It fails open on every
+error (malformed input, a stdin error, 3 s timeout). The panel's context tooltip (`renderContext`) names
+the cap when the status `context` carries `cap`. The ai-service reaches `headlessSession(base)` through
+the addon ctx (`src/addon-host.js`; absent under an older host: no `--settings` of its own).
+Other user-settings keys have no platform counterpart: `model` (the session's own, the New session form),
+`permissions` (a session runs `bypassPermissions`), `statusLine`, `voice` (a terminal's).
 
 ## Done needs "verified"
 
@@ -108,5 +142,5 @@ member's folder in `run.json` (the higher of stored and folder: `w.costUsd`, `w.
 `run.orchestratorCost`, `run.orchestratorApiUsd`) before the folder is deleted; `describeRun()` counts the
 stored values. → `{ runId, member, costUsd, apiUsd }`, or `null` when no run member owns the folder.
 
-Tests: `test/session-prefs.test.js`, `test/session-prefs-pane.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`,
+Tests: `test/session-isolation.test.js`, `platform/test/ai-isolation.test.js`, `test/session-prefs.test.js`, `test/session-prefs-pane.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`,
 `test/orchestration-worker-restart.test.js`.
