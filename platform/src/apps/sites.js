@@ -796,6 +796,17 @@ function rateOk(rt, ip) {
   return true;
 }
 
+// A site.call handler runs for an anonymous site visitor: its spend context
+// says so, so an AI call made inside it gets the outside-user ceiling when
+// the app is protected (ai-power.js, spend-context.audience()).
+function runSiteCall(rt, fn, args, ip) {
+  const spendContext = require('./spend-context');
+  return spendContext.run(
+    { app: rt.app, origin: 'site', entry: 'site', site: rt.site, principal: null, edgeAudience: 'anonymous' },
+    () => Promise.resolve().then(() => fn(args, { site: rt.site, ipPrefix: prefixOf(ip) })),
+  );
+}
+
 async function handleCall(rt, child, m) {
   const reply = (r) => { try { if (rt.child === child) child.send({ t: 'callResult', id: m.id, ...r }); } catch { /* gone */ } };
   try {
@@ -810,7 +821,7 @@ async function handleCall(rt, child, m) {
     const args = JSON.parse(m.json);
     const timeoutMs = Math.min(CALL_TIMEOUT_MAX, Math.max(100, Number(m.timeoutMs) || 5000));
     const result = await Promise.race([
-      Promise.resolve().then(() => fn(args, { site: rt.site, ipPrefix: prefixOf(m.ip) })),
+      runSiteCall(rt, fn, args, m.ip),
       new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timed out'), { code: 'timeout' })), timeoutMs).unref?.()),
     ]);
     const json = JSON.stringify(result === undefined ? null : result);
@@ -891,5 +902,6 @@ module.exports = {
   nginxSnippet, checkDomain, idToken,
   fenceAvailable, prefixOf,
   RUNNER, FENCE_MIN_NODE, HOST_FILE,
+  _runSiteCall: runSiteCall,
   _runtimes: runtimes, _codeHash: codeHash,
 };

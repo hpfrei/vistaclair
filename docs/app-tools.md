@@ -57,12 +57,14 @@ cron, the GUI tester and the broker's plain calls; the broker's governed-kind
 branch calls it itself. It applies the expose levels, a holder caller's scope
 (a worker's grant; `null` is an orchestrator's full union) and, for an `app`
 caller on another app, the dependency edges ("Dependencies" below). For an
-external audience (`docs/ai-read-scope.md` "Audience": an app user's or a
-visitor's work, or an AI run made for one — `caller.audience` from the tool
-token, else the run's instance record, else the current context) a caller app
-may call another app's tool whose `sideEffects` is not `none` only when that
-tool is listed in its manifest `aiExternal.tools`
-(`mcp__app-tools__<app>__<tool>`, `ai-power.js` ask `tool`). A `horst` caller (an owner chat
+AI run's tool use (the tool-token caller, which carries the run's
+`instanceId`) with an external audience on a protected app
+(`docs/ai-read-scope.md` "Audience": `caller.audience` from the tool token,
+else the run's instance record, else the current context) the run may call
+another app's tool whose `sideEffects` is not `none` only when that tool is
+listed in the app's manifest `aiExternal.tools`
+(`mcp__app-tools__<app>__<tool>`, `ai-power.js` ask `tool`); app code
+(`ctx.tools.call`, caller type `app`) is not checked. A `horst` caller (an owner chat
 turn, `docs/tool-jobs-artifacts.md` "Horst route") is platform-class for the expose levels. The caller
 (`callerRecord`: `{ type, appName, runId?, address?, workerId?, orchestrator?,
 conversationId?, chatId?, surface? }`) is recorded in the audit ring

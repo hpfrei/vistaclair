@@ -2031,6 +2031,16 @@ async function handleMessage(ws, msg, bc) {
         } catch (err) { send({ type: 'app:spend:error', appName: msg.name, error: err.message }); }
         break;
       }
+      case 'app:spend:appMode': {
+        // { name, mode: 'default'|'local'|'deployed' } — the owner's per-app
+        // override of the protected rule (deployment-mode.forApp).
+        try {
+          spendAdmin.setAppMode(msg.name, msg.mode);
+          send({ type: 'app:spend:app', ...spendAdmin.appPayload(msg.name) });
+          bc.broadcast({ type: 'app:spend:changed', appName: msg.name });
+        } catch (err) { send({ type: 'app:spend:error', appName: msg.name, error: err.message }); }
+        break;
+      }
       case 'app:spend:overview': {
         try { send({ type: 'app:spend:overview', ...spendAdmin.overview() }); }
         catch (err) { send({ type: 'app:spend:error', error: err.message }); }

@@ -703,6 +703,55 @@ function lint(appDir) {
     }
   }
 
+  // ---- 15c. AI tools for outside users (docs/ai-read-scope.md) --------------
+  // An app with an outside door (a login channel, public pages, the open
+  // level, a Telegram/WhatsApp bot, a site with site.call) whose ai.prompt
+  // asks for tools its manifest `aiExternal.tools` does not cover: on a
+  // protected host those tools are removed for app users and visitors. Static,
+  // best effort: literal arrays and same-file `const X = [...]` only.
+  {
+    let manifest = null;
+    try { manifest = JSON.parse(read(path.join(appDir, 'manifest.json')) || 'null'); } catch {}
+    if (manifest && typeof manifest === 'object') {
+      const backend = jsFiles.filter((f) => !isFrontend(f));
+      const code = backend.map((f) => read(f) || '').join('\n');
+      const doors = [];
+      try { if (require('./surfaces').hasPublicSurface(manifest)) doors.push('a login channel or public surface'); } catch {}
+      if (/\b(?:telegram|whatsapp)\.onUpdate\s*\(/.test(code)) doors.push('a bot');
+      const sites = manifest.sites && typeof manifest.sites === 'object' ? Object.values(manifest.sites) : [];
+      if (sites.some((x) => x && x.platform === 'controlled') && /\.onCall\s*\(/.test(code)) doors.push('a site with site.call');
+      if (doors.length) {
+        let declared = [];
+        try { declared = require('./ai-power').declarationOf(manifest).tools; } catch {}
+        const covered = (t) => { try { return require('./ai-power').intersectTools([t], declared).includes(t); } catch { return false; } };
+        for (const f of jsFiles) {
+          const src = read(f);
+          if (!src) continue;
+          const re = /(?:\bctx\.aiPrompt|\bBridge\.call\s*\(\s*['"]ai\.prompt['"]\s*,|\bai\.prompt)\s*\(?\s*(\{)/g;
+          let m;
+          while ((m = re.exec(src))) {
+            const body = balancedBraces(src, m.index + m[0].length - 1);
+            if (body === null) continue;
+            let items = null;
+            const lit = /\ballowedTools\s*:\s*\[([^\]]*)\]/.exec(body);
+            if (lit) items = lit[1];
+            else {
+              const id = /\ballowedTools\s*:\s*([A-Za-z_$][\w$]*)\s*[,}\n]/.exec(body);
+              const def = id && new RegExp(`\\b(?:const|let|var)\\s+${id[1].replace(/\$/g, '\\$')}\\s*=\\s*\\[([^\\]]*)\\]`).exec(src);
+              if (def) items = def[1];
+            }
+            if (items === null) continue;
+            const tools = [...items.matchAll(/['"`]([^'"`]+)['"`]/g)].map((x) => x[1]);
+            const missing = tools.filter((t) => !covered(t));
+            if (!missing.length) continue;
+            add('warn', 'ai-external-undeclared', f, src.slice(0, m.index).split('\n').length,
+              `allowedTools ${missing.map((t) => `"${t}"`).join(', ')} not in manifest aiExternal.tools, and this app has an outside door (${doors.join(', ')}): when the app is protected, app users and visitors get these runs without those tools. Declare what outside users may use: "aiExternal": { "tools": [${missing.map((t) => JSON.stringify(t)).join(', ')}] } (a shell tool also needs the owner's external-shell grant)`);
+          }
+        }
+      }
+    }
+  }
+
   // ---- 16. a second implementation of a platform duty ----------------------
   for (const o of dutyOverlaps(appDir)) {
     add('error', 'duplicate-duty', path.join(appDir, o.file), o.line, o.message);

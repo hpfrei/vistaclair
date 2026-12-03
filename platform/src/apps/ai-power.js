@@ -8,6 +8,10 @@
 //   ask.kind <critical>   CRITICAL below: refused outright for an external
 //                         audience, no grant lifts it
 //
+// It applies only to a PROTECTED app (deployment-mode.protectedFor: host
+// deployed + enforce on, or the owner's per-app override 'deployed'); an app
+// that is not protected gets what it asks for, whatever the audience.
+//
 // The audience comes from spend-context.audience() (the one derivation). The
 // owner, Horst, platform internals and an app's own background work have
 // `audience: 'owner'` and get exactly what they ask for — this module never
@@ -49,8 +53,18 @@ function currentAudience() {
   try { return require('./spend-context').audience(); } catch { return 'anonymous'; }
 }
 
+// Protected or not (deployment-mode.forApp — the same rule the spend gate
+// enforces with): an app that is not protected gets no outside-user ceiling.
+// No app named → the app of the current context, else the host setting.
+function isProtected(app) {
+  try {
+    const name = app || require('./spend-context').app() || null;
+    return require('./deployment-mode').protectedFor(name);
+  } catch { return true; }
+}
+
 function isExternal(audience, app) {
-  return app !== 'platform' && audience !== 'owner';
+  return app !== 'platform' && audience !== 'owner' && isProtected(app);
 }
 
 function readManifest(app) {
@@ -64,14 +78,15 @@ function declarationOf(manifest) {
   return require('./capabilities').manifestKey('aiExternal').parse(manifest && manifest.aiExternal);
 }
 
-// The owner's per-app grant, in the admin spend policy of the current
-// deployment mode (spend-policy.js `grants`, never the manifest).
+// The owner's per-app grant, in the admin spend policy of the app's profile
+// (spend-policy.js `grants`, never the manifest) — for a protected app that
+// is its 'deployed' profile.
 function shellGranted(app) {
   try {
     const policy = require('./spend-policy');
     const admin = policy.get(app);
     if (!admin) return false;
-    const mode = require('./deployment-mode').mode();
+    const mode = require('./deployment-mode').profileFor(app);
     const grants = admin[mode] && admin[mode].grants;
     return !!(grants && grants[SHELL_GRANT] === true);
   } catch { return false; }
@@ -194,7 +209,7 @@ function resolvePower({ audience, app, ask } = {}) {
   if (!what) throw new Error(`resolvePower: unknown ask "${ask.kind}"`);
   // Critical kinds look at the audience only: even the platform name does not
   // lift them when the work is external.
-  if (a === 'owner') return { audience: a, allow: true };
+  if (a === 'owner' || !isProtected(app)) return { audience: a, allow: true };
   return { audience: a, allow: false, reason: `${what} is not available to ${a === 'anonymous' ? 'anonymous' : 'app-user'} work (external access; docs/apps.md "External access and AI")` };
 }
 
@@ -208,6 +223,6 @@ function assertMay(kind, { app = null, audience } = {}) {
 }
 
 module.exports = {
-  SHELL_GRANT, CRITICAL, resolvePower, assertMay, currentAudience, isExternal,
+  SHELL_GRANT, CRITICAL, resolvePower, assertMay, currentAudience, isExternal, isProtected,
   declarationOf, shellGranted, intersectTools,
 };

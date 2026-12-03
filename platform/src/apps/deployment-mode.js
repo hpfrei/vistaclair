@@ -47,6 +47,55 @@ function detect() {
 
 function mode() { return detect().mode; }
 
+// --- protected or not: ONE rule, per app -------------------------------------
+//
+// "Protected" means: spend limits are enforced for this app and its AI runs
+// for app users and visitors get the outside-user ceiling (ai-power.js). It
+// is decided here and nowhere else (docs/spend.md "Protected apps"):
+//
+//   per-app override  `mode` in the app's ADMIN spend policy
+//                     (<dataHome>/spend-policy/<app>.json — owner-only, app
+//                     code and app AI runs cannot write it)
+//     'deployed'      → protected
+//     'local'         → not protected
+//     'default'/unset → the host: mode 'deployed' AND enforce on
+//   no app / a platform pseudo-app → the host only.
+//
+// The spend profile used follows the same answer: the override's mode, else
+// the host mode (a protected app therefore always uses its 'deployed' profile).
+const APP_MODES = ['default', 'local', 'deployed'];
+const PSEUDO_APPS = new Set(['platform', '__platform__', 'horst', '_host']);
+
+function appOverride(app) {
+  if (!app || PSEUDO_APPS.has(app)) return 'default';
+  let admin = null;
+  try { admin = spendPolicy.get(app); } catch {}
+  const m = admin && admin.mode;
+  return m === 'local' || m === 'deployed' ? m : 'default';
+}
+
+// → { protected, profile: 'local'|'deployed', override, hostMode, enforce, source }
+function forApp(app) {
+  const det = detect();
+  const hostProtected = det.mode === 'deployed' && det.enforce;
+  const override = appOverride(app);
+  if (override === 'deployed') return { protected: true, profile: 'deployed', override, hostMode: det.mode, enforce: det.enforce, source: 'app' };
+  if (override === 'local') return { protected: false, profile: 'local', override, hostMode: det.mode, enforce: det.enforce, source: 'app' };
+  return { protected: hostProtected, profile: det.mode, override, hostMode: det.mode, enforce: det.enforce, source: 'host' };
+}
+
+function protectedFor(app) { return forApp(app).protected; }
+
+// The spend profile ('local' | 'deployed') that applies to an app.
+function profileFor(app) { return forApp(app).profile; }
+
+// The owner's per-app setter (spend-admin.setAppMode → socket app:spend:appMode).
+function setAppMode(app, value) {
+  if (!APP_MODES.includes(value)) throw new Error(`mode must be one of ${APP_MODES.join(', ')}`);
+  spendPolicy.setMode(app, value);
+  return forApp(app);
+}
+
 function invalidate() { cached = null; }
 
 function setOverride(value) {
@@ -56,4 +105,4 @@ function setOverride(value) {
   return detect();
 }
 
-module.exports = { init, detect, mode, invalidate, setOverride, autoDetect };
+module.exports = { init, detect, mode, invalidate, setOverride, autoDetect, APP_MODES, appOverride, forApp, protectedFor, profileFor, setAppMode };

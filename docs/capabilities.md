@@ -246,5 +246,7 @@ a missing or `null` `allowedTools` means `[]` — no built-in tools, no sidecar,
 the proxy gate strips every tool. A call that needs tools lists them
 (`docs/app-tools.md` "aiPrompt gate"). The CLI child's env has no `AUTH_TOKEN` /
 `VISTACLAIR_AUTH_TOKEN`. app-lint warns on a literal `aiPrompt` / `ai.prompt`
-call without `allowedTools` (`ai-no-allowed-tools`) and on a list naming `Bash`,
-`Write` or `Edit` (`ai-risky-allowed-tools`).
+call without `allowedTools` (`ai-no-allowed-tools`), on a list naming `Bash`,
+`Write` or `Edit` (`ai-risky-allowed-tools`), and — when the app has an outside
+door — on tools its manifest `aiExternal.tools` does not cover
+(`ai-external-undeclared`, docs/ai-read-scope.md).

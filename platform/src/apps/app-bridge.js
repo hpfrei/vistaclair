@@ -43,7 +43,7 @@ function capabilityForMethod(method) {
 // routes.js. Returns the refusal, or null. Shared with the cli.* methods the
 // WS handler dispatches itself (index.js).
 function revocationError(appName, method, revoked = null) {
-  const set = revoked || require('./spend-policy').revokedCapabilities(appName, require('./deployment-mode').mode());
+  const set = revoked || require('./spend-policy').revokedCapabilities(appName, require('./deployment-mode').profileFor(appName));
   const cap = capabilities.get(capabilities.capabilityKeyForMethod(method));
   return cap && capabilities.isRevoked(cap, set) ? `E_NOT_GRANTED: ${cap.key} is revoked for this app by the spend policy` : null;
 }
@@ -60,7 +60,7 @@ function handleBridgeCall(appName, msg, respond, emitEvent) {
 
   let manifest = null;
   try { manifest = appManager.readManifest(appName); } catch {}
-  const revoked = require('./spend-policy').revokedCapabilities(appName, require('./deployment-mode').mode());
+  const revoked = require('./spend-policy').revokedCapabilities(appName, require('./deployment-mode').profileFor(appName));
   const refused = revocationError(appName, method, revoked);
   if (refused) {
     respond({ id, error: refused });

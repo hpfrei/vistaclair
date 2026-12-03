@@ -6,7 +6,7 @@
 //
 // authorize walks a fixed sequence:
 //   1. hard rules      (user-bridge callers may only reach user-audience methods)
-//   2. resolve policy  for the host's deployment mode — preset `unlimited`
+//   2. resolve policy  for the app's profile (deployment-mode.forApp) — preset `unlimited`
 //                      returns OK HERE, before the ledger or any identity
 //   3. paused          → E_PAUSED ; capability revoked by the admin → E_NOT_GRANTED
 //   4. principal bucket (override > principal > unattributed) and the app
@@ -14,8 +14,10 @@
 //                      per-minute rate → E_RATE_LIMIT
 //   5. execute, then settle() debits the actual cost
 //
-// Enforcement can be switched to observe-only from the host settings: the
-// same decisions are recorded (ledger `blocked` counts) but nothing is refused.
+// Enforcement follows deployment-mode.forApp(app).protected (host deployed +
+// enforce on, or the owner's per-app override): an app that is not protected
+// is observe-only — the same decisions are recorded (ledger `blocked` counts)
+// but nothing is refused, except an admin revocation (E_NOT_GRANTED).
 //
 // Free methods (cost 'free' in the capability registry) never reach step 2.
 // Platform-owned spend (Horst, CLI tabs, the `platform` pseudo-app) resolves
@@ -169,9 +171,11 @@ function authorize(app, method, opts = {}) {
   }
   if (cls.cost !== 'metered') return { ok: true, free: true, method };
 
-  const det = deploymentMode.detect();
-  const mode = det.mode;
-  const enforce = det.enforce;
+  // Protected or not (deployment-mode.forApp, the one rule): a protected app
+  // is enforced on its 'deployed' profile; any other app is observe-only.
+  const prot = deploymentMode.forApp(app);
+  const mode = prot.profile;
+  const enforce = prot.protected;
   const profile = policyFor(app, mode);
   const principal = opts.principal !== undefined ? opts.principal
     : (spendContext.principal() || (opts.meterKey ? `meter:${opts.meterKey}` : null));
@@ -281,7 +285,7 @@ function settleInteraction(interaction) {
 // mid-session cut for LLM sessions that just ran out.
 function afterSettle(app, method, principal, instanceId, subscribed) {
   let det, profile;
-  try { det = deploymentMode.detect(); profile = policyFor(app, det.mode); } catch { return; }
+  try { const p = deploymentMode.forApp(app); det = { mode: p.profile, enforce: p.protected }; profile = policyFor(app, det.mode); } catch { return; }
   if (spendPolicy.isUnlimited(profile)) return;
   const state = budgetState(app, profile, principal, undefined, subscribed);
   const ex = exhaustedCode(state);
@@ -329,11 +333,12 @@ function clearMarker(instanceId) {
 // --- status (UI / ctx.spendStatus) -------------------------------------------
 
 function status(app, { principal, subscribed } = {}) {
-  const det = deploymentMode.detect();
+  const prot = deploymentMode.forApp(app);
+  const det = { mode: prot.profile, enforce: prot.protected };
   const profile = policyFor(app, det.mode);
   const p = principal !== undefined ? principal : spendContext.principal();
   const sub = subscribedFor(subscribed, p);
-  const out = { app, mode: det.mode, enforce: det.enforce, preset: profile.preset, paused: profile.paused, source: profile.sources.profile, principal: p, subscribed: sub, unlimited: spendPolicy.isUnlimited(profile) };
+  const out = { app, mode: det.mode, enforce: det.enforce, protected: prot.protected, preset: profile.preset, paused: profile.paused, source: profile.sources.profile, principal: p, subscribed: sub, unlimited: spendPolicy.isUnlimited(profile) };
   if (!out.unlimited) out.state = publicState(budgetState(app, profile, p, undefined, sub));
   return out;
 }

@@ -52,7 +52,9 @@ function check(name, bytes, appDir) {
   const deploymentMode = require('./deployment-mode');
 
   const st = spendLedger.recordStorage(name, bytes, appDir);
-  const det = deploymentMode.detect();
+  // Protected or not (deployment-mode.forApp): only a protected app is paused.
+  const prot = deploymentMode.forApp(name);
+  const det = { mode: prot.profile, enforce: prot.protected };
   const profile = spendGate.policyFor(name, det.mode);
   const capMB = profile.storage ? profile.storage.dailyMB : 'unlimited';
   if (capMB === 'unlimited') {

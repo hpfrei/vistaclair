@@ -132,6 +132,10 @@ The app registers names with `ctx.sites.onCall(name, fn)`. The engine re-checks 
 - timeout ≤ 30 s;
 - result ≤ 256 KB.
 
+The handler runs in a spend context `{ origin: 'site', audience: anonymous }`
+(`runSiteCall`): an AI call it makes for the visitor gets the outside-user
+ceiling when the app is protected (docs/ai-read-scope.md).
+
 The client IP is the socket peer. Only when that peer is loopback does the runner use
 `X-Real-IP` or the last `X-Forwarded-For` entry instead (AsyncLocalStorage per request). A
 handler sees `{ site, ipPrefix }`, never the request.

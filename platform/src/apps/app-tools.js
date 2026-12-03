@@ -500,9 +500,10 @@ function exposeAllows(tool, appName, caller) {
 // the orchestrator's full union), and for an `app` caller the app→app
 // dependency edges (app-deps.js): no approved edge → recorded as observed and
 // allowed with `undeclared: true` ('warn', the default), or refused
-// ('enforce', the appDepsEnforce platform setting). For an external audience
-// (an app user's or a visitor's work) another app's tool with side effects
-// also needs the calling app's aiExternal declaration (ai-power.js).
+// ('enforce', the appDepsEnforce platform setting). An AI run's tool use for
+// an external audience (an app user's or a visitor's work, protected app)
+// also needs the calling app's aiExternal declaration for another app's tool
+// with side effects (ai-power.js); app code calling tools is not limited.
 function authorizeToolCall(caller, toolName, target) {
   const entry = appToolRegistry.get(target.app);
   const tool = entry && entry.tools.get(target.tool);
@@ -528,11 +529,15 @@ function callerAudience(caller, session) {
   return spendContext.current() ? undefined : 'owner';
 }
 
-// External ceiling (ai-power.js): work for an app user or a visitor calls
-// another app's tool with side effects only when the calling app declared it.
+// External ceiling (ai-power.js): an AI run done for an app user or a
+// visitor calls another app's tool with side effects only when the calling
+// app declared it. AI runs only: the caller of an aiPrompt run's tool use
+// carries the run's `instanceId` (its tool token, platform/index.js
+// /api/app-tool-call). Plain app code (ctx.tools.call → { type: 'app' }) is
+// the developer's responsibility and is never checked here.
 function externalToolCheck(caller, target, tool) {
   const app = caller && caller.appName;
-  if (!app || app === target.app) return { allow: true };
+  if (!app || app === target.app || !caller.instanceId) return { allow: true };
   const session = caller.instanceId ? spendContext.instanceInfo(caller.instanceId) : null;
   const audience = callerAudience(caller, session) || spendContext.audience();
   return require('./ai-power').resolvePower({

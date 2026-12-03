@@ -105,6 +105,7 @@ const ALLOW = {
   'app:settings:set': 'platform settings (owner preferences)',
   'app:spend:mode': 'spend policy — the leash on the AIs is never AI-writable',
   'app:spend:set': 'spend policy — the leash on the AIs is never AI-writable',
+  'app:spend:appMode': 'per-app protected override (deployment-mode.forApp) — the leash on the AIs is never AI-writable',
   'app:memory:runNow': 'idempotent maintenance trigger (owner diagnostic)',
   'app:media:refresh': 'idempotent refresh trigger (re-reads vendor model/voice lists; the daily review runs the same)',
   'app:media:sample': 'owner click — one metered TTS sample, generated once then cached',
