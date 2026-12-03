@@ -108,7 +108,10 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   loaded on first use of the pane; `test/session-prefs-pane.test.js`. The platform's
   own replacements for the user's Claude Code settings are rows here (Context cap,
   Spawn-depth guard, API timeout, Effort; `docs/session-limits.md`): each persists
-  server-side and applies to sessions and AI calls started afterwards.
+  server-side and applies to sessions and AI calls started afterwards. "Orchestrator
+  refresh at (%)" (`orchRefreshAt`, 50 to 90, default 80) is the % of the compaction
+  point at which an orchestrator is refreshed; always below auto-compaction, and it
+  applies to running orchestrators at their next check.
 - Tests: `platform/test/apps-tabs.test.js`, `platform/test/setup-email.test.js`,
   `platform/test/setup-feedback.test.js`.
 

@@ -1,4 +1,4 @@
-// Session settings (restart point, context cap, depth guard, API timeout, effort, "done needs verified", Gemini workers, the second start, image/folder pruning,
+// Session settings (restart point, orchestrator refresh level, context cap, depth guard, API timeout, effort, "done needs verified", Gemini workers, the second start, image/folder pruning,
 // agy limits). Stored under the key `sessions` of <dataHome>/data/app-prefs.json, only via
 // readAppPrefs / writeAppPrefs of capabilities.js. See docs/session-limits.md.
 
@@ -26,6 +26,10 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
   agyWorkerRestartTurns: { type: 'number', default: 30,
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
+  // The orchestrator's automatic refresh, in % of its compaction threshold (idle; during a turn 10 points more, at most 95).
+  // Always below the compaction at 100: a value of 91 or more is refused, so the refresh always comes first.
+  orchRefreshAt: { type: 'number', default: 80,
+    valid: (v) => isInt(v) && v >= 50 && v <= 90, rule: 'an integer from 50 to 90 (percent of the compaction threshold)' },
   // The platform's own replacements for what the Claude Code user settings used to give a headless
   // session (src/session-isolation.js): Agent SDK panel sessions and app AI calls do not read ~/.claude/settings.json.
   contextWindowCap: { type: 'number', default: 0,

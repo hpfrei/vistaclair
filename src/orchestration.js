@@ -79,9 +79,9 @@
 //                        drifted orchestrator with a fresh one at any time.
 //   refresh              instead of compacting, the orchestrator is replaced:
 //                        automatically (run.autoRefresh, default on) when an SDK
-//                        orchestrator's context reaches AUTO_REFRESH_AT of its
-//                        compaction threshold while idle (AUTO_REFRESH_BUSY_AT
-//                        at a tool boundary of a long turn), never while its
+//                        orchestrator's context reaches the setting orchRefreshAt of
+//                        its compaction threshold while idle (that plus 10 points,
+//                        at most 95, at a tool boundary of a long turn), never while its
 //                        AskUserQuestion form waits; right after a compaction
 //                        (both engines); or by the owner's "↻ Fresh". It writes
 //                        its notes in a fixed outline (re-asked once when they
@@ -195,7 +195,7 @@ const AGY_NUDGES = 3;
 // AGY_AUTO_TURNS automatic turns (event pushes, Stop continuations) in
 // AGY_AUTO_WINDOW_MS without a worker event or an owner message; then it holds
 // (no new turn, the events wait) until one of those comes. Its context budget
-// in tokens: the auto-refresh runs at AUTO_REFRESH_AT of it.
+// in tokens: the auto-refresh runs at the setting `orchRefreshAt` of it.
 const AGY_AUTO_TURNS = 5;
 const AGY_AUTO_WINDOW_MS = 600000;
 const AGY_ORCH_CONTEXT = 200000;
@@ -209,8 +209,13 @@ const WAIT_PEER_MS = 180000;         // a blocked worker idle this long after th
 const OWNER_UNANSWERED_MS = 600000;  // an owner message unanswered this long, the orchestrator idle, is reported
 const WATCH_REPEAT_MS = 1800000;     // a finding reported once may be reported one more time after this, if still true
 const REFRESH_SUGGESTED_AFTER = 3;   // orchestrator compactions (the "↻ Fresh" highlight, auto-refresh off)
-const AUTO_REFRESH_AT = 0.8;         // of the orchestrator's compaction threshold: refreshed when idle
-const AUTO_REFRESH_BUSY_AT = 0.9;    // … during a turn: the instruction comes with its next tool call
+// The orchestrator's refresh levels (share of its compaction threshold): idle at the setting `orchRefreshAt`
+// (default 80 %, 50 to 90, always below the compaction at 100 %), during a turn (the instruction comes with its
+// next tool call) at that plus REFRESH_BUSY_MARGIN, at most REFRESH_BUSY_MAX. docs/session-limits.md.
+const AUTO_REFRESH_AT = 0.8;         // the default of `orchRefreshAt`, and what a missing / invalid value reads as
+const REFRESH_BUSY_MARGIN = 0.1;
+const REFRESH_BUSY_MAX = 0.95;
+const AUTO_REFRESH_BUSY_AT = 0.9;    // the floor of a worker's restart level during a turn (maybeWorkerRestart)
 const REFRESH_TIMEOUT_MS = 300000;   // no PAUSED by then: the swap goes on from the server's records
 const NOTES_STALE_MS = 1800000;      // a busy worker's TODO unchanged this long: its notes are stale (the seed)
 const OWNER_LOG = 'owner-messages.jsonl';   // <runDir>/: every owner message of the run
@@ -2417,6 +2422,9 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
       // The orchestrator's automatic refresh (setRunAutoRefresh), the one in
       // progress, how many there were and the last.
       autoRefresh: autoRefreshOf(run),
+      // The levels it runs at, in % of the compaction threshold (the setting orchRefreshAt).
+      refreshAtPct: Math.round(refreshLevels().idle * 100),
+      refreshBusyAtPct: Math.round(refreshLevels().busy * 100),
       // Gemini workers: whether a launch may use agy (the owner's switch, else the setting).
       geminiWorkers: geminiAllowed(run),
       refreshing: run.refreshing ? { at: run.refreshing.at, reason: run.refreshing.reason, n: run.refreshing.n, ...(run.refreshing.pct != null ? { pct: run.refreshing.pct } : {}) } : null,
@@ -3375,16 +3383,26 @@ function createOrchestration({ mgr, broadcaster, pendingQuestions, coreRoot, dat
     return false;
   }
 
+  // The refresh levels, read at each check (a change of the setting reaches a
+  // running orchestrator): idle at `orchRefreshAt`, during a turn that plus
+  // the margin, capped at REFRESH_BUSY_MAX; both below the compaction (1).
+  function refreshLevels() {
+    const v = prefs.get('orchRefreshAt');
+    const idle = Number.isInteger(v) && v >= 50 && v <= 90 ? v / 100 : AUTO_REFRESH_AT;
+    return { idle, busy: Math.min(idle + REFRESH_BUSY_MARGIN, REFRESH_BUSY_MAX) };
+  }
+
   // Start a refresh when the orchestrator nears its compaction threshold:
-  // idle at AUTO_REFRESH_AT, or `busy` (a tool boundary of a long turn) at
-  // AUTO_REFRESH_BUSY_AT. Never while the run pauses or refreshes, nor while
-  // a form of it waits for the owner.
+  // idle at the idle level, or `busy` (a tool boundary of a long turn) at the
+  // busy level (refreshLevels). Never while the run pauses or refreshes, nor
+  // while a form of it waits for the owner.
   function maybeAutoRefresh(session, { busy = false } = {}) {
     if (!control || !session?.running) return null;
     const st = stampOf(session);
     if (st?.role !== 'orchestrator' || !st.runDir) return null;
     const ratio = contextRatio(session);
-    if (ratio == null || ratio < (busy ? AUTO_REFRESH_BUSY_AT : AUTO_REFRESH_AT)) return null;
+    const levels = refreshLevels();
+    if (ratio == null || ratio < (busy ? levels.busy : levels.idle)) return null;
     if (!busy && session.busy) return null;
     if (control.isPausing(session) || questionPending(session)) return null;
     const run = loadRun(st.runDir);
