@@ -1,19 +1,16 @@
 {
-  "v": 1,
+  "v": 2,
   "updatedAt": 1788713179305,
-  "local": {
+  "profile": {
     "preset": "unlimited",
     "caps": {
       "app": {
         "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count"
+        "month": "unlimited"
       },
       "principal": {
         "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count",
-        "source": "fixed"
+        "month": "unlimited"
       },
       "unattributed": {
         "day": "unlimited",
@@ -30,42 +27,7 @@
       "anomalyFactor": 3
     },
     "storage": {
-      "dailyMB": "unlimited",
-      "subscribers": "count"
-    },
-    "paused": false
-  },
-  "deployed": {
-    "preset": "unlimited",
-    "caps": {
-      "app": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count"
-      },
-      "principal": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count",
-        "source": "fixed"
-      },
-      "unattributed": {
-        "day": "unlimited",
-        "month": "unlimited"
-      }
-    },
-    "overrides": {},
-    "rate": {
-      "principalPerMinute": "unlimited",
-      "appPerMinute": "unlimited"
-    },
-    "alerts": {
-      "appDayPct": 80,
-      "anomalyFactor": 3
-    },
-    "storage": {
-      "dailyMB": "unlimited",
-      "subscribers": "count"
+      "dailyMB": "unlimited"
     },
     "paused": false
   }

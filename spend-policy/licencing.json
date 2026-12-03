@@ -1,74 +1,36 @@
 {
-  "v": 1,
+  "v": 2,
   "updatedAt": 1795249556709,
-  "local": {
-    "preset": "unlimited",
-    "caps": {
-      "app": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count"
-      },
-      "principal": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count",
-        "source": "fixed"
-      },
-      "unattributed": {
-        "day": "unlimited",
-        "month": "unlimited"
-      }
-    },
-    "overrides": {},
-    "rate": {
-      "principalPerMinute": "unlimited",
-      "appPerMinute": "unlimited"
-    },
-    "alerts": {
-      "appDayPct": 80,
-      "anomalyFactor": 3
-    },
-    "storage": {
-      "dailyMB": "unlimited",
-      "subscribers": "count"
-    },
-    "paused": false
-  },
-  "deployed": {
-    "preset": "unlimited",
-    "caps": {
-      "app": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count"
-      },
-      "principal": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "subscribers": "count",
-        "source": "fixed"
-      },
-      "unattributed": {
-        "day": "unlimited",
-        "month": "unlimited"
-      }
-    },
-    "overrides": {},
-    "rate": {
-      "principalPerMinute": "unlimited",
-      "appPerMinute": "unlimited"
-    },
-    "alerts": {
-      "appDayPct": 80,
-      "anomalyFactor": 3
-    },
-    "storage": {
-      "dailyMB": "unlimited",
-      "subscribers": "count"
-    },
-    "paused": false
-  },
   "note": "Migrated on upgrade: kept unlimited (previous behaviour). Review before deploying.",
-  "migrated": 1795249556709
+  "migrated": 1795249556709,
+  "profile": {
+    "preset": "unlimited",
+    "caps": {
+      "app": {
+        "day": "unlimited",
+        "month": "unlimited"
+      },
+      "principal": {
+        "day": "unlimited",
+        "month": "unlimited"
+      },
+      "unattributed": {
+        "day": "unlimited",
+        "month": "unlimited"
+      }
+    },
+    "overrides": {},
+    "rate": {
+      "principalPerMinute": "unlimited",
+      "appPerMinute": "unlimited"
+    },
+    "alerts": {
+      "appDayPct": 80,
+      "anomalyFactor": 3
+    },
+    "storage": {
+      "dailyMB": "unlimited"
+    },
+    "paused": false
+  }
 }

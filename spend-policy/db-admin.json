@@ -1,62 +1,36 @@
 {
-  "v": 1,
+  "v": 2,
   "updatedAt": 1788610033932,
-  "local": {
-    "preset": "unlimited",
-    "caps": {
-      "app": {
-        "day": "unlimited",
-        "month": "unlimited"
-      },
-      "principal": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "source": "fixed"
-      },
-      "unattributed": {
-        "day": "unlimited",
-        "month": "unlimited"
-      }
-    },
-    "overrides": {},
-    "rate": {
-      "principalPerMinute": "unlimited",
-      "appPerMinute": "unlimited"
-    },
-    "alerts": {
-      "appDayPct": 80,
-      "anomalyFactor": 3
-    },
-    "paused": false
-  },
-  "deployed": {
-    "preset": "unlimited",
-    "caps": {
-      "app": {
-        "day": "unlimited",
-        "month": "unlimited"
-      },
-      "principal": {
-        "day": "unlimited",
-        "month": "unlimited",
-        "source": "fixed"
-      },
-      "unattributed": {
-        "day": "unlimited",
-        "month": "unlimited"
-      }
-    },
-    "overrides": {},
-    "rate": {
-      "principalPerMinute": "unlimited",
-      "appPerMinute": "unlimited"
-    },
-    "alerts": {
-      "appDayPct": 80,
-      "anomalyFactor": 3
-    },
-    "paused": false
-  },
   "note": "Migrated on upgrade: kept unlimited (previous behaviour). Review before deploying.",
-  "migrated": 1788610033931
+  "migrated": 1788610033931,
+  "profile": {
+    "preset": "unlimited",
+    "caps": {
+      "app": {
+        "day": "unlimited",
+        "month": "unlimited"
+      },
+      "principal": {
+        "day": "unlimited",
+        "month": "unlimited"
+      },
+      "unattributed": {
+        "day": "unlimited",
+        "month": "unlimited"
+      }
+    },
+    "overrides": {},
+    "rate": {
+      "principalPerMinute": "unlimited",
+      "appPerMinute": "unlimited"
+    },
+    "alerts": {
+      "appDayPct": 80,
+      "anomalyFactor": 3
+    },
+    "storage": {
+      "dailyMB": "unlimited"
+    },
+    "paused": false
+  }
 }
