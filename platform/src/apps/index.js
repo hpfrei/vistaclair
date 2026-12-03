@@ -849,7 +849,8 @@ function sendToolLists(send, appList) {
 function onConnect(ws) {
   const send = (data) => ws.send(JSON.stringify(data));
   send({ type: 'app:boot:status', ...bootStatus });
-  try { send({ type: 'app:spend:mode', ...spendAdmin.modePayload() }); } catch {}
+  try { send({ type: 'app:spend:mode', ...spendAdmin.modePayload() }); }
+  catch (err) { console.warn(`[spend] mode payload failed: ${err.message}`); }
   send({ type: 'app:peer:slaveStatus', ...peerPairing.slaveStatus() });
   if (!hostConfig.isSlave()) {
     send({ type: 'app:peer:list', ...peerPairing.listPeersPublic() });

@@ -42,7 +42,8 @@ a reload loses nothing. Only collapse and sort are client-side, in
   - Tests: `platform/test/app-desk-pairing.test.js`.
 - **Strip** (`renderStrip`): fleet readout, search (`/`), the group filter
   (All · Attention · Running · Stopped · Standalone, with counts), Tools,
-  Spend, ?, + New app.
+  Spend, ?, + New app. The protection pill and its modal sit in the dashboard header
+  (`docs/spend.md` "Dashboard").
 - **Table** (`renderTable`): Horst pinned on top (`#horstCardStatus`, filled
   by `horstModule.fillCardStatus`), then groups by `groupOf(app)`:
 
@@ -210,16 +211,27 @@ State comes from the server on mount and after every save, so a reload loses
 nothing; a dirty form is redrawn only after Discard or a save ack.
 
 - **Summary card** (read-only, `access-card.js` `summaryCard`, plain words):
-  *Who can come in* (Only me / People who sign in (channels) / Everyone (no
-  login), plus each site with port and domain and the app domain), *What their
-  AI may do* (`aiExternal` in plain words, "text only" when none; "not limited:
-  this app is Local" when not protected), *Protection* (Local / Deployed, a
+  *Ways in*, every door in order: **Dashboard: you (always, full access)**; the
+  platform door of the level (nothing for "Only me"; "Telegram Mini App / web
+  page for people who sign in (…)" for users; "Public pages, no login" for
+  open); each site ("Website main on port 8347 (public)", with its domain);
+  and **Own server on ports 8443–8447 — run by the app itself; the platform
+  does not control who connects**, found by `app-listeners.js`: a read-only
+  `/proc` scan (processes whose cwd or command line is inside the app
+  directory, their LISTEN sockets from `/proc/net/tcp{,6}`; the platform's own
+  pid and declared site ports left out; cached 15 s, 250 ms budget, Linux
+  only, else the line is absent; no manifest key). *What their AI may do*
+  (`aiExternal` in plain words, "text only" when none; "No outside users reach
+  this app's AI through the platform (only you)" when the level is Only me and
+  there is no site; "not limited: this app is Local" when an outside door
+  exists but the app is not protected), *Protection* (Local / Deployed, a
   control `Server default (currently X) | Local | Deployed` →
   `app:spend:appMode`, one line why from `forApp().source`), and *Licences:
   uses licencing* only when a non-revoked app-deps edge of this app on
-  `licencing` exists (nothing is invented).
-- **Who can come in**: the level buttons, UI words for the stored
-  `private | users | open`; login channels and sender; Save → `app:setConfig`.
+  `licencing` exists (nothing is invented). A help line closes the card:
+  limits and the AI restriction apply only to the platform's ways in.
+- **Platform pages for other people**: the level buttons (None (only me) /
+  People who sign in / Everyone (no login); stored `private | users | open`); login channels and sender; Save → `app:setConfig`.
 - **Limits**: ONE profile: Unlimited / Metered / Locked / Custom, "in force
   now", app / per-user / unattributed caps, calls per minute →
   `app:spend:set { name, policy: { profile } }`. `spendAdmin.mountPolicy(name,

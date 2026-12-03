@@ -63,10 +63,41 @@ function sitesOf(manifest, effective) {
   return out;
 }
 
-// → the four lines of the card.
+// Every way in, in plain words, first the one that is always there.
+//   dashboard   you, always, full access
+//   platform    the door the access level opens (nothing for "Only me")
+//   site        each declared website
+//   own         servers the app runs itself (detected listeners, app-listeners.js)
+function waysIn({ level, channels, sites, own }) {
+  const ways = [{ kind: 'dashboard', text: 'Dashboard: you (always, full access)' }];
+  if (level === 'users') {
+    const via = channels.length ? ` (${channels.join(', ')})` : '';
+    ways.push({ kind: 'platform', text: `${channels.includes('Telegram') ? 'Telegram Mini App / web page' : 'Web page'} for people who sign in${via}` });
+  } else if (level === 'open') {
+    ways.push({ kind: 'platform', text: 'Public pages, no login' });
+  }
+  for (const s of sites) {
+    ways.push({ kind: 'site', text: `Website ${s.site} on port ${s.port == null ? '?' : s.port} (${s.access || 'public'})`, domain: s.domain || null });
+  }
+  const ports = (own && own.ports) || [];
+  if (ports.length) {
+    const n = ports.length;
+    const all = ports.every((p) => p.local);
+    ways.push({
+      kind: 'own',
+      text: `Own server on port${n === 1 ? '' : 's'} ${appListeners().portsText(ports)}${all ? ' (this machine only)' : ''} \u2014 run by the app itself; the platform does not control who connects`,
+      ports: ports.map((p) => p.port),
+    });
+  }
+  return ways;
+}
+function appListeners() { return require('./app-listeners'); }
+
+// → the card.
 //   level: surfaces.accessLevel(manifest); protection: deployment-mode.forApp(app);
-//   deps: app-deps edges of this app as consumer; effective: site → sites.effective
-function summaryCard({ manifest, level, protection, aiDecl, deps, effective }) {
+//   deps: app-deps edges of this app as consumer; effective: site → sites.effective;
+//   own: { ports: [{ port, local }] } (app-listeners.forApp)
+function summaryCard({ manifest, level, protection, aiDecl, deps, effective, own }) {
   const m = manifest || {};
   const channels = ['telegram', 'whatsapp', 'email'].filter((k) => m.auth && m.auth[k]).map((k) => CHANNEL_WORDS[k]);
   const lvl = LEVEL_WORDS[level] ? level : 'private';
@@ -76,10 +107,17 @@ function summaryCard({ manifest, level, protection, aiDecl, deps, effective }) {
   const domain = typeof m.domain === 'string' && m.domain ? m.domain : null;
   const ai = aiExternalWords(aiDecl);
   const limited = !!protection.protected;
+  // Does any outside user reach this app through the platform? Pages for
+  // signed-in or anonymous people, or a site that calls the app.
+  const outsideDoor = lvl !== 'private' || sites.length > 0;
   const uses = (deps || []).some((e) => e && e.provider === 'licencing' && e.status !== 'revoked');
   return {
-    who: { level: lvl, text: who, channels, domain, sites },
-    ai: { text: limited ? ai.text : 'not limited: this app is Local', declared: ai.text, limited, tools: ai.tools },
+    who: { level: lvl, text: who, channels, domain, sites, ways: waysIn({ level: lvl, channels, sites, own }) },
+    ai: {
+      text: !outsideDoor ? 'No outside users reach this app\'s AI through the platform (only you)'
+        : limited ? ai.text : 'not limited: this app is Local',
+      declared: ai.text, limited, outsideDoor, tools: ai.tools,
+    },
     protection: {
       protected: limited,
       label: limited ? 'Deployed' : 'Local',
@@ -90,6 +128,7 @@ function summaryCard({ manifest, level, protection, aiDecl, deps, effective }) {
       why: protectionWhy(protection),
     },
     licences: uses ? 'uses licencing' : null,
+    help: 'Limits and the AI restriction apply only to the platform\'s ways in. What happens on an app\'s own server is the app\'s responsibility.',
   };
 }
 

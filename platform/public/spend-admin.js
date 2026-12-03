@@ -65,6 +65,26 @@
 
   // --- header pill ------------------------------------------------------------
 
+  // The end result for apps that use the server default, in the pill's words,
+  // and the apps that override it (their cogwheel, Access & limits).
+  function hostProtected(m) { return m.hostProtected !== undefined ? !!m.hostProtected : (m.mode === 'deployed' && m.enforce !== false); }
+  function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+  function pillInfo(m) {
+    if (!m) return { text: 'Protection…', title: 'Loading the protection mode from the server', protectedHost: false, cls: 'spend-pill spend-pill-loading' };
+    const prot = hostProtected(m);
+    const ov = Array.isArray(m.overrides) ? m.overrides : [];
+    // Only overrides that differ from the default are news: a protected server
+    // lists its Local apps, an open one its Deployed apps.
+    const odd = ov.filter((o) => (prot ? o.mode === 'local' : o.mode === 'deployed'));
+    let text = prot ? 'Protected · limits on' : 'Open · no limits';
+    if (odd.length) text += prot ? ` · ${plural(odd.length, 'app', 'apps')} open` : ` · ${plural(odd.length, 'app', 'apps')} protected`;
+    let why;
+    if (prot) why = 'The server is Deployed and limits are enforced: apps on the server default get their spend limits, and AI work for outside users is restricted to what the app declares.';
+    else if (m.mode === 'deployed') why = 'The server is Deployed but "Enforce limits" is off: nothing is refused, only recorded, and outside-user AI is not restricted for apps on the server default.';
+    else why = 'The server is Local: apps on the server default have no spend limits and outside-user AI is not restricted.';
+    return { text, title: `${why} Click to change.`, protectedHost: prot, cls: `spend-pill ${prot ? 'spend-pill-protected' : 'spend-pill-open'}` };
+  }
+
   function renderPill() {
     let pill = document.getElementById('spendModePill');
     if (!pill) {
@@ -72,16 +92,26 @@
       if (!actions) return;
       pill = document.createElement('button');
       pill.id = 'spendModePill';
-      pill.className = 'spend-pill';
+      pill.type = 'button';
       pill.addEventListener('click', showMode);
       const anchor = document.getElementById('restartServerBtn');
       if (anchor) actions.insertBefore(pill, anchor); else actions.appendChild(pill);
     }
-    const m = S.mode;
-    if (!m) { pill.textContent = '…'; return; }
-    pill.className = `spend-pill spend-pill-${m.mode}${m.enforce === false ? ' spend-pill-observe' : ''}`;
-    pill.innerHTML = `<span class="spend-pill-dot"></span>${m.mode === 'deployed' ? 'Deployed' : 'Local'}${m.override ? ' <span class="spend-pill-sub">pinned</span>' : ''}${m.enforce === false ? ' <span class="spend-pill-sub">observe</span>' : ''}`;
-    pill.title = `${m.reason}${m.override ? ` (pinned to ${m.override} by you)` : ''} — click to change`;
+    const info = pillInfo(S.mode);
+    pill.className = info.cls;
+    pill.innerHTML = `<span class="spend-pill-dot"></span>${esc(info.text)}`;
+    pill.title = info.title;
+  }
+
+  // The server sends the mode when the page connects. If that message came
+  // before this script was ready (or the socket was not open), ask again until
+  // it is here — the pill never stays on a placeholder.
+  let modeTries = 0;
+  function askMode() {
+    if (S.mode || modeTries >= 40) return;
+    modeTries += 1;
+    send({ type: 'app:spend:mode' });
+    setTimeout(askMode, 2000);
   }
 
   // --- modal scaffold ---------------------------------------------------------
@@ -111,38 +141,62 @@
 
   // --- mode modal -------------------------------------------------------------
 
+  const MODE_CARDS = [
+    { v: 'auto', label: 'Auto', desc: () => 'The platform decides. It switches to Deployed when this server is paired as a slave peer, or any app is open to everyone or has a custom domain; otherwise Local.' },
+    { v: 'local', label: 'Local', desc: () => 'Only you and people you trust use this server. No spend limits and no AI restriction for outside users, unless an app overrides it.' },
+    { v: 'deployed', label: 'Deployed', desc: () => 'Strangers can reach this server. Apps get their spend limits, and AI work for outside users is limited to what each app declares.' },
+  ];
+
+  // Plain-words result for apps on the server default, and the apps that override it.
+  function resultHtml(m, mode, enforce) {
+    const prot = mode === 'deployed' && enforce;
+    const lines = [prot
+      ? '<b>Apps on the server default are protected:</b> their spend limits apply and AI work for outside users is restricted.'
+      : `<b>Apps on the server default are open:</b> no spend limits${mode === 'deployed' ? ' (nothing is refused, only recorded)' : ''} and no restriction on AI work for outside users.`];
+    const ov = Array.isArray(m.overrides) ? m.overrides : [];
+    if (ov.length) lines.push(`<b>Overrides:</b> ${ov.map((o) => `${esc(o.app)} (${o.mode === 'deployed' ? 'protected' : 'open'})`).join(', ')}.`);
+    else lines.push('No app overrides this.');
+    return lines.map((l) => `<div class="spend-result-line">${l}</div>`).join('');
+  }
+
   function showMode() {
-    const m = S.mode || { mode: 'local', auto: 'local', reason: '', override: null, enforce: true };
-    const { body, close } = openModal('Deployment mode');
-    body.innerHTML = `
+    if (!S.mode) send({ type: 'app:spend:mode' });
+    const m = S.mode || { mode: 'local', auto: 'local', reason: 'Waiting for the server…', override: null, enforce: true, overrides: [] };
+    const { body, close } = openModal('Protection of apps');
+    let override = m.override || 'auto';
+    let enforce = m.enforce !== false;
+    const render = () => {
+      const shownMode = override === 'auto' ? m.auto : override;
+      body.innerHTML = `
+      <div class="spend-section spend-result" id="spendModeResult">${resultHtml(m, shownMode, enforce)}</div>
       <div class="spend-section">
-        <div class="spend-effective">Now: <b>${m.mode === 'deployed' ? 'Deployed' : 'Local'}</b> · ${m.override ? `pinned by you (auto-detected: ${m.auto})` : 'auto-detected'}${m.enforce === false ? ' · <b>observe only</b>' : ''}</div>
-        <div class="app-menu-item-desc" style="margin-top:6px">${esc(m.reason)}</div>
-      </div>
-      <div class="spend-section">
-        <div class="app-menu-item-label">Which spend profile applies</div>
-        <div class="app-menu-item-desc" style="margin:4px 0 8px">Every app has one profile for <b>Local</b> (this control room serves you on a trusted network) and one for <b>Deployed</b> (strangers can reach it: a slave peer, Telegram login, a public app or a custom domain). The platform picks automatically; pin it here if the detection is wrong for your setup.</div>
-        <div class="spend-presets">
-          ${['auto', 'local', 'deployed'].map((v) => `<button class="spend-preset${(m.override || 'auto') === v ? ' is-active' : ''}" data-override="${v}">${v === 'auto' ? 'Auto' : v === 'local' ? 'Local' : 'Deployed'}</button>`).join('')}
+        <div class="app-menu-item-label">Server default</div>
+        <div class="spend-hint">What apps use when they have no setting of their own.</div>
+        <div class="spend-opt-cards">
+          ${MODE_CARDS.map((c) => `<button type="button" class="spend-opt-card${override === c.v ? ' is-active' : ''}" data-override="${c.v}">
+            <span class="spend-opt-title">${c.label}${c.v === 'auto' ? ` <span class="spend-opt-now">now ${m.auto === 'deployed' ? 'Deployed' : 'Local'}</span>` : ''}</span>
+            <span class="spend-opt-desc">${esc(c.desc())}</span>
+            ${c.v === 'auto' ? `<span class="spend-opt-why">Detected: ${esc(m.reason || 'nothing detected')}.</span>` : ''}
+          </button>`).join('')}
         </div>
       </div>
       <div class="spend-section">
         <label class="app-menu-toggle-row">
-          <span class="app-menu-item-text"><span class="app-menu-item-label">Enforce spend policies</span><span class="app-menu-item-desc">Off = observe only: every decision is recorded in the ledgers (“would have blocked”) but nothing is refused. Use it to review policies before switching on.</span></span>
-          <span class="app-menu-switch"><input type="checkbox" id="spendEnforce" ${m.enforce !== false ? 'checked' : ''}><span class="app-menu-switch-track"><span class="app-menu-switch-thumb"></span></span></span>
+          <span class="app-menu-item-text"><span class="app-menu-item-label">Enforce limits</span><span class="app-menu-item-desc spend-wrap">On: protected apps are actually limited. Off: nothing is refused, decisions are only recorded as "would have blocked", and the outside-user AI restriction is lifted too for apps on the server default. Use it to review limits before switching them on.</span></span>
+          <span class="app-menu-switch"><input type="checkbox" id="spendEnforce" ${enforce ? 'checked' : ''}><span class="app-menu-switch-track"><span class="app-menu-switch-thumb"></span></span></span>
         </label>
       </div>
+      <div class="spend-section spend-hint">Each app can override this in its cogwheel → <b>Access &amp; limits</b>.</div>
       <div class="spend-section"><button class="va-save spend-save">Save</button> <span class="spend-status"></span></div>`;
-    let override = m.override || 'auto';
-    body.querySelectorAll('[data-override]').forEach((b) => b.addEventListener('click', () => {
-      override = b.dataset.override;
-      body.querySelectorAll('[data-override]').forEach((x) => x.classList.toggle('is-active', x === b));
-    }));
-    body.querySelector('.spend-save').addEventListener('click', () => {
-      send({ type: 'app:spend:mode', override, enforce: body.querySelector('#spendEnforce').checked });
-      body.querySelector('.spend-status').textContent = 'Saved.';
-      setTimeout(close, 500);
-    });
+      body.querySelectorAll('[data-override]').forEach((b) => b.addEventListener('click', () => { override = b.dataset.override; render(); }));
+      body.querySelector('#spendEnforce').addEventListener('change', (e) => { enforce = e.target.checked; body.querySelector('#spendModeResult').innerHTML = resultHtml(m, override === 'auto' ? m.auto : override, enforce); });
+      body.querySelector('.spend-save').addEventListener('click', () => {
+        send({ type: 'app:spend:mode', override, enforce });
+        body.querySelector('.spend-status').textContent = 'Saved.';
+        setTimeout(close, 500);
+      });
+    };
+    render();
   }
 
   // --- per-app limits ---------------------------------------------------------
@@ -489,6 +543,7 @@
   // settings modal when apps.js offers it, else the standalone panel.
   function openFor(name) { showPolicy(name); }
 
-  window.spendAdmin = { onMessage, onGridMeta, showMode, showPolicy, mountPolicy, openFor, showOverview, tile, alerts: () => S.alerts };
+  window.spendAdmin = { pillInfo, onMessage, onGridMeta, showMode, showPolicy, mountPolicy, openFor, showOverview, tile, alerts: () => S.alerts };
   renderPill();
+  setTimeout(askMode, 1500);
 })();

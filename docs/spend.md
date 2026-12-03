@@ -93,4 +93,19 @@ a job, a bot handler, a tool call, a cron tick.
   budget; `caps.principal.source: "tier"` reading real licence entitlements
   (accepted and stored, the gate still falls back to the fixed per-user cap).
 - **Dashboard** — `spend-admin.js` (`app:spend:*` messages) and
-  `public/spend-admin.js`: header mode pill, per-app panel, overview, card tile.
+  `public/spend-admin.js`: header pill, per-app panel, overview, card tile.
+  The **header pill** is the end result for apps on the server default, in the
+  style of the other header buttons: `Open · no limits` (host Local, or
+  Deployed with Enforce off) or `Protected · limits on` (host Deployed and
+  Enforce on), plus `· N apps protected` / `· N apps open` for the apps whose
+  cogwheel override differs from that result; the tooltip says why. It reads
+  `modePayload()` (`mode`, `auto`, `reason`, `override`, `enforce`,
+  `hostProtected`, `overrides: [{ app, mode }]`), sent on connect and on every
+  `app:spend:mode`; the page asks again (`app:spend:mode` with no change) until
+  it has the payload, so the pill never stays on its "Protection…" placeholder.
+  Clicking it opens the **Protection of apps** modal: a result line, three
+  option cards for the server default (Auto — what it detects and why —,
+  Local, Deployed), the **Enforce limits** switch (off: nothing refused, only
+  recorded, and the outside-user AI restriction is lifted for apps on the
+  default) and a pointer to the app's cogwheel → Access & limits. Test:
+  `platform/test/spend-mode-pill.test.js`.
