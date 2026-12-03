@@ -42,7 +42,7 @@ a reload loses nothing. Only collapse and sort are client-side, in
   - Tests: `platform/test/app-desk-pairing.test.js`.
 - **Strip** (`renderStrip`): fleet readout, search (`/`), the group filter
   (All · Attention · Running · Stopped · Standalone, with counts), Tools,
-  Spend, ?, + New app. The protection pill and its modal sit in the dashboard header
+  Ports, Spend, ?, + New app. The protection pill and its modal sit in the dashboard header
   (`docs/spend.md` "Dashboard").
 - **Table** (`renderTable`): Horst pinned on top (`#horstCardStatus`, filled
   by `horstModule.fillCardStatus`), then groups by `groupOf(app)`:
@@ -156,9 +156,11 @@ result across a re-render; also `appsModule.setup.*` for `publish.js`).
 lamp · **App** (description as tooltip; badges: access, independent, tools,
 domain, toolchains, change requests, git) · Runtime · Status (`renderCardTele`
 plus "restart needed") · **Disk** · **DB** · **Spend** (`spendAdmin.tile`) ·
-**Errors** (`_errors`) · Slaves · Actions · ⚙. Bold columns sort within each
+**Errors** (`_errors`) · **Ports** (`portsCell`, `docs/apps-ports.md`) · Slaves · Actions · ⚙. Bold columns sort within each
 group (name ascending first, metrics biggest first, third click resets).
 
+- **Ports**: chips per app (`:8352 app`, `:8443–8447 own`) with a state dot; a click
+  opens the Ports view (`openPorts`), the strip's "Ports" button too. `docs/apps-ports.md`.
 - **Slaves** (`renderSlaveCell`, master only): one dot per fleet peer from
   `remoteInfo` — green current, amber behind / job failed / unhealthy, hollow
   not published, dim peer offline. Hover `showRemoteTip`, click

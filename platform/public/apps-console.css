@@ -646,3 +646,24 @@ button.vc-stat:hover { border-color: var(--vc-signal); box-shadow: 0 0 0 3px var
 .publish-embed:empty { display: none; }
 .vc-rename { padding: 16px; }
 .cfg-embed { display: flex; flex-direction: column; gap: 22px; }
+
+/* Ports column and Ports view (apps-ports.js) */
+.apps-table .c-ports { white-space: normal; max-width: 220px; }
+.apps-port { display: inline-flex; align-items: center; gap: 5px; margin: 1px 6px 1px 0; padding: 1px 6px; border: 1px solid var(--vc-hair); border-radius: 6px; background: transparent; color: var(--vc-ink); font: 500 11px/1.5 var(--vc-mono); cursor: pointer; }
+.apps-port:hover { border-color: var(--vc-signal); }
+.apps-port.own { color: var(--vc-dim); }
+.apps-port .vc-dot, .pv-state .vc-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--vc-faint); }
+.apps-port .vc-dot.ok, .pv-state .vc-dot.ok { background: var(--vc-ok); }
+.apps-port .vc-dot.warn, .pv-state .vc-dot.warn { background: var(--vcp-warn); }
+.apps-port .vc-dot.bad, .pv-state .vc-dot.bad { background: var(--vc-bad); }
+.pv-table { width: 100%; }
+.pv-table td { padding: 6px 8px; vertical-align: middle; }
+.pv-table .pv-port { width: 90px; }
+.pv-table .pv-domain { min-width: 190px; }
+.pv-table .pv-state .vc-dot { margin-right: 6px; }
+.pv-table .pv-ro { font-family: var(--vc-mono); }
+.pv-table tr.pv-msg td { padding-top: 0; padding-bottom: 4px; }
+.pv-table tr.pv-msg .vc-hint:empty { display: none; }
+.pv-table tr.pv-msg .vc-hint.warn { color: var(--vc-bad); }
+.pv-table tr.is-focus td { background: color-mix(in srgb, var(--vc-signal) 8%, transparent); }
+.vc-console.cfg.ports { max-width: 1060px; }

@@ -194,7 +194,9 @@ edited only in the slave's own Sites tab.
 
 The app settings (⚙) have a **Sites** tab. The dashboard's WS `app:sites:list` and
 `app:site:{detail,start,stop,restart,settings,rollback,checkDomain}` go through one
-dispatcher, `sites.ownerAction`, which answers with `app:site:result`.
+dispatcher, `sites.ownerAction`, which answers with `app:site:result`. The Apps view's
+Ports view (`apps-ports.md`) lists every site port of the host and edits port, bind and domain
+through the same `app:site:settings`.
 
 Per site the tab shows:
 
