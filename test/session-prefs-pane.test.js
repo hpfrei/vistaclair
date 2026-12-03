@@ -60,7 +60,7 @@ test('a value type picks the control: on/off → checkbox, number → number inp
   // the markup render() draws
   const root = { dataset: {}, innerHTML: '', querySelectorAll: () => [] };
   const noop = () => {};
-  api.render(root, ANSWER, { sendWs: noop, escHtml: String, newReq: noop, feedback: noop, fbSpan: () => '', fbRestore: noop, syncControl: noop, revertControl: noop });
+  api.render(root, ANSWER, { sendWs: noop, escHtml: String, newReq: noop, feedback: noop, fbSpan: () => '', fbRestore: noop, syncControl: noop, revertControl: noop, formGroup: noop });
   const html = root.innerHTML;
   assert.strictEqual((html.match(/<input type="checkbox"/g) || []).length, 2, 'doneNeedsVerified, secondStartAsk');
   assert.strictEqual((html.match(/<input type="number"/g) || []).length, 3, 'workerRestartAt and two more numbers');

@@ -468,6 +468,10 @@
         el.dataset.fgBound = id;
         el.addEventListener('input', g.refresh);
         el.addEventListener('change', g.refresh);
+        // Enter in a one-line field saves, on every Setup form.
+        if (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(el.type)) {
+          el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { if (ev.preventDefault) ev.preventDefault(); g.save(); } });
+        }
       }
     };
     g.reset = () => { g.saving = false; clearTimeout(g.timer); g.bind(); g.base = g.snap(); g.refresh(); };
@@ -523,8 +527,27 @@
     g.reset();
     return g;
   }
+  // An action or removal whose reply is a typed message (not a reqId ack): Saving…
+  // now, an error when nothing answered in time or the server sent app:error.
+  const setupGuards = new Set();
+  function setupIsSaving(target) {
+    if (typeof target === 'string') return setupFbMemo.get(target)?.state === 'saving';
+    return !!target && target.dataset?.fbState === 'saving';
+  }
+  function setupGuard(target, msg, timeoutMs = 15000) {
+    setupFeedback(target, 'saving', msg);
+    const g = { target };
+    g.timer = setTimeout(() => setupGuardFail(g, 'No confirmation from the server — not done'), timeoutMs);
+    setupGuards.add(g);
+  }
+  function setupGuardFail(g, error) {
+    clearTimeout(g.timer);
+    setupGuards.delete(g);
+    if (setupIsSaving(g.target)) setupFeedback(g.target, 'error', error);
+  }
   // A refused or failed action the server reports without naming the request (app:error).
   function setupFailPending(error) {
+    for (const g of [...setupGuards]) setupGuardFail(g, error || 'Failed');
     for (const id of [...setupReqs.keys()]) setupReqFail(id, error);
     for (const g of setupGroups.values()) if (g.saving) g.fail(error);
   }
@@ -1796,7 +1819,7 @@
           showConfirm('Remove the stored Unity serial? Activation falls back to Unity Personal.', { confirmLabel: 'Remove', danger: true }).then((ok) => {
             if (!ok) return;
             unitySerialWant = false;
-            setupFeedback('unitySerialStatus', 'saving', 'Removing…');
+            setupGuard('unitySerialStatus', 'Removing…');
             sendWs({ type: 'app:extras:unity:serial', serial: '' });
           });
           return;
@@ -2213,7 +2236,7 @@
             </label>
           </div>
           <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn" style="font-size:11px;" data-sig-save="${esc}" disabled>Save signature</button>
+            <button class="setup-btn setup-btn-primary" data-sig-save="${esc}" disabled>Save signature</button>
             <span class="setup-status setup-fb-inline" data-fb-inline="1" data-sig-status="${esc}"></span>
             <span data-sig-note="${esc}" style="font-size:11px;color:var(--text-muted);">Used on replies Horst composes for this account.</span>
           </div>
@@ -2245,7 +2268,7 @@
             </label>
           </div>
           <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn" style="font-size:11px;" data-ai-save="${esc}" disabled>Save</button>
+            <button class="setup-btn setup-btn-primary" data-ai-save="${esc}" disabled>Save</button>
             <span class="setup-status setup-fb-inline" data-fb-inline="1" data-ai-status="${esc}"></span>
             <span data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</span>
           </div>
@@ -2432,7 +2455,7 @@
         <span>${escHtml(c.name)}</span>${c.primary ? ' <span style="color:var(--text-muted);font-size:10px;">(primary)</span>' : ''}
       </label>`).join('')}
       <div class="setup-btn-row" style="margin-top:6px;">
-        <button class="setup-btn setup-btn-primary" style="font-size:11px;" data-cal-save="${escHtml(msg.email)}" disabled>Save Selection</button>
+        <button class="setup-btn setup-btn-primary" data-cal-save="${escHtml(msg.email)}" disabled>Save Selection</button>
         <span class="setup-status setup-fb-inline" data-fb-inline="1" data-cal-status="${escHtml(msg.email)}"></span>
       </div>
     </div>`;
@@ -3838,7 +3861,7 @@
     const seg = (m, label) => `<button class="${mode === m ? 'on' : ''}" data-dep-mode="${m}">${label}</button>`;
     let html = `<div class="setup-section">
       <div class="setup-section-title">App dependencies${broken > 0 ? ` <span style="color:var(--red);">&middot; ${broken} broken</span>` : ''}</div>
-      <div class="setup-row" style="justify-content:flex-start;gap:12px;"><div class="vc-seg">${seg('warn', 'Warn')}${seg('enforce', 'Enforce')}</div></div>
+      <div class="setup-row" style="justify-content:flex-start;gap:12px;"><div class="vc-seg">${seg('warn', 'Warn')}${seg('enforce', 'Enforce')}</div>${setupFbSpan('depMode')}</div>
       <div class="setup-hint">Warn: undeclared app&rarr;app calls are allowed and flagged. Enforce: they are refused until declared (<code>app-change.js depend</code>) or approved here.</div>`;
     if (edges.length === 0) return html + '<div class="setup-hint">No app calls another app\'s tools yet.</div></div>';
     const groups = new Map();
@@ -3913,8 +3936,11 @@
     const d = apps.deps;
     if (!d) { el.innerHTML = '<div class="setup-section"><div class="setup-section-title">App dependencies</div><div class="setup-hint">Loading&hellip;</div></div>'; return; }
     el.innerHTML = renderAppDepsEdges(d) + renderAppDepsHealth(d) + renderAppDepsGrants(d);
+    setupFbRestore(el);
     el.querySelectorAll('[data-dep-mode]').forEach((b) => b.addEventListener('click', () => {
-      if (b.dataset.depMode !== (d.mode === 'enforce' ? 'enforce' : 'warn')) sendWs({ type: 'app:deps:setMode', mode: b.dataset.depMode });
+      if (b.dataset.depMode === (d.mode === 'enforce' ? 'enforce' : 'warn')) return;
+      setupGuard('depMode');
+      sendWs({ type: 'app:deps:setMode', mode: b.dataset.depMode });
     }));
     el.querySelectorAll('[data-dep-approve]').forEach((b) => b.addEventListener('click', () => {
       b.disabled = true;
@@ -4624,7 +4650,6 @@
               <span id="mediaRefreshInfo" class="setup-hint" style="margin:0;"></span>
             </div>
             <div id="mediaDefaultsRows" style="margin-top:10px;display:flex;flex-direction:column;gap:12px;"><div class="setup-hint">Loading media models…</div></div>
-            <div id="mediaDefaultsStatus" class="setup-status"></div>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Google Translate (<code>ai.translate</code> / <code>ai.detect</code>)</div>
@@ -4830,7 +4855,7 @@
         <div class="setup-pane" id="setupPane-sessions">
           <div class="setup-pane-intro">
             <h3>Sessions</h3>
-            <p>Settings of the CLI and Agent SDK sessions. A change applies at once.</p>
+            <p>Settings of the CLI and Agent SDK sessions. A switch applies at once; type a value, then press Save (or Enter).</p>
           </div>
           <div class="setup-section">
             <div class="setup-section-title">Session settings</div>
@@ -5037,7 +5062,7 @@
       setupFormGroup('translateKey', { fields: ['translateKeyInput'], save: 'translateKeySave', status: 'translateKeyStatus', send: () => sendWs({ type: 'app:translateKey:set', value: translateKeyInput.value }) });
       document.getElementById('translateKeyClear')?.addEventListener('click', async () => {
         if (!(await showConfirm('Remove the saved translate key?', { confirmLabel: 'Remove', danger: true }))) return;
-        setupFeedback('translateKeyStatus', 'saving');
+        setupGuard('translateKeyStatus', 'Removing…');
         sendWs({ type: 'app:translateKey:set', value: '' });
       });
     }
@@ -5064,7 +5089,7 @@
       setupFormGroup('mapsKey', { fields: ['mapsKeyInput'], save: 'mapsKeySave', status: 'mapsKeyStatus', send: () => sendWs({ type: 'app:mapsKey:set', value: mapsKeyInput.value }) });
       document.getElementById('mapsKeyClear')?.addEventListener('click', async () => {
         if (!(await showConfirm('Remove the saved maps key?', { confirmLabel: 'Remove', danger: true }))) return;
-        setupFeedback('mapsKeyStatus', 'saving');
+        setupGuard('mapsKeyStatus', 'Removing…');
         sendWs({ type: 'app:mapsKey:set', value: '' });
       });
     }
@@ -5091,7 +5116,7 @@
       setupFormGroup('braveKey', { fields: ['braveKeyInput'], save: 'braveKeySave', status: 'braveKeyStatus', send: () => sendWs({ type: 'app:braveKey:set', value: braveKeyInput.value }) });
       document.getElementById('braveKeyClear')?.addEventListener('click', async () => {
         if (!(await showConfirm('Remove the saved brave key?', { confirmLabel: 'Remove', danger: true }))) return;
-        setupFeedback('braveKeyStatus', 'saving');
+        setupGuard('braveKeyStatus', 'Removing…');
         sendWs({ type: 'app:braveKey:set', value: '' });
       });
     }
@@ -5118,7 +5143,7 @@
       setupFormGroup('elevenlabsKey', { fields: ['elevenlabsKeyInput'], save: 'elevenlabsKeySave', status: 'elevenlabsKeyStatus', send: () => sendWs({ type: 'app:elevenlabsKey:set', value: elevenlabsKeyInput.value }) });
       document.getElementById('elevenlabsKeyClear')?.addEventListener('click', async () => {
         if (!(await showConfirm('Remove the saved elevenlabs key?', { confirmLabel: 'Remove', danger: true }))) return;
-        setupFeedback('elevenlabsKeyStatus', 'saving');
+        setupGuard('elevenlabsKeyStatus', 'Removing…');
         sendWs({ type: 'app:elevenlabsKey:set', value: '' });
       });
     }
@@ -6022,10 +6047,20 @@
         </div>
         ${facts ? `<div class="setup-hint" style="margin:4px 0 0;">${escHtml(facts)}${e?.shutdownDate ? ` · <strong>ends ${escHtml(e.shutdownDate)}</strong>` : ''}</div>` : ''}
         ${fields.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:flex-end;">${fields.join('')}</div>` : ''}
+        <div class="setup-btn-row" style="margin-top:8px;">${setupFbSpan('media:' + method)}<div style="flex:1;"></div><button type="button" class="setup-btn setup-btn-primary" data-act="save-typed" disabled>Save</button></div>
         <audio data-role="sample" controls style="display:none;margin-top:8px;height:32px;"></audio>
         <div data-role="sample-status" class="setup-hint" style="margin:4px 0 0;"></div>
       </div>`;
     }).join('');
+    // A re-render keeps unsaved typed edits and the last feedback.
+    for (const rowEl of rowsEl.querySelectorAll('[data-method]')) {
+      const draft = mediaDrafts[rowEl.dataset.method];
+      if (draft) {
+        for (const el of rowEl.querySelectorAll('input[data-field]')) if (draft[el.dataset.field] !== undefined) el.value = draft[el.dataset.field];
+        mediaMarkDirty(rowEl, true);
+      }
+    }
+    setupFbRestore(rowsEl);
   }
 
   // Merge one method's change into mediaDefaults and save it (empty fields and
@@ -6039,6 +6074,23 @@
     }
     return out;
   }
+  // Typed fields of a media row (number, text) are saved with the row's Save
+  // button or Enter; until then the edit is a draft that a re-render keeps.
+  const mediaDrafts = {};
+  const MEDIA_TYPED = ['speed', 'durationSeconds', 'promptInfluence', 'language', 'instructions'];
+  function mediaTypedPatch(rowEl) {
+    const patch = {};
+    for (const el of rowEl.querySelectorAll('input[data-field]')) {
+      if (!MEDIA_TYPED.includes(el.dataset.field)) continue;
+      patch[el.dataset.field] = ['speed', 'durationSeconds', 'promptInfluence'].includes(el.dataset.field) ? (el.value === '' ? '' : Number(el.value)) : el.value;
+    }
+    return patch;
+  }
+  function mediaMarkDirty(rowEl, dirty) {
+    const save = rowEl.querySelector('[data-act="save-typed"]');
+    if (save) save.disabled = !dirty;
+    setupFeedback('media:' + rowEl.dataset.method, dirty ? 'dirty' : 'clear');
+  }
   function saveMediaDefault(method, patch) {
     const prev = mediaCat.configured;
     const all = pruneMediaDefaults({ ...(mediaCat?.configured || {}), [method]: { ...(mediaCat?.configured?.[method] || {}), ...patch } });
@@ -6046,10 +6098,10 @@
     const label = MEDIA_METHODS.find((x) => x.method === method)?.label || method;
     // ✓ Saved only after the server acknowledged; then it recomputes the effective
     // defaults and descriptors. On error the rows go back to the server's values.
-    const reqId = setupNewReq('mediaDefaultsStatus', {
+    const reqId = setupNewReq('media:' + method, {
       savedMsg: `Saved — ${label}`,
       revert: () => { mediaCat.configured = prev; renderMediaDefaults(); },
-      onOk: () => sendWs({ type: 'app:media:catalog:get' }),
+      onOk: () => { delete mediaDrafts[method]; sendWs({ type: 'app:media:catalog:get' }); },
     });
     sendWs({ type: 'app:settings:set', key: 'mediaDefaults', value: Object.keys(all).length ? all : '', reqId });
   }
@@ -6066,9 +6118,21 @@
       const el = ev.target.closest('[data-field]');
       const row = ev.target.closest('[data-method]');
       if (!el || !row || !mediaCat) return;
-      let v = el.value;
-      if (['speed', 'durationSeconds', 'promptInfluence'].includes(el.dataset.field)) v = v === '' ? '' : Number(v);
-      saveMediaDefault(row.dataset.method, { [el.dataset.field]: v });
+      if (MEDIA_TYPED.includes(el.dataset.field) && el.tagName === 'INPUT') return; // typed: Save / Enter
+      saveMediaDefault(row.dataset.method, { [el.dataset.field]: el.value });
+    });
+    rowsEl.addEventListener('input', (ev) => {
+      const el = ev.target.closest('input[data-field]');
+      const row = ev.target.closest('[data-method]');
+      if (!el || !row || !MEDIA_TYPED.includes(el.dataset.field)) return;
+      (mediaDrafts[row.dataset.method] ||= {})[el.dataset.field] = el.value;
+      mediaMarkDirty(row, true);
+    });
+    rowsEl.addEventListener('keydown', (ev) => {
+      const el = ev.target.closest && ev.target.closest('input[data-field]');
+      const row = ev.target.closest && ev.target.closest('[data-method]');
+      if (ev.key !== 'Enter' || !el || !row || !MEDIA_TYPED.includes(el.dataset.field) || !mediaDrafts[row.dataset.method]) return;
+      saveMediaDefault(row.dataset.method, mediaTypedPatch(row));
     });
     rowsEl.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-act]');
@@ -6076,6 +6140,7 @@
       if (!b || !row || !mediaCat) return;
       const method = row.dataset.method;
       const kind = MEDIA_METHODS.find((x) => x.method === method).kind;
+      if (b.dataset.act === 'save-typed') { saveMediaDefault(method, mediaTypedPatch(row)); return; }
       if (b.dataset.act === 'reset') { saveMediaDefault(method, { model: '', voice: '' }); return; }
       if (b.dataset.act === 'pick') {
         if (!window.appModelPicker) return;
@@ -6185,7 +6250,7 @@
       sp.render(body, sessionsAnswer, {
         sendWs, escHtml,
         newReq: setupNewReq, feedback: setupFeedback, fbSpan: setupFbSpan, fbRestore: setupFbRestore,
-        syncControl: setupSyncControl, revertControl: setupRevertControl,
+        syncControl: setupSyncControl, revertControl: setupRevertControl, formGroup: setupFormGroup,
       });
     }, (err) => setupFeedback('sessionsPaneStatus', 'error', err.message));
   }
@@ -6195,13 +6260,18 @@
   }
   function onSessionsMessage(msg) {
     if (msg.type === 'prefs:sessions:error') {
-      if (!setupReqFail(msg.reqId, msg.error)) setupFeedback('sessionsPaneStatus', 'error', msg.error || 'Not saved');
+      if (setupReqFail(msg.reqId, msg.error)) return;
+      const gid = window.sessionsPane && window.sessionsPane.groupOfReq(msg.reqId);
+      if (!(gid && setupGroupFail(gid, msg.error))) setupFeedback('sessionsPaneStatus', 'error', msg.error || 'Not saved');
       return;
     }
     if (msg.type !== 'prefs:sessions') return;
     sessionsAnswer = msg;
     renderSessionsPane();
-    if (msg.ack && msg.ack.reqId) setupReqOk(msg.ack.reqId);
+    if (msg.ack && msg.ack.reqId && !setupReqOk(msg.ack.reqId)) {
+      const gid = window.sessionsPane && window.sessionsPane.groupOfReq(msg.ack.reqId);
+      if (gid) setupGroupOk(gid);
+    }
   }
 
   function handleMessage(msg) {
@@ -6677,6 +6747,7 @@
       case 'app:deps':
         apps.deps = { mode: msg.mode, edges: msg.edges || [], health: msg.health || {}, agentGrants: msg.agentGrants || [] };
         renderAppDeps();
+        if (setupIsSaving('depMode')) setupFeedback('depMode', 'saved');
         break;
       case 'app:deps:changed':
         requestAppDepsSoon();
@@ -7328,18 +7399,23 @@
           setupFeedback('cronAddStatus', 'saved', 'Job added');
           ['cronName', 'cronSchedule'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         } else setupFeedback('cronAddStatus', 'error', msg.error || 'Failed');
+        break;
       }
       case 'app:setup:cronUpdateResult': {
         if (!msg.ok) for (const id of [...cronOps.keys()]) setupReqFail(id, msg.error || 'Update failed');
+        break;
       }
       case 'app:setup:cronRemoveResult': {
         setupFeedback('cronAddStatus', msg.ok ? 'saved' : 'error', msg.ok ? 'Job removed' : (msg.error || 'Failed'));
+        break;
       }
       case 'app:setup:cronRunning': {
         setupFeedback('cronAddStatus', 'saving', 'Running job…');
+        break;
       }
       case 'app:setup:cronRunResult': {
         setupFeedback('cronAddStatus', msg.ok ? 'saved' : 'error', msg.ok ? `Ran OK${msg.status ? ' (' + msg.status + ')' : ''}` : 'Run failed: ' + (msg.error || 'Unknown error'));
+        break;
       }
       case 'app:setup:cronHistory': {
         const history = msg.history || [];
@@ -8640,7 +8716,7 @@
   window.appsModule = {
     // Setup save feedback (docs/apps-view.md "Saving settings"): publish.js's Remote pane uses these.
     setupFeedback,
-    setup: { feedback: setupFeedback, newReq: setupNewReq, reqOk: setupReqOk, reqFail: setupReqFail, revert: setupRevertControl, highlight: setupHighlight, fbRestore: setupFbRestore, fbSpan: setupFbSpan },
+    setup: { guard: setupGuard, feedback: setupFeedback, newReq: setupNewReq, reqOk: setupReqOk, reqFail: setupReqFail, revert: setupRevertControl, highlight: setupHighlight, fbRestore: setupFbRestore, fbSpan: setupFbSpan },
     setupHasDirty: () => setupDirtyGroups().length > 0,
     setupConfirmLeave: () => { const d = setupDirtyGroups(); return d.length ? setupConfirmDiscard(d, 'Setup') : Promise.resolve(true); },
     handleMessage,
