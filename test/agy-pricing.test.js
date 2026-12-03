@@ -90,7 +90,7 @@ test('a side call (the flash-lite safety monitor) is priced at its own model\'s 
 
 test('agyPricing: effort suffixes map to the catalog name; no entry → $0 without the flag', () => {
   assert.deepStrictEqual(baseNames('Gemini-4-Neon-XHigh'), ['gemini-4-neon-xhigh', 'gemini-4-neon']);
-  for (const [id, rate] of [['gemini-4-neon-medium', 3], ['gemini-4-argon-low', 2], ['gemini-4-hydrogen-high', 1.5], ['gemini-3.8-flash-low', 0.75], ['gemini-3.5-flash-lite', 0.3]]) {
+  for (const [id, rate] of [['gemini-4-neon-medium', 3], ['gemini-4-argon-low', 4], ['gemini-4-hydrogen-high', 1.5], ['gemini-3.8-flash-low', 0.75], ['gemini-3.5-flash-lite', 0.3]]) {
     const p = agyPricing(id, lookup);
     assert.strictEqual(p.apiEquivalent, true, id);
     assert.strictEqual(p.inputCostPerMTok, rate, id);
