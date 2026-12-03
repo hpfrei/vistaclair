@@ -86,8 +86,8 @@ characters each) and sent as it is ready; each sentence is re-checked against `g
   - **Wrapper**, added by code, exactly (`WRAPPER_HEAD`):
     `question from the voice middleman: answer briefly and begin the answer with "Voice:", change nothing, start nothing, then carry on.\n<question>`
   - **Sent queued, never cutting in**: a simple session `submit(text, { priority: 'next', from: 'voice middleman' })`; a run's
-    orchestrator through the run's `deliver(session, name, text, 'voice middleman')` (`orchestration.deliver`, used when the
-    orchestration module exports it, else the same `submit` call). Never `priority: 'now'`.
+    orchestrator through the run's `deliver(session, name, text, 'voice middleman')` (`orchestration.deliver`: a refreshing or
+    agy-blocked orchestrator gets it queued; `submit` with the same options only if `deliver` is absent). Never `priority: 'now'`.
   - **Owner-triggered**: an `ask_orch { text }` action out of an `utterance` trigger (the only trigger that may). Free wording, no gap.
   - **Own-initiative**, from the heartbeat: only after 3 unchanged checks in a row AND at least `voiceQuestionGapMin` minutes
     (`docs/session-limits.md`, default 5) since the last own-initiative question; only from the fixed templates, in turn

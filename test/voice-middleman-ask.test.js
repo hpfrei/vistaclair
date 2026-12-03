@@ -28,7 +28,7 @@ function fakeWs() {
 }
 
 // One running session S1 (a run's orchestrator when `runId`), TODO.md / NOTES.md, a worker session W1 in a run.
-function harness(t, { runId = null, fastPrompt } = {}) {
+function harness(t, { runId = null, fastPrompt, runDir = null, realOrchestration = null } = {}) {
   const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-ask-'));
   t.after(() => fs.rmSync(dataHome, { recursive: true, force: true }));
   const sessDir = path.join(dataHome, 'sess');
@@ -37,7 +37,7 @@ function harness(t, { runId = null, fastPrompt } = {}) {
   fs.writeFileSync(path.join(sessDir, 'NOTES.md'), '# Notes\n');
 
   const calls = { submit: [], deliver: [], interrupt: 0, pauseRun: [], fastPrompt: [], speak: [], workerSubmit: [] };
-  let settings = { name: runId ? 'Orch' : 'Main', ...(runId ? { orchestration: { role: 'orchestrator', runId } } : {}) };
+  let settings = { name: runId ? 'Orch' : 'Main', ...(runId ? { orchestration: { role: 'orchestrator', runId, ...(runDir ? { runDir } : {}) } } : {}) };
   const session = {
     sessId: 'S1', tabId: 'tab1', state: 'busy', engine: 'sdk',
     submit(text, opts) { calls.submit.push({ text, opts }); return { ok: true }; },
@@ -55,7 +55,7 @@ function harness(t, { runId = null, fastPrompt } = {}) {
     broadcast(m) { for (const l of [...listeners]) l(m); },
     onBroadcast(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
-  const orchestration = {
+  const orchestration = realOrchestration ? realOrchestration(mgr) : {
     pauseRun: (id) => { calls.pauseRun.push(id); return {}; },
     describeRunById: () => ({ runId, workers: [{ sessId: 'W1', name: 'w1', state: 'busy' }] }),
     deliver: (ts, name, body, from) => { calls.deliver.push({ sessId: ts.sessId, name, body, from }); return 'submitted'; },
@@ -408,4 +408,30 @@ test('the own-initiative question shows in the lane the same way', async (t) => 
   await h.on();
   await h.check(); await h.check(); await h.check();
   assert.equal(asked(h)[0].text, `middleman asks: ${TEMPLATES.status}`);
+});
+
+// ---------- the real exported deliver ----------
+
+test('a run\'s question goes through the REAL orchestration.deliver: a refreshing orchestrator gets it queued, not submitted', async (t) => {
+  const { createOrchestration } = require('../src/orchestration');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-ask-orch-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runDir = path.join(root, 'run');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify({ runId: 'R1', runDir, refreshing: { reason: 'owner' }, workers: [], events: [] }));
+  let real;
+  const h = harness(t, {
+    runId: 'R1', runDir, fastPrompt: askModel('what blocks you?'),
+    realOrchestration: (mgr) => {
+      real = createOrchestration({ mgr, pendingQuestions: new Map(), coreRoot: path.join(__dirname, '..'), dataHome: root, broadcaster: { broadcast() {} }, credentials: () => ({ apiKey: false, subscription: true }), models: () => [] });
+      return real;
+    },
+  });
+  assert.equal(typeof real.deliver, 'function', 'orchestration exports deliver');
+  await h.on();
+  await h.say('ask what blocks it'); await settle(20);
+  assert.deepEqual(h.calls.submit, [], 'a plain submit (the fallback) would have cut into the refresh');
+  const inbox = JSON.parse(fs.readFileSync(path.join(runDir, 'inbox.json'), 'utf8'));
+  assert.deepEqual(inbox, { Orch: [WRAPPER('what blocks you?')] }, 'deliver queued it for the fresh orchestrator');
+  assert.equal(asked(h).length, 1);
 });
