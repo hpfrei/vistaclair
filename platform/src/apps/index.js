@@ -1473,7 +1473,7 @@ async function handleMessage(ws, msg, bc) {
               const dbConfig = { host: 'localhost', port: 3306, user: 'vistaclair', password: pw };
               appDb.connect(dbConfig).then(async () => {
                 bc.broadcast({ type: 'app:db:status', ...appDb.statusForOwnerUi() });
-                await appManager.provisionMounted();
+                await appManager.provisionMounted(bc);
                 bc.broadcast({ type: 'app:list', apps: appManager.list() });
                 send({ type: 'app:setup:installResult', ok: true, configured: true, config: dbConfig });
               }).catch(connErr => {
@@ -1504,7 +1504,7 @@ async function handleMessage(ws, msg, bc) {
           const dbConfig = { host: 'localhost', port: 3306, user: msg.user || 'vistaclair', password: pw };
           appDb.connect(dbConfig).then(async () => {
             bc.broadcast({ type: 'app:db:status', ...appDb.statusForOwnerUi() });
-            await appManager.provisionMounted();
+            await appManager.provisionMounted(bc);
             bc.broadcast({ type: 'app:list', apps: appManager.list() });
             send({ type: 'app:setup:setupResult', ok: true, config: dbConfig });
           }).catch(connErr => {
@@ -1517,7 +1517,7 @@ async function handleMessage(ws, msg, bc) {
       case 'app:db:connect': {
         appDb.connect(msg.config).then(async () => {
           bc.broadcast({ type: 'app:db:status', ...appDb.statusForOwnerUi() });
-          await appManager.provisionMounted();
+          await appManager.provisionMounted(bc);
           await initMemory();
           await initMailEngines();
           await initTasksEngine();

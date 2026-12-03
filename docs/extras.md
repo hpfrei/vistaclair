@@ -23,7 +23,9 @@ waits on a "restart which services?" question), confold for conffiles, and
 group, so no prompt blocks and no orphaned apt keeps the dpkg lock.
 
 `android-build` is bootstrap only — OpenJDK 17 (resolved from
-`/usr/lib/jvm/java-17-openjdk*`, never PATH), cmdline-tools, licences,
+`/usr/lib/jvm/java-17-openjdk*` with a `bin/javac`, never PATH; a JRE-only
+java-17 directory does not count, so the install adds
+`openjdk-17-jdk-headless`), cmdline-tools, licences,
 platform-tools, and the `bin/android-env` an app sources. SDK platform and
 build-tools belong to the app, next to the gradle files that dictate them —
 except Godot's: the `godot` install adds `platforms;android-36`,

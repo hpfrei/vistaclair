@@ -162,11 +162,14 @@ function onPath(bin) {
 
 // The one JDK the frozen AGP accepts. apt names the directory by arch, so it
 // is resolved rather than assumed (and never inherited from PATH — this box
-// defaults to JDK 25, which AGP 8.2.2 rejects).
-function androidJavaHome() {
+// defaults to JDK 25, which AGP 8.2.2 rejects). Only a JDK counts: a JRE-only
+// java-17 directory (openjdk-17-jre-headless, often preinstalled) has no javac,
+// so it resolves to null and the install adds openjdk-17-jdk-headless.
+function androidJavaHome(base = '/usr/lib/jvm') {
   try {
-    const base = '/usr/lib/jvm';
-    const hit = fs.readdirSync(base).find((d) => /^java-17-openjdk/.test(d) || /^temurin-17/.test(d));
+    const hit = fs.readdirSync(base)
+      .filter((d) => /^java-17-openjdk/.test(d) || /^temurin-17/.test(d))
+      .find((d) => fs.existsSync(path.join(base, d, 'bin', 'javac')));
     return hit ? path.join(base, hit) : null;
   } catch { return null; }
 }
@@ -461,7 +464,7 @@ async function installAndroidBuild(id) {
   // OpenJDK 17: AGP 8.2 requires exactly 17.
   if (!androidJavaHome()) await aptInstall(id, 8, ['openjdk-17-jdk-headless', 'unzip', 'curl']);
   const javaHome = androidJavaHome();
-  if (!javaHome) throw new Error('installed openjdk-17 but no java-17-openjdk* under /usr/lib/jvm');
+  if (!javaHome) throw new Error('installed openjdk-17-jdk-headless but no java-17-openjdk* with bin/javac under /usr/lib/jvm');
 
   const sdkm = path.join(ANDROID_SDK, 'cmdline-tools', 'latest', 'bin', 'sdkmanager');
   if (!fs.existsSync(sdkm)) {
@@ -856,7 +859,7 @@ function init(options) {
 }
 
 module.exports = {
-  init, list, install, probe, TOOLCHAINS, extrasForToolchains, ownerActions, ML_BIN, ANDROID_ROOT, ANDROID_SDK, ANDROID_BIN, ANDROID_ENV,
+  init, list, install, probe, androidJavaHome, TOOLCHAINS, extrasForToolchains, ownerActions, ML_BIN, ANDROID_ROOT, ANDROID_SDK, ANDROID_BIN, ANDROID_ENV,
   BLENDER_ROOT, BLENDER_VERSION, BLENDER_VERSIONS, BLENDER_BIN, BLENDER_ENV, BLENDER_FETCH, BLENDER_CAPS,
   renderBlenderWrapper, renderBlenderEnv, renderBlenderFetch, parseProbeLines, aptLockHolder,
   RUST_ROOT, RUST_VERSION, RUSTUP_HOME, CARGO_HOME, RUST_ENV, RUST_CAPS, RUST_ANDROID_TARGET, CARGO_NDK_VERSION, renderRustEnv, parseRustProbeLines, pickAndroidNdk,

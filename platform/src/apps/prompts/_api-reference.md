@@ -375,7 +375,7 @@ router.use(async (req, res, next) => { try { await ready; next(); } catch (e) { 
 
 Do **not** attach `.catch()` to the `ready` promise you gate on (e.g. `const ready = ctx.ensureSchema([...]).catch(console.warn)`) — that swallows the rejection, so the gate always passes and routes run against a broken schema. If you must log, re-throw inside the catch.
 
-**Auto-provisioning:** the platform installs MariaDB, creates an admin user and provisions per-app databases from the Setup panel. If the DB is not connected, direct the user to the Setup tab. Never install `mariadb` or `mysql2` in the app.
+**Auto-provisioning:** the platform installs MariaDB, creates an admin user and provisions per-app databases from the Setup panel. If the DB is not connected, direct the user to the Setup tab. An in-process app that declares `capabilities.db` and started before the DB was connected is restarted once Setup connects it, so its `ensureSchema` and anything it loads at startup run again with the DB; it needs no retry of its own. Never install `mariadb` or `mysql2` in the app.
 
 #### Time, expiry & DB-side computation
 

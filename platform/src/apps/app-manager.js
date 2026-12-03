@@ -1007,18 +1007,32 @@ function listSnapshots(name) {
 
 // --- DB re-provisioning for already-mounted apps ---
 
-async function provisionMounted() {
+// An app mounted before the DB was connected ran its setup without one: its
+// ctx.ensureSchema rejected and nothing it loads at mount (ready.then(...))
+// ran. Provisioning alone leaves it broken, so an app that declares
+// capabilities.db is restarted once its DB exists and its setup runs again.
+async function provisionMounted(broadcaster) {
   if (!appDb.getPool()) return;
+  const restart = [];
   for (const [name, entry] of liveApps) {
     if (entry.runtime !== 'in-process') continue;
     if (!appDb.getAppDb(name)) {
       try {
         await appDb.provisionApp(name);
         console.log(`[app:${name}] DB provisioned (late)`);
+        if (readManifest(name)?.capabilities?.db === true) restart.push(name);
       } catch (err) {
         const friendly = appDb.friendlyDbError ? appDb.friendlyDbError(err) : err.message;
         console.warn(`[app:${name}] Late DB provision failed: ${friendly}`);
       }
+    }
+  }
+  for (const name of restart) {
+    try {
+      await restartApp(name, broadcaster);
+      console.log(`[app:${name}] restarted so its setup runs with the DB`);
+    } catch (err) {
+      console.warn(`[app:${name}] restart after late DB provision failed: ${err.message}`);
     }
   }
 }

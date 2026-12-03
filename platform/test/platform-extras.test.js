@@ -237,3 +237,21 @@ test('parseGodotProbeLines maps the marker lines to the capabilities shape', () 
   });
   assert.equal(extras.parseGodotProbeLines('PROBE version ').version, null, 'an empty --version is no version');
 });
+
+test('androidJavaHome: a JRE-only java-17 directory does not count, a JDK does', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-jvm-'));
+  try {
+    assert.equal(extras.androidJavaHome(path.join(base, 'missing')), null);
+    // openjdk-17-jre-headless alone: bin/java, no javac (the Raspberry Pi case).
+    fs.mkdirSync(path.join(base, 'java-17-openjdk-arm64', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(base, 'java-17-openjdk-arm64', 'bin', 'java'), '');
+    fs.mkdirSync(path.join(base, 'java-25-openjdk-arm64', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(base, 'java-25-openjdk-arm64', 'bin', 'javac'), '');
+    assert.equal(extras.androidJavaHome(base), null);
+    // openjdk-17-jdk-headless installed into the same directory.
+    fs.writeFileSync(path.join(base, 'java-17-openjdk-arm64', 'bin', 'javac'), '');
+    assert.equal(extras.androidJavaHome(base), path.join(base, 'java-17-openjdk-arm64'));
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
