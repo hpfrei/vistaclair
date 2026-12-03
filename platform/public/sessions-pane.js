@@ -15,6 +15,8 @@
     orchRefreshAt: ['Orchestrator refresh at (%)', 'An orchestrator is refreshed (a fresh one takes over from its notes) when its context reaches this share of its compaction point: 50 to 90. During a long turn the level is 10 points higher, at most 95. It is always below auto-compaction, so an orchestrator refreshes instead of compacting. Applies to running orchestrators at their next check.'],
     contextWindowCap: ['Context cap (tokens)', 'Agent SDK sessions auto-compact at this many tokens (100000 to 1000000), whatever the model\'s window. 0 = no cap: the model\'s full window. Applies to sessions started or resumed afterwards.'],
     depthGuard: ['Spawn-depth guard', 'A subagent may not start further subagents (Agent, Task, Workflow); the main session delegates freely. Agent SDK sessions and app AI calls started afterwards.'],
+    voiceHeartbeatSec: ['Voice heartbeat (s)', 'Seconds without feedback before the voice middleman reports progress. 0 = off, otherwise 15 to 3600.'],
+    voiceQuestionGapMin: ['Voice question gap (min)', 'Minimum minutes between questions the voice middleman asks a session on its own: 1 to 120.'],
     apiTimeoutMs: ['API timeout (ms)', 'How long an Agent SDK session or app AI call waits for the API (API_TIMEOUT_MS). 0 = the Claude CLI\'s own timeout. Applies to sessions started afterwards.'],
     sessionEffort: ['Effort', 'Reasoning effort of Agent SDK sessions that name none of their own: low, medium, high, xhigh or max. Empty = the model\'s own default.'],
     agyWorkerRestartTurns: ['Agy worker restart (turns)', 'An agy worker is restarted after this many turns.'],

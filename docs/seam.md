@@ -81,7 +81,15 @@ dashboard voice input reads through `addons.platformTools()`:
 `{ platform: 'dashboard', tool: 'voice-input' }`); `call(tool, args)` runs
 `platform__audio_transcribe` (nothing else) through `callAppToolHandler` as
 `{ type: 'platform' }`, so authorization, audit and the platform spend policy
-apply.
+apply. Two more optional functions serve core's voice middleman; they are not
+broker tools (`call('platform__speech_generate')` stays refused):
+`speak(text, { meterKey }) → { audio (base64), mimeType: 'audio/mpeg', model, voice }`
+(the platform TTS default, mp3, input cut at 4000 characters) and
+`fastPrompt({ system, message, meterKey }) → { json, text, usage }` (one haiku
+turn, no tools, JSON expected; `json` is null when the reply did not parse).
+Both run as app `platform`, so the `ai.tts` / `ai.prompt` spend gate applies; a
+refusal rejects with the `SpendError` unchanged (`err.name === 'SpendError'`,
+`err.code`, e.g. `E_NO_CREDITS`).
 
 The broadcaster plugin registry (`registerHandler('app:', { onConnect,
 handleMessage })`) and the `app:bridge:event` message shape (`{ type, appName,

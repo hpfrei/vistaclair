@@ -75,3 +75,49 @@ test('call refuses tools core does not need', async () => {
     await assert.rejects(() => platformTools.call(t, {}), /not available to the dashboard/, String(t));
   }
 });
+
+test('speak calls aiTts as platform with the input cut at 4000 and maps the result', async () => {
+  const real = appBridge.aiTts; const seen = [];
+  appBridge.aiTts = async (app, params) => { seen.push({ app, params }); return { audio: 'QUJD', mimeType: 'audio/mpeg', format: 'mp3', model: 'tts-x', voice: 'v1', provider: 'p' }; };
+  try {
+    const r = await platformTools.speak('a'.repeat(5000), { meterKey: 'voice-middleman' });
+    assert.deepEqual(seen, [{ app: 'platform', params: { input: 'a'.repeat(4000), format: 'mp3' } }]);
+    assert.deepEqual(r, { audio: 'QUJD', mimeType: 'audio/mpeg', model: 'tts-x', voice: 'v1' });
+  } finally { appBridge.aiTts = real; }
+});
+
+test('fastPrompt calls aiPrompt as platform with haiku, no tools, JSON, and maps the result', async () => {
+  const real = appBridge.aiPrompt; const seen = [];
+  const mgr = require('../src/apps/app-manager');
+  appBridge.aiPrompt = async (app, dir, params) => { seen.push({ app, dir, params }); return { text: '{"a":1}', json: { a: 1 }, usage: { inTok: 3 }, instanceId: 'x' }; };
+  try {
+    const r = await platformTools.fastPrompt({ system: 'sys', message: 'msg', meterKey: 'voice-middleman' });
+    assert.deepEqual(seen, [{ app: 'platform', dir: mgr.APPS_DIR, params: { model: 'haiku', allowedTools: [], expectJson: true, systemPrompt: 'sys', message: 'msg', meterKey: 'voice-middleman' } }]);
+    assert.deepEqual(r, { json: { a: 1 }, text: '{"a":1}', usage: { inTok: 3 } });
+    appBridge.aiPrompt = async () => ({ text: 'prose', json: null });
+    assert.deepEqual(await platformTools.fastPrompt({ system: 's', message: 'm' }), { json: null, text: 'prose', usage: undefined });
+  } finally { appBridge.aiPrompt = real; }
+});
+
+test('a spend refusal from speak or fastPrompt rejects as the SpendError with its code', async () => {
+  const { SpendError } = require('../src/apps/spend-gate');
+  const rt = appBridge.aiTts; const rp = appBridge.aiPrompt;
+  appBridge.aiTts = async () => { throw new SpendError('E_NO_CREDITS'); };
+  appBridge.aiPrompt = async () => { throw new SpendError('E_NO_CREDITS'); };
+  try {
+    for (const run of [() => platformTools.speak('hi'), () => platformTools.fastPrompt({ system: 's', message: 'm' })]) {
+      await assert.rejects(run, (e) => e.name === 'SpendError' && e.code === 'E_NO_CREDITS');
+    }
+  } finally { appBridge.aiTts = rt; appBridge.aiPrompt = rp; }
+});
+
+test('speech_generate stays refused by call; speak and fastPrompt are not in CALLABLE', async () => {
+  await assert.rejects(() => platformTools.call('platform__speech_generate', {}), /not available to the dashboard/);
+  assert.deepEqual([...platformTools.CALLABLE], ['audio_transcribe']);
+});
+
+test('sessions-pane LABELS name the two voice settings', () => {
+  const { LABELS } = require('../public/sessions-pane.js');
+  assert.equal(LABELS.voiceHeartbeatSec[0], 'Voice heartbeat (s)');
+  assert.equal(LABELS.voiceQuestionGapMin[0], 'Voice question gap (min)');
+});
