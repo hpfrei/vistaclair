@@ -214,7 +214,9 @@ nothing; a dirty form is redrawn only after Discard or a save ack.
   *Ways in*, every door in order: **Dashboard: you (always, full access)**; the
   platform door of the level (nothing for "Only me"; "Telegram Mini App / web
   page for people who sign in (…)" for users; "Public pages, no login" for
-  open); each site ("Website main on port 8347 (public)", with its domain);
+  open); each site ("Website main on port 8347 (public)", with its domain; a
+  gate site adds ", gate on: the app's pages and API for people who sign in
+  (Telegram, email)" from `auth` and shows its URL `https://<domain>/`);
   and **Own server on ports 8443–8447 — run by the app itself; the platform
   does not control who connects**, found by `app-listeners.js`: a read-only
   `/proc` scan (processes whose cwd or command line is inside the app

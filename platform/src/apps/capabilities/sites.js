@@ -36,6 +36,13 @@ module.exports = {
   summary: '`ctx.sites` — own web servers per app',
   visibility: { standalone: false },
   revocable: true,
+  // The one validator is sites-manifest.js (engine and app-lint call it).
+  manifest: {
+    sites: {
+      summary: '`sites: { "<site>": { handler?, pages?, gate?, defaultPort, bind?, autostart?, access, platform?, analytics? } }` — own web servers; `pages` + `gate: true` serve the app\'s pages and `/api/app/**` / `/api/auth/**` to outside users on the site\'s port',
+      parse: (value) => require('../sites-manifest').validateSites(value).sites,
+    },
+  },
 
   buildCtx(app) {
     const e = engine();

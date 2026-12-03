@@ -170,7 +170,8 @@ apply and exits 1 when there is anything, and app-lint rule 18
 perimeter decisions that remain: the access level (`apps.md`), per-module
 `visibility.standalone`, and `audiences`; all economic control is the spend
 policy (`spend.md`). A capability may NAME a perimeter URL but never route
-it: `ctx.telegram.entryUrl({ customDomain: true })` reads the recorded
+it: `ctx.telegram.entryUrl()` names the app's gate site when it has a domain
+(`sites-gate.md`), and `entryUrl({ customDomain: true })` otherwise reads the recorded
 `manifest.domain` (the Website domain field of the app settings' Config tab,
 `websiteDomainField`), while the redirects that land visitors there are
 `surfaces.js` + `index.js` alone and the field's nginx block and Check are

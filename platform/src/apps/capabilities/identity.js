@@ -60,7 +60,8 @@ module.exports = {
         // accountFromIdentity maps 'owner' to the app's is_owner account row.
         // Explicit app credentials above always win, so the admin can still
         // sign in as a regular test user.
-        const ownerCheck = getOwnerCheck();
+        // Never through a site's gate (sites-gate.js): an outsider's door.
+        const ownerCheck = req._vcGate ? null : getOwnerCheck();
         if (ownerCheck) {
           try { if (ownerCheck(req)) return { userId: null, via: 'owner' }; } catch {}
         }

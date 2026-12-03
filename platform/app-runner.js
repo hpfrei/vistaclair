@@ -179,7 +179,15 @@ function updateRegistry(mutate) {
   app.disable('x-powered-by');
 
   app.use((req, res, next) => {
-    internalHeaders.markOwner(req, cronOwner);
+    // Through a site's gate (the dashboard's proxyToApp sets the header): an
+    // outsider, never the owner, audience capped at user (spend-context). The
+    // header only lowers power, so a forged one harms only its sender.
+    const gateSite = req.headers['x-vc-gate-site'];
+    delete req.headers['x-vc-gate-site'];
+    if (typeof gateSite === 'string' && gateSite) {
+      Object.defineProperty(req, '_vcGate', { value: Object.freeze({ app: appName, site: gateSite.slice(0, 31) }), enumerable: false });
+      internalHeaders.markOwner(req, () => false);
+    } else internalHeaders.markOwner(req, cronOwner);
     internalHeaders.strip(req);
     next();
   });

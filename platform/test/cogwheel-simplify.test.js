@@ -160,7 +160,7 @@ test('summary card: who, AI, protection, licences — in plain words', () => {
   const aiDecl = require('../src/apps/capabilities').manifestKey('aiExternal').parse(m.aiExternal);
   const c = accessCard.summaryCard({ manifest: m, level: 'users', protection: prot({ protected: true, profile: 'deployed', hostMode: 'deployed' }), aiDecl, deps: [{ provider: 'licencing', status: 'approved' }], effective: () => ({ port: 9000, domain: 's.example.com' }) });
   assert.equal(c.who.text, 'People who sign in (Telegram, email)');
-  assert.deepEqual(c.who.sites, [{ site: 'main', port: 9000, domain: 's.example.com', access: 'public' }]);
+  assert.deepEqual(c.who.sites, [{ site: 'main', port: 9000, domain: 's.example.com', access: 'public', gate: false, url: 'https://s.example.com/', signIn: [] }]);
   assert.equal(c.who.domain, 'x.example.com');
   assert.match(c.ai.text, /read files.*"lookup".*run shell commands/);
   assert.equal(c.protection.label, 'Deployed');

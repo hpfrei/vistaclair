@@ -82,7 +82,9 @@ module.exports = {
         // `{ customDomain: true }` → the recorded custom domain's URL (else
         // the platform one): the owner's Configure → Website domain field
         // (`websiteDomainField`, per host — a slave's own value on a mirror).
-        // No argument stays the platform URL a bot's web_app button opens.
+        // No argument stays the platform URL a bot's web_app button opens —
+        // unless the app has a gate site with a domain on this host, which
+        // both forms name (telegram.js gateSite, docs/sites-gate.md).
         // The redirects that make that domain land on the entry page are the
         // perimeter's (surfaces.js + index.js), its nginx block and Check are
         // app-manager's (accessInfo / checkDomain) — not ours.

@@ -482,11 +482,33 @@ function webhookPath(appName) {
   return `/pro/telegram/${appName}/webhook`;
 }
 
-// The app root on the platform base. `{ customDomain: true }` asks for the
-// recorded custom domain instead (proxied AT the app subtree, so its root is
-// the app root), falling back to the platform base when none is recorded.
-// The default stays the platform base: that is what a bot's web_app button opens.
+// The app's gate site on THIS host (sites.<s>.gate with a domain in the host
+// record, docs/sites-gate.md) → { root, entry } or null. The first
+// such site in manifest order wins. That site serves the app's pages and its
+// /api/app/** at its own domain, so a Mini App opens there.
+function gateSite(appName) {
+  try {
+    const sites = require('./sites');
+    for (const name of Object.keys(sites.declared(appName).sites)) {
+      const eff = sites.effective(appName, name);
+      if (!eff.gate || !eff.domain) continue;
+      const entryFile = `${require('./surfaces').ENTRY}.html`;
+      const pages = eff.pages || [];
+      const entry = pages.includes(entryFile) ? entryFile
+        : (pages.find((p) => /\.html?$/i.test(p) && !p.endsWith('/**')) || entryFile);
+      return { root: `https://${eff.domain}/`, entry };
+    }
+  } catch { /* no sites engine / bad manifest: the platform URL */ }
+  return null;
+}
+
+// The app root. An app with a gate site that has a domain on this host → that
+// site's root. Otherwise the platform base; `{ customDomain: true }` asks for
+// the recorded custom domain instead (proxied AT the app subtree, so its root
+// is the app root), falling back to the platform base when none is recorded.
 function webAppUrl(appName, opts) {
+  const g = gateSite(appName);
+  if (g) return g.root;
   if (opts && opts.customDomain) {
     let domain = null;
     try { domain = require('./app-manager').readManifest(appName)?.domain || null; } catch {}
@@ -497,9 +519,12 @@ function webAppUrl(appName, opts) {
   return `${base}/apps/${appName}/`;
 }
 
-// The cookieless entry page of a users-level app — what a bot's web_app menu
-// button and inline buttons open. Apps must not hardcode the file name.
+// The cookieless entry page — what a bot's web_app menu button and inline
+// buttons open: on the gate site's domain when the app has one on this host,
+// else on the platform base. Apps must not hardcode the file name.
 function entryUrl(appName, opts) {
+  const g = gateSite(appName);
+  if (g) return `${g.root}${g.entry}`;
   const base = webAppUrl(appName, opts);
   return base ? `${base}${require('./surfaces').ENTRY}.html` : null;
 }

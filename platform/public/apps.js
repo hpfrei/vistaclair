@@ -8242,7 +8242,7 @@
       if (!P || !P.card) return;
       const c = P.card, w = c.who, pr = c.protection;
       const line = (k, v) => `<div class="vc-row acl-line"><span class="acl-k">${k}</span><div class="acl-v">${v}</div></div>`;
-      const ways = (w.ways || []).map((x) => `<div class="acl-way acl-way-${escHtml(x.kind)}">${escHtml(x.text)}${x.domain ? ` &middot; <code>${escHtml(x.domain)}</code>` : ''}</div>`);
+      const ways = (w.ways || []).map((x) => `<div class="acl-way acl-way-${escHtml(x.kind)}">${escHtml(x.text)}${x.url ? ` &middot; <code>${escHtml(x.url)}</code>` : x.domain ? ` &middot; <code>${escHtml(x.domain)}</code>` : ''}</div>`);
       if (w.domain) ways.push(`<div class="acl-way acl-way-domain">App domain <code>${escHtml(w.domain)}</code></div>`);
       const cur = pr.override || 'default';
       const prot = ['default', 'local', 'deployed'].map((m) => `<button type="button" data-acl-prot="${m}" class="${cur === m ? 'on' : ''}">${m === 'default' ? `Server default (currently ${escHtml(pr.hostLabel)})` : m === 'local' ? 'Local' : 'Deployed'}</button>`).join('');
