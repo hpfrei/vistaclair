@@ -26,7 +26,23 @@ A row: `{ app, kind: 'site' | 'own', site, port, bind, domain, state, gate, auto
   the "Own server on ports …" line of Access & limits). A site's port is never listed twice. State is
   `running`, bind `127.0.0.1` (this machine only) or `0.0.0.0`, no domain.
 
-The client asks on `app:list` and, debounced, on every `app:site` broadcast and after a save.
+The client asks on `app:list`, after a save, and on every `app:waysin:changed` (below).
+
+## Live updates
+
+One mechanism serves the column, the view and the cogwheel's Access card (`src/apps/ways-in-watch.js`):
+
+- The client sends `app:waysin:watch { on }` while something shows ports (the grid, the Ports view
+  or a cogwheel; page hidden = off; re-sent on every `app:list`, so a reconnect watches again).
+- While at least one client watches, the server takes a fresh scan every 5 s (the overview rows
+  per app: kind, site, port, bind, domain, state, gate; `app-listeners.invalidate()` first) and
+  after an `app:site` broadcast (400 ms later). With no watcher nothing is scanned and the timer
+  is stopped; a closing socket unwatches.
+- A difference from the last scan broadcasts `app:waysin:changed { apps, cards, at }` (`cards`:
+  the fresh summary card of each changed app). The first scan of a new watch is the baseline.
+- The client re-asks `app:ports:list` and the open Access & limits tab swaps in its card (only
+  the card: an unsaved draft is untouched).
+State is server-side; a reloaded page watches again and loads as before.
 
 ## Column
 
