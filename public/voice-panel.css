@@ -1,0 +1,85 @@
+/* The voice middleman's panel (public/voice-panel.js): a 320 px column at the
+   right of an Agent SDK panel on a desktop, a bottom sheet over it on a phone
+   (60 % high, or a 56 px strip with the mic and the heartbeat). */
+
+.sdk-panel.vp-open { padding-right: 320px; box-sizing: border-box; }
+.sdk-panel.vp-open.vp-phone { padding-right: 0; }
+.sdk-panel.vp-open.vp-phone.vp-collapsed > vc-composer { margin-bottom: 56px; }
+
+.vp-slot {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 320px;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg-surface); color: var(--text);
+  border-left: 1px solid var(--border);
+  font-size: 13px; z-index: 20;
+}
+.vp-phone > .vp-slot {
+  top: auto; left: 0; width: auto; height: 60%;
+  border-left: 0; border-top: 1px solid var(--border);
+  border-radius: 12px 12px 0 0; box-shadow: 0 -6px 20px rgba(0, 0, 0, .35);
+}
+.vp-phone.vp-collapsed > .vp-slot { height: 56px; }
+
+.vp-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+.vp-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-off, .vp-fold, .vp-hush, .vp-resume, .vp-mic, .vp-mic-cancel {
+  font: inherit; color: var(--text); background: var(--bg-hover);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+.vp-off:hover, .vp-fold:hover, .vp-hush:hover:not(:disabled), .vp-resume:hover, .vp-mic:hover:not(:disabled) { border-color: var(--accent); }
+.vp-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+
+.vp-status { color: var(--orange); }
+.vp-resume { border-color: var(--accent); color: var(--accent); text-align: left; }
+
+.vp-mic-wrap { display: flex; align-items: center; gap: 8px; }
+.vp-mic { flex: 1; padding: 12px 10px; font-size: 14px; }
+.vp-mic.recording { border-color: var(--red); color: var(--red); }
+.vp-mic[data-kind="paused"], .vp-mic[data-kind="unavailable"] { color: var(--text-dim); }
+.vp-mic:disabled { cursor: default; opacity: .75; }
+.vp-hb-strip { display: none; color: var(--text-dim); font-size: 12px; }
+.vp-note { color: var(--text-dim); font-size: 12px; }
+
+.vp-speaker { display: flex; align-items: center; gap: 8px; }
+.vp-speak-text { flex: 1; color: var(--text-dim); }
+.vp-hush:disabled { opacity: .5; cursor: default; }
+.vp-hb { color: var(--text-dim); font-size: 12px; }
+
+.vp-ask { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; }
+.vp-ask.mid { border-color: var(--magenta); }
+.vp-ask-title { font-weight: 600; margin-bottom: 4px; }
+.vp-ask-q { margin: 4px 0; overflow-wrap: anywhere; }
+.vp-ask-opts { margin: 2px 0 4px; padding-left: 18px; }
+.vp-ask-hint { color: var(--text-dim); font-size: 12px; }
+
+.vp-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-dim); margin-bottom: 4px; }
+.vp-req { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin-bottom: 4px; }
+.vp-id { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-dim); }
+.vp-req-text { overflow-wrap: anywhere; }
+.vp-req-st { color: var(--text-dim); font-size: 12px; }
+
+.vp-worker { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; min-width: 0; }
+.vp-w-name { font-weight: 500; }
+.vp-w-doing { flex: 1; min-width: 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); flex: 0 0 auto; }
+.vp-dot.st-busy, .vp-dot.st-working { background: var(--busy); }
+.vp-dot.st-idle, .vp-dot.st-ready { background: var(--green); }
+.vp-dot.st-error, .vp-dot.st-failed { background: var(--red); }
+.vp-chip { font-size: 10px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-dim); }
+
+.vp-lane { display: flex; flex-direction: column; gap: 4px; }
+.vp-lane-row { display: flex; gap: 6px; align-items: baseline; }
+.vp-ic { flex: 0 0 auto; width: 1.4em; text-align: center; }
+.vp-lane-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vp-ms { flex: 0 0 auto; color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+.vp-lane-row.k-dropped .vp-lane-text { color: var(--text-dim); text-decoration: line-through; }
+.vp-lane-row.k-asked .vp-lane-text { color: var(--magenta); }
+
+/* The collapsed strip: the mic and the heartbeat. */
+.vp-phone.vp-collapsed .vp-head { border-bottom: 0; padding: 0 10px; height: 56px; }
+.vp-phone.vp-collapsed .vp-title, .vp-phone.vp-collapsed .vp-off { display: none; }
+.vp-phone.vp-collapsed .vp-body { padding: 0; overflow: hidden; position: absolute; left: 56px; right: 10px; top: 0; height: 56px; flex-direction: row; align-items: center; }
+.vp-phone.vp-collapsed .vp-body > :not(.vp-mic-wrap) { display: none !important; }
+.vp-phone.vp-collapsed .vp-hb-strip { display: inline; }
+.vp-phone.vp-collapsed .vp-mic { padding: 8px 10px; }
+.vp-phone.vp-collapsed .vp-mic-wrap { flex: 1; }

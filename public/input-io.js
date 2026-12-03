@@ -4,7 +4,9 @@
 // attach-files.js; the server half is src/session-uploads.js.
 //
 //   VcInput.upload(file, {tab|sess})   → {path, name, size}  (throws Error(msg))
-//   VcInput.mountMic(btn, opts)        a record / stop / transcribe toggle
+//   VcInput.mountMic(btn, opts)        a record / stop / transcribe toggle; fires
+//                                      window 'vcinput:recording' { on } when it starts / ends
+//   VcInput.Recorder                   the recorder class (the voice middleman's panel uses it)
 (function () {
   const A = window.VcAttach;
 
@@ -75,6 +77,11 @@
     }
   }
 
+  // One additive event so the voice middleman's mic can pause while this one records.
+  function announce(on) {
+    try { window.dispatchEvent(new CustomEvent('vcinput:recording', { detail: { on } })); } catch {}
+  }
+
   // Turns `btn` into the mic of a textarea: click records (the button shows ●
   // and the elapsed time, a ✕ appears beside it), click again stops, and the
   // transcript is inserted at the cursor for editing — never sent. Esc in the
@@ -95,6 +102,7 @@
     btn.textContent = idle;
 
     const reset = () => {
+      if (rec) announce(false);
       rec = null;
       btn.classList.remove('recording');
       btn.textContent = idle;
@@ -124,6 +132,7 @@
       btn.title = 'Stop and transcribe';
       cancelBtn.classList.remove('hidden');
       input.addEventListener('keydown', onKey, true);
+      announce(true);
       say('');
     }
     async function finish() {
@@ -159,8 +168,8 @@
       if (rec) finish(); else begin();
     });
     cancelBtn.addEventListener('click', discard);
-    return { destroy() { if (rec) rec.cancel(); cancelBtn.remove(); } };
+    return { destroy() { if (rec) { rec.cancel(); announce(false); rec = null; } cancelBtn.remove(); } };
   }
 
-  window.VcInput = { upload, transcribe, micUnavailable, mountMic };
+  window.VcInput = { upload, transcribe, micUnavailable, mountMic, Recorder };
 })();
