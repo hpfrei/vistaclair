@@ -161,6 +161,8 @@ group (name ascending first, metrics biggest first, third click resets).
 
 - **Ports**: chips per app (`:8352 app`, `:8443–8447 own`) with a state dot; a click
   opens the Ports view (`openPorts`), the strip's "Ports" button too. `docs/apps-ports.md`.
+  The column and an open Access card follow own servers and sites starting / stopping on their own
+  (`app:waysin:changed`, `docs/apps-ports.md` "Live updates"); no reload.
 - **Slaves** (`renderSlaveCell`, master only): one dot per fleet peer from
   `remoteInfo` — green current, amber behind / job failed / unhealthy, hollow
   not published, dim peer offline. Hover `showRemoteTip`, click

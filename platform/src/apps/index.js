@@ -461,6 +461,7 @@ function init(options) {
   // Attributed app failures (runtime errors outside requests, crash loops) —
   // feeds app status, the dashboard and Horst's app:error / app:crashloop senses.
   appGuard.init({ broadcaster });
+  require('./ways-in-watch').init({ broadcast: (m) => broadcaster.broadcast(m), onBroadcast: (fn) => { if (typeof broadcaster.onBroadcast === 'function') broadcaster.onBroadcast(fn); } });
   // Sites: children of this process (docs/sites.md); autostarted below.
   require('./sites').init({
     broadcast: (m) => broadcaster.broadcast(m),
@@ -1233,6 +1234,14 @@ async function handleMessage(ws, msg, bc) {
         } catch (err) {
           send({ type: 'app:ports', error: err.message });
         }
+        break;
+      }
+
+      // Live ways in (ways-in-watch.js): a watching client gets app:waysin:changed
+      // when an app's ports differ from the last scan. Nothing is scanned unwatched.
+      case 'app:waysin:watch': {
+        const w = require('./ways-in-watch');
+        if (msg.on === false) w.unwatch(ws); else w.watch(ws);
         break;
       }
 

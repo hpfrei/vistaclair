@@ -115,6 +115,12 @@ function accessPayload(name, manifest, protection) {
   };
 }
 
+// Just the summary card (the live ways-in push, ways-in-watch.js).
+function cardFor(name) {
+  const manifest = appManager.readManifest(name) || {};
+  return accessPayload(name, manifest, deploymentMode.forApp(name)).card;
+}
+
 // Worked examples from live prices, so "2000 credits" means something.
 function examples() {
   const c = (usd) => Math.round(usd * spendPolicy.CREDITS_PER_USD);
@@ -227,4 +233,4 @@ function broadcastRestartHint(name, reason) {
   if (b) b.broadcast({ type: 'app:needRestart', appName: name, reason });
 }
 
-module.exports = { modePayload, appPayload, overview, gridMeta, setPolicy, setAppMode, setHost, examples, broadcastRestartHint };
+module.exports = { modePayload, appPayload, cardFor, overview, gridMeta, setPolicy, setAppMode, setHost, examples, broadcastRestartHint };

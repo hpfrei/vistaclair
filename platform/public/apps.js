@@ -1369,6 +1369,31 @@
     if (portsTimer) return;
     portsTimer = setTimeout(() => { portsTimer = null; sendWs({ type: 'app:ports:list' }); }, 600);
   }
+  // Live ways in (src/apps/ways-in-watch.js): the server pushes `app:waysin:changed`
+  // while this client watches, so the Ports column / view and an open Access card
+  // follow an app's server or site starting and stopping without a reload. We
+  // watch only while something shows ports: the grid, the Ports view or a cogwheel.
+  let waysWatching = false;
+  let waysTimer = null;
+  function syncWaysWatch() {
+    const container = getContainer();
+    const want = !document.hidden && !!(portsView || settings || (apps.activeTab === 'grid' && container && container.offsetParent !== null));
+    if (want === waysWatching) return;
+    waysWatching = want;
+    sendWs({ type: 'app:waysin:watch', on: want });
+  }
+  function startWaysWatch() {
+    waysWatching = false;                 // a fresh socket has no server-side watch
+    syncWaysWatch();
+    if (waysTimer) return;
+    waysTimer = setInterval(syncWaysWatch, 3000);
+    document.addEventListener('visibilitychange', syncWaysWatch);
+  }
+  function onWaysIn(msg) {
+    if (!Array.isArray(msg.apps) || !msg.apps.length) return;
+    schedulePortsRefresh();
+    if (apps._onWaysIn) apps._onWaysIn(msg);
+  }
   function onPorts(msg) {
     if (msg.error || !msg.ports) return;
     const same = apps.ports && JSON.stringify(apps.ports.rows) === JSON.stringify(msg.ports.rows);
@@ -6188,6 +6213,10 @@
         refreshGrid();
         sendWs({ type: 'app:grid:meta' });
         sendWs({ type: 'app:ports:list' });
+        startWaysWatch();
+        break;
+      case 'app:waysin:changed':
+        onWaysIn(msg);
         break;
       case 'app:grid:meta':
         apps.meta = {
@@ -6215,7 +6244,6 @@
       case 'app:site:log':
         if (apps._onSiteMsg) { apps._onSiteMsg(msg); }
         if (msg.type === 'app:site:result') portsOnResult(msg);
-        else if (msg.type === 'app:site') schedulePortsRefresh();
         break;
       case 'app:analytics:result':
       case 'app:analytics':
@@ -8492,6 +8520,14 @@
     });
 
     apps._onEmailAccounts = (list) => { accounts = list; fillSender(); };
+    // A way in changed while this tab is open (an own server or a site started /
+    // stopped): the server pushes the fresh card; redraw only the card.
+    apps._onWaysIn = (msg) => {
+      const card = msg.cards && msg.cards[name];
+      if (gone || !card || !P) return;
+      P = { ...P, card };
+      renderCard();
+    };
     apps._onConfigSaved = (savedName) => {
       if (savedName !== name || !saving) return;
       saving = false;
@@ -8518,7 +8554,7 @@
     return {
       detach: () => {
         gone = true;
-        apps._onEmailAccounts = null;
+        apps._onEmailAccounts = null; apps._onWaysIn = null;
         apps._onConfigSaved = null; apps._onConfigError = null; apps._onFileContent = null;
         if (detachPolicy) detachPolicy();
       },
