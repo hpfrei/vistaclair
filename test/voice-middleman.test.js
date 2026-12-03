@@ -510,14 +510,6 @@ test('a spend refusal: "Voice budget reached" said once, noted in the lane, audi
   assert.equal(h.ws.of('voice:state').at(-1).sessions[0].on, false);
 });
 
-test('ask_orch from the model is dropped with a lane note (D4 plugs in later)', async (t) => {
-  const h = harness(t, { fastPrompt: async () => actions({ type: 'ask_orch', text: 'what blocks you?' }) });
-  await h.on();
-  await h.say('ask the orchestrator what blocks it'); await settle(20);
-  assert.deepEqual(h.calls.submit, []);
-  assert.ok(h.engine.session('S1').lane.some(e => e.kind === 'dropped' && /ask_orch is not available/.test(e.text)));
-});
-
 test('services missing: available false with a reason, turn-on refused, no crash', async (t) => {
   const h = harness(t);
   const e = h.make({ services: () => null });
