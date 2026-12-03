@@ -25,6 +25,7 @@ const { createAddonCtx } = require('./src/addon-host');
 const { createOrchestration } = require('./src/orchestration');
 const { createSessionPrune, sessionRoots, createIsLive } = require('./src/session-prune');
 const { createSessionPrefs } = require('./src/session-prefs');
+const { createMiddleman } = require('./src/voice/middleman');
 const { createAskLifecycle } = require('./src/ask-lifecycle');
 const { createSessionControl } = require('./src/session-control');
 const { createCliIsolation } = require('./src/cli-isolation');
@@ -459,7 +460,18 @@ function sweepSessionFolders() {
   } catch (e) { console.warn(`  Session folders: sweep failed — ${e.message}`); }
 }
 
-dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune }));
+// The voice middleman (src/voice/, docs/voice-middleman.md): its services (speech, fast prompt,
+// transcription) come from the platform descriptor's platformTools, read at each call.
+const voice = createMiddleman({
+  mgr: cliSessionManager, broadcaster, orchestration, prefs: createSessionPrefs(DATA_HOME), dataHome: DATA_HOME,
+  services: () => addons.platformTools(),
+  answerAsk: (askId, answer, o) => broadcaster.answerAsk(askId, answer, o),
+  ownerSend: require('./src/ws/cli-handler').ownerSend,
+  pendingQuestions,
+});
+broadcaster.voice = voice;   // src/ws/voice-handler.js
+
+dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune, voice }));
 
 function scheduleRestart() {
   setTimeout(() => {
@@ -638,6 +650,7 @@ function gracefulShutdown() {
   agyAuth.loginProcess.cancel('shutdown');
   cliSessionManager.saveAllToHistory();
   cliSessionManager.killAll();
+  try { voice.close(); } catch {}
   addons.shutdownAll();
   mcp.shutdown();
   process.exit(0);
