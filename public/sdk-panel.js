@@ -3009,7 +3009,7 @@
       a.classList.toggle('suggested', on);
       a.textContent = on ? 'Auto ✓' : 'Auto ✗';
       a.title = on
-        ? 'Automatic refresh is on: before the orchestrator would compact (its context at about 80% of the threshold, when idle), or right after a compaction, a fresh orchestrator takes over from complete notes. No worker report or message is lost. Click to turn it off.'
+        ? `Automatic refresh is on: before the orchestrator would compact (its context at ${run.refreshAtPct || 80}% of the compaction threshold when idle, ${run.refreshBusyAtPct || 90}% during a long turn; set in Setup → Sessions), or right after a compaction, a fresh orchestrator takes over from complete notes. No worker report or message is lost. Click to turn it off.`
         : 'Automatic refresh is off: the orchestrator compacts as usual. Click to turn it on.';
       const g = this.main.geminiBtn;
       const gem = run.geminiWorkers === true;

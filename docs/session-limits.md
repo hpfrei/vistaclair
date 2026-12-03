@@ -18,6 +18,7 @@ a missing or invalid stored value reads as the default.
 | `pruneFolderDays` | `sessions.pruneFolderDays` | `0` (off) | age in days after which a session folder is deleted (integer ≥ 0) |
 | `agyWorkerContext` | `sessions.agyWorkerContext` | `200000` | context size of an agy worker: its `agyContextLimit` (integer > 0) |
 | `agyWorkerRestartTurns` | `sessions.agyWorkerRestartTurns` | `30` | turns after which an agy worker with no context count is restarted (integer > 0) |
+| `orchRefreshAt` | `sessions.orchRefreshAt` | `80` | % of its compaction threshold at which an idle orchestrator is refreshed (below); integer 50 to 90 |
 | `contextWindowCap` | `sessions.contextWindowCap` | `0` (no cap) | an Agent SDK session's `autoCompactWindow`, tokens (`0` or 100000 to 1000000) |
 | `depthGuard` | `sessions.depthGuard` | `true` | a subagent may not start subagents (below) |
 | `apiTimeoutMs` | `sessions.apiTimeoutMs` | `1800000` | `API_TIMEOUT_MS` of an Agent SDK session and an app AI call; `0` = the CLI's own (integer ≥ 0) |
@@ -65,6 +66,32 @@ the cap when the status `context` carries `cap`. The ai-service reaches `headles
 the addon ctx (`src/addon-host.js`; absent under an older host: no `--settings` of its own).
 Other user-settings keys have no platform counterpart: `model` (the session's own, the New session form),
 `permissions` (a session runs `bypassPermissions`), `statusLine`, `voice` (a terminal's).
+
+## The orchestrator's refresh level
+
+Instead of compacting, an SDK or agy orchestrator is replaced by a fresh one (`startRefresh()`,
+`src/orchestration.js`) while the run's `autoRefresh` is on (the "Auto" switch, default on).
+`maybeAutoRefresh()` reads `orchRefreshAt` at every check (`refreshLevels()`), so a change reaches a
+running orchestrator at its next check; no restart.
+
+| Level | Where checked | Value |
+|---|---|---|
+| idle | an SDK / agy status `idle` (`onStatusBroadcast()`) | `orchRefreshAt` % of `compactAt` |
+| during a turn | a `PostToolUse` of the main agent (`handleHook()`); the instruction comes with that tool call | `min(orchRefreshAt + 10, 95)` % |
+
+The setting is refused above 90 (`100` and more, and anything not an integer 50 to 90), so both levels stay
+below the compaction at 100 %; the busy level is capped at 95 so a refresh that starts mid-turn still has
+at least 5 points to write its notes. The default 80 gives idle 80, busy 90. The agy orchestrator counts
+against `AGY_ORCH_CONTEXT` (200000 tokens, its `compactAt`) at the same levels. `describeRun()` carries
+`refreshAtPct` and `refreshBusyAtPct`; the "Auto" switch's title (`public/sdk-panel.js`) shows them. The
+worker restart (`workerRestartAt`) is separate and not changed by this setting.
+
+Where an orchestrator can still compact: a single tool result or reply that carries the context from
+under the level to the compaction point within one step; a run with Auto off (the owner's choice: it
+compacts as usual, with no refresh after it either); a terminal
+(`cli` engine) orchestrator, which has no context count (only the refresh right after a compaction); a
+long turn with no tool call; a refresh waiting on an AskUserQuestion form or a pausing run (retried at the
+next check). After any compaction with Auto on, `SessionStart` (`compact`) starts a refresh at once.
 
 ## Done needs "verified"
 
@@ -143,4 +170,4 @@ member's folder in `run.json` (the higher of stored and folder: `w.costUsd`, `w.
 stored values. → `{ runId, member, costUsd, apiUsd }`, or `null` when no run member owns the folder.
 
 Tests: `test/session-isolation.test.js`, `platform/test/ai-isolation.test.js`, `test/session-prefs.test.js`, `test/session-prefs-pane.test.js`, `test/orchestration-stage0.test.js`, `test/orchestration-gemini-workers.test.js`,
-`test/orchestration-worker-restart.test.js`.
+`test/orchestration-worker-restart.test.js`, `test/orchestration.test.js` ("auto-refresh levels").

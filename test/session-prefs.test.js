@@ -24,7 +24,8 @@ test('defaults', (t) => {
   assert.strictEqual(p.get('pruneFolderDays'), 0);
   assert.strictEqual(p.get('agyWorkerContext'), 200000);
   assert.strictEqual(p.get('agyWorkerRestartTurns'), 30);
-  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 12);
+  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 13);
+  assert.strictEqual(p.get('orchRefreshAt'), 80);
   assert.strictEqual(p.get('contextWindowCap'), 0);
   assert.strictEqual(p.get('depthGuard'), true);
   assert.strictEqual(p.get('apiTimeoutMs'), 1800000);
@@ -98,6 +99,8 @@ test('invalid sets throw and store nothing', (t) => {
     ['pruneFolderDays', NaN],
     ['agyWorkerContext', 0], ['agyWorkerContext', 2.5], ['agyWorkerContext', '5'],
     ['agyWorkerRestartTurns', -3], ['agyWorkerRestartTurns', 0],
+    ['orchRefreshAt', 100], ['orchRefreshAt', 91], ['orchRefreshAt', 101], ['orchRefreshAt', 49], ['orchRefreshAt', 0],
+    ['orchRefreshAt', 80.5], ['orchRefreshAt', '80'], ['orchRefreshAt', 0.8], ['orchRefreshAt', NaN], ['orchRefreshAt', Infinity],
     ['nope', 1],
   ];
   for (const [k, v] of bad) assert.throws(() => p.set(k, v), Error, `${k} ${String(v)}`);
@@ -156,7 +159,7 @@ test('all() has the exact shape', (t) => {
   assert.deepStrictEqual(p.all(), {
     settings: {
       workerRestartAt: 0, doneNeedsVerified: false, geminiWorkers: true,
-      secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30,
+      secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30, orchRefreshAt: 80,
       contextWindowCap: 0, depthGuard: true, apiTimeoutMs: 1800000, sessionEffort: '',
     },
   });
@@ -165,4 +168,17 @@ test('all() has the exact shape', (t) => {
   const a = p.all();
   assert.strictEqual(a.settings.doneNeedsVerified, true);
   assert.strictEqual(a.settings.agyWorkerRestartTurns, 12);
+});
+
+test('orchRefreshAt: 50 to 90 is accepted and stored, 100 and above are refused', (t) => {
+  const dir = tmp(t);
+  const p = createSessionPrefs(dir);
+  for (const v of [50, 75, 90]) assert.strictEqual(p.set('orchRefreshAt', v), v);
+  assert.strictEqual(p.get('orchRefreshAt'), 90);
+  assert.throws(() => p.set('orchRefreshAt', 100), /orchRefreshAt: must be an integer from 50 to 90/);
+  assert.strictEqual(p.get('orchRefreshAt'), 90, 'a refused value changes nothing');
+  assert.deepStrictEqual(readFile(dir).sessions, { orchRefreshAt: 90 });
+  // A stored value out of range (edited by hand) reads as the default.
+  write(dir, JSON.stringify({ sessions: { orchRefreshAt: 100 } }));
+  assert.strictEqual(createSessionPrefs(dir).get('orchRefreshAt'), 80);
 });

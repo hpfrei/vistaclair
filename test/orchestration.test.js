@@ -3402,6 +3402,71 @@ test('auto-refresh, busy: at 90% the next tool call carries the instruction; bel
   assert.strictEqual(run().events.at(-1).text, 'auto-refreshed at 91% (#1)');
 });
 
+// The levels come from the setting orchRefreshAt (read at each check): idle at it, during a turn at it plus 10
+// points, at most 95; a missing or out-of-range value reads as 80.
+const levelPrefs = (box) => ({ get: (key) => (key === 'orchRefreshAt' ? box.at : undefined) });
+
+test('auto-refresh levels: idle fires at the configured level and not below, and a change reaches the running orchestrator', async (t) => {
+  const box = { at: 60 };
+  const b = bus();
+  const { orchSession, run } = await openOrchestrator(t, { isolation: 'none', engine: 'sdk', setup: { broadcaster: b, sessionPrefs: levelPrefs(box) } });
+  orchSession.context = { tokens: 119000, window: 1000000, compactAt: 200000 };
+  idleStatus(b, orchSession);
+  assert.strictEqual(run().refreshing, undefined, '59.5% with the level at 60: nothing');
+  box.at = 50;   // lowered while it runs
+  idleStatus(b, orchSession);
+  assert.strictEqual(run().refreshing.reason, 'auto', 'the lowered level applies at the next check, no restart');
+  assert.strictEqual(run().refreshing.pct, 60);
+});
+
+test('auto-refresh levels: idle does not fire at the default 80 below it, and fires at 80', async (t) => {
+  const box = { at: undefined };
+  const b = bus();
+  const { orchSession, run } = await openOrchestrator(t, { isolation: 'none', engine: 'sdk', setup: { broadcaster: b, sessionPrefs: levelPrefs(box) } });
+  orchSession.context = { tokens: 159000, window: 1000000, compactAt: 200000 };
+  idleStatus(b, orchSession);
+  assert.strictEqual(run().refreshing, undefined, '79.5%: nothing');
+  orchSession.context.tokens = 160000;
+  idleStatus(b, orchSession);
+  assert.strictEqual(run().refreshing.pct, 80);
+});
+
+test('auto-refresh levels: busy fires at idle + 10 points (at most 95), not below', async (t) => {
+  const box = { at: 60 };
+  const { orch, orchSession, run } = await openOrchestrator(t, { isolation: 'none', engine: 'sdk', setup: { sessionPrefs: levelPrefs(box) } });
+  hook(orch, orchSession, { hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  orchSession.busy = true;
+  const tool = { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: {} };
+  orchSession.context = { tokens: 139000, window: 1000000, compactAt: 200000 };
+  hook(orch, orchSession, tool);
+  assert.strictEqual(run().refreshing, undefined, '69.5% with the level at 60 (busy 70): the turn goes on');
+  assert.strictEqual(orch.describeRun(run()).refreshAtPct, 60);
+  assert.strictEqual(orch.describeRun(run()).refreshBusyAtPct, 70);
+  orchSession.context.tokens = 140000;
+  hook(orch, orchSession, tool);
+  assert.strictEqual(run().refreshing.pct, 70);
+});
+
+test('auto-refresh levels: the busy level is capped at 95 and out-of-range settings read as 80', async (t) => {
+  const box = { at: 90 };
+  const { orch, orchSession, run } = await openOrchestrator(t, { isolation: 'none', engine: 'sdk', setup: { sessionPrefs: levelPrefs(box) } });
+  assert.strictEqual(orch.describeRun(run()).refreshBusyAtPct, 95, '90 + 10 is capped at 95: a gap to the compaction is kept');
+  hook(orch, orchSession, { hook_event_name: 'UserPromptSubmit', prompt: 'go' });
+  orchSession.busy = true;
+  const tool = { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: {} };
+  orchSession.context = { tokens: 188000, window: 1000000, compactAt: 200000 };
+  hook(orch, orchSession, tool);
+  assert.strictEqual(run().refreshing, undefined, '94%: nothing');
+  orchSession.context.tokens = 190000;
+  hook(orch, orchSession, tool);
+  assert.strictEqual(run().refreshing.pct, 95);
+  for (const bad of [100, 99, 49, '70', 70.5, null]) {
+    box.at = bad;
+    assert.strictEqual(orch.describeRun(run()).refreshAtPct, 80, `${String(bad)} reads as 80`);
+    assert.strictEqual(orch.describeRun(run()).refreshBusyAtPct, 90);
+  }
+});
+
 test('the compaction backstop: a compacted orchestrator is refreshed at once; the seed says the notes came after it', async (t) => {
   const { orch, orchSession, mgr, run } = await openOrchestrator(t, { isolation: 'none' });   // CLI: no context figures
   hook(orch, orchSession, { hook_event_name: 'SessionStart', source: 'compact' });
