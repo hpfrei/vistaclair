@@ -97,10 +97,17 @@ function accessPayload(name, manifest, protection) {
   try { deps = require('./app-deps').forConsumer(name); } catch {}
   let effective = null;
   try { const sites = require('./sites'); effective = (site) => sites.effective(name, site); } catch {}
+  // Servers the app runs itself (read-only /proc scan, cached); its declared
+  // sites are listed on their own.
+  let own = { ports: [] };
+  try {
+    const sitePorts = Object.keys(manifest.sites || {}).map((site) => { try { return require('./sites').effective(name, site).port; } catch { return null; } }).filter((x) => x != null);
+    own = require('./app-listeners').forApp(appDir(name), { exclude: sitePorts });
+  } catch {}
   let aiDecl = null;
   try { aiDecl = require('./capabilities').manifestKey('aiExternal').parse(manifest.aiExternal); } catch {}
   return {
-    card: card.summaryCard({ manifest, level: require('./surfaces').accessLevel(manifest), protection, aiDecl, deps, effective }),
+    card: card.summaryCard({ manifest, level: require('./surfaces').accessLevel(manifest), protection, aiDecl, deps, effective, own }),
     manifestView: card.groupManifest(manifest),
   };
 }

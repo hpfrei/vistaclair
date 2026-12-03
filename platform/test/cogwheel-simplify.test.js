@@ -167,12 +167,13 @@ test('summary card: who, AI, protection, licences — in plain words', () => {
   assert.equal(c.licences, 'uses licencing');
   const local = accessCard.summaryCard({ manifest: m, level: 'open', protection: prot(), aiDecl, deps: [{ provider: 'licencing', status: 'revoked' }] });
   assert.equal(local.who.text, 'Everyone (no login)');
-  assert.equal(local.ai.text, 'not limited: this app is Local');
+  assert.equal(local.ai.text, 'not limited: this app is Local', 'an open app is reachable: Local is the explanation');
   assert.equal(local.protection.label, 'Local');
   assert.equal(local.licences, null);
   const none = accessCard.summaryCard({ manifest: {}, level: 'private', protection: prot({ protected: true, profile: 'deployed', source: 'app', override: 'deployed' }), aiDecl: { declared: false, tools: [] } });
   assert.equal(none.who.text, 'Only me');
-  assert.match(none.ai.text, /^text only/);
+  assert.match(none.ai.text, /^No outside users reach this app's AI through the platform \(only you\)/, 'private, no site: no outside door');
+  assert.match(none.ai.declared, /^text only/);
   assert.match(none.protection.why, /You set this app to Deployed/);
 });
 

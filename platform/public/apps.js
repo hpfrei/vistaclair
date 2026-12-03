@@ -8242,14 +8242,15 @@
       if (!P || !P.card) return;
       const c = P.card, w = c.who, pr = c.protection;
       const line = (k, v) => `<div class="vc-row acl-line"><span class="acl-k">${k}</span><div class="acl-v">${v}</div></div>`;
-      const subs = w.sites.map((s) => `<div class="acl-sub">website <b>${escHtml(s.site)}</b> on port ${escHtml(s.port == null ? '?' : s.port)}${s.domain ? ` &middot; <code>${escHtml(s.domain)}</code>` : ''}</div>`);
-      if (w.domain) subs.push(`<div class="acl-sub">app domain <code>${escHtml(w.domain)}</code></div>`);
+      const ways = (w.ways || []).map((x) => `<div class="acl-way acl-way-${escHtml(x.kind)}">${escHtml(x.text)}${x.domain ? ` &middot; <code>${escHtml(x.domain)}</code>` : ''}</div>`);
+      if (w.domain) ways.push(`<div class="acl-way acl-way-domain">App domain <code>${escHtml(w.domain)}</code></div>`);
       const cur = pr.override || 'default';
       const prot = ['default', 'local', 'deployed'].map((m) => `<button type="button" data-acl-prot="${m}" class="${cur === m ? 'on' : ''}">${m === 'default' ? `Server default (currently ${escHtml(pr.hostLabel)})` : m === 'local' ? 'Local' : 'Deployed'}</button>`).join('');
-      el.innerHTML = line('Who can come in', `<b>${escHtml(w.text)}</b>${subs.join('')}`)
+      el.innerHTML = line('Ways in', ways.join(''))
         + line('What their AI may do', `<b>${escHtml(c.ai.text)}</b>${c.ai.limited ? '' : `<div class="acl-sub">the app declares: ${escHtml(c.ai.declared)}</div>`}`)
         + line('Protection', `<b>${escHtml(pr.label)}</b><div class="acl-seg" role="radiogroup">${prot}</div><div class="acl-sub">${escHtml(pr.why)}</div>`)
-        + (c.licences ? line('Licences', escHtml(c.licences)) : '');
+        + (c.licences ? line('Licences', escHtml(c.licences)) : '')
+        + (c.help ? `<div class="vc-hint acl-help">${escHtml(c.help)}</div>` : '');
     };
 
     // --- the manifest (read-only; raw JSON on request) ------------------------
@@ -8292,9 +8293,9 @@
 
     // --- who can come in + this app (drawn from apps.list, redrawn on discard) -
     const whoHtml = (app, access, auth) => `
-      <div><h4>Who can come in</h4><p class="vc-intro">One decision; everything else follows from it. Applies on save, no restart.</p></div>
+      <div><h4>Platform pages for other people</h4><p class="vc-intro">Who may open this app's pages through the platform. You always have the dashboard. Servers the app runs itself are not affected. Applies on save, no restart.</p></div>
       <div class="vc-seg" id="cfgLevel" role="radiogroup">
-        <button type="button" data-level="private" class="${access.level === 'private' ? 'on' : ''}"><b>${LEVEL_WORD.private}</b><span>Only you, from the dashboard.</span></button>
+        <button type="button" data-level="private" class="${access.level === 'private' ? 'on' : ''}"><b>None (only me)</b><span>Only you, from the dashboard.</span></button>
         <button type="button" data-level="users" class="${access.level === 'users' ? 'on' : ''}"><b>${LEVEL_WORD.users}</b><span>Reachable from the internet; visitors must sign in.</span></button>
         <button type="button" data-level="open" class="${access.level === 'open' ? 'on' : ''}"><b>${LEVEL_WORD.open}</b><span>Whole app reachable by anyone, no login.</span></button>
       </div>
@@ -8352,7 +8353,7 @@
       const independent = app.platformContribution === false;
       const hasSites = !!app.sites && typeof app.sites === 'object' && Object.keys(app.sites).length > 0;
       return `
-      <div><h4>This app</h4><p class="vc-intro">Autostart and full screen apply at once. The website domain and the independent switch are saved together with Who can come in.</p></div>
+      <div><h4>This app</h4><p class="vc-intro">Autostart and full screen apply at once. The website domain and the independent switch are saved together with the platform pages.</p></div>
       <div class="vc-panel">
         ${toggle('app-menu-autostart', 'Autostart', 'Start this app when the server boots. Turning it on starts a stopped app now.', app.autostart)}
         ${toggle('app-menu-fullscreen', 'Full screen', 'How YOU open it from the dashboard: a chrome-free tab instead of a panel. No effect on visitors.', app.display === 'fullscreen')}

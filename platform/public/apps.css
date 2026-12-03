@@ -3092,6 +3092,9 @@ header.slave-role-header {
 .acl-k { flex: 0 0 150px; padding-top: 3px; font-family: var(--vc-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--vc-dim); }
 .acl-v { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--vc-ink); }
 .acl-v b { font-weight: 600; }
+.acl-way { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.acl-way code { font-family: var(--vc-mono); font-size: 11px; color: var(--vc-signal); background: transparent; padding: 0; }
+.acl-help { margin-top: 8px; }
 .acl-sub { font-size: 12px; line-height: 1.45; color: var(--vc-dim); }
 .acl-sub code { font-family: var(--vc-mono); font-size: 11px; color: var(--vc-signal); background: transparent; padding: 0; }
 .acl-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; align-self: flex-start; padding: 3px; border: 1px solid var(--vc-hair); border-radius: 10px; background: color-mix(in srgb, var(--vc-hair-2) 70%, var(--bg-surface)); }
