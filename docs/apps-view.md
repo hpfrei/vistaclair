@@ -102,10 +102,13 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   `prefs:sessions:get` (`docs/session-limits.md`) as one table, Setting | Value:
   a row per key of `settings`; the rows come from the answer, not a key list, so a new key appears
   by itself (`sessions-pane.js`: `rowsOf`, with a label table that falls back to
-  the key name; a boolean is a checkbox, a number a number input). Each control is
-  a live apply (kind 1 below): `prefs:sessions:set { key, value, reqId }`,
-  ✓ Saved on the `ack: { reqId }` of the `prefs:sessions` broadcast, an error
-  (`prefs:sessions:error { reqId, error }`) reverts the control. The script is
+  the key name; a boolean is a checkbox, a number a number input). A checkbox is a
+  live apply (kind 1 below); a number or text row is a one-field form group (kind 2:
+  its own Save, Enter saves, "Unsaved changes" from the first keystroke). Both send
+  `prefs:sessions:set { key, value, reqId }`; ✓ Saved on the `ack: { reqId }` of the
+  `prefs:sessions` broadcast; `prefs:sessions:error { reqId, error }` shows the
+  server's rule text at the field (a checkbox reverts, a typed value stays marked).
+  A broadcast leaves an unsaved edit alone, and a rebuild of the table keeps it. The script is
   loaded on first use of the pane; `test/session-prefs-pane.test.js`. The platform's
   own replacements for the user's Claude Code settings are rows here (Context cap,
   Spawn-depth guard, API timeout, Effort; `docs/session-limits.md`): each persists
@@ -127,9 +130,15 @@ result across a re-render; also `appsModule.setup.*` for `publish.js`).
 
 | Kind | Controls | Behaviour |
 |---|---|---|
-| 1 live-apply | a toggle, select or dial of one value (default model, media defaults, maintenance on/off, Restricted, email Enable / depth, cron Enable, remote-session switches) | applies on change, no Save button; Saving… next to it, then ✓ Saved on the ack; on an error or no ack in 15 s a red message and the control goes back to the server value (`setupNewReq`, `setupSetSetting`, `setupKeyedStart`) |
-| 2 form group | several fields, secrets, hosts, tokens (DB connection, OAuth client, bot / account tokens, public URL, provider keys, memory tuning, Drucker, signature / AI-managed mailbox, calendar selection, the Email modal, the Unity serial) | `setupFormGroup(id, { fields, save, status, send, validate })`: Save is disabled until a field changed; "Unsaved changes" while dirty; Saving…, then ✓ Saved after the ack and the group is clean again; on an error the message stays at the group and the values stay dirty. Leaving the pane (nav item) or the Setup tab (`setup-tab.js`, capture listener) with a dirty group asks once, then discards; a reload warns (`beforeunload`) |
-| 4 action | Test, Install, Sign in, Sync now, Claim, Run, Remove, the AI assistant | not a setting: a button with its own progress / result line, same helper and colours |
+| 1 live-apply | a toggle, select or dial of one value (default model, media-default selects and picker, maintenance on/off, Restricted, email Enable / depth, cron Enable, remote-session switches, the dependency Warn / Enforce switch) | applies on change, no Save button; Saving… next to it, then ✓ Saved on the ack; on an error or no ack in 15 s a red message and the control goes back to the server value (`setupNewReq`, `setupSetSetting`, `setupKeyedStart`) |
+| 2 form group | every typed value (text, number, secret) and every several-field form (the Sessions number / text rows, the media-default number / text fields of a row (its own Save), DB connection, OAuth client, bot / account tokens, public URL, provider keys, memory tuning, Drucker, signature / AI-managed mailbox, calendar selection, the Email modal, the Unity serial) | `setupFormGroup(id, { fields, save, status, send, validate })`: Save is disabled until a field changed; "Unsaved changes" while dirty; Saving…, then ✓ Saved after the ack and the group is clean again; on an error the message stays at the group and the values stay dirty. Leaving the pane (nav item) or the Setup tab (`setup-tab.js`, capture listener) with a dirty group asks once, then discards; a reload warns (`beforeunload`) |
+| 4 action | Test, Install, Sign in, Sync now, Claim, Run, Remove, the AI assistant | not a setting: a button with its own progress / result line, same helper and colours. A removal or action answered by a typed reply (Remove key, the Unity serial, slave Re-send / Disable) starts `setupGuard(target, msg)`: Saving… now, the reply's own feedback settles it, an error after 15 s or on `app:error` (`appsModule.setup.guard`) |
+
+One rule for every pane: **a single switch applies at once, a typed value is saved explicitly.**
+The Save button is `setup-btn setup-btn-primary`, disabled while clean; Enter in a one-line
+field of a form group saves (`setupFormGroup`, one place); the feedback is the `setup-status`
+slot (`setupFbSpan` inline next to a row, the pane's status line under a form), with the
+same Saving… / ✓ Saved / red message with the server's rule text.
 
 - **Server ack.** `app:settings:set` carries a `reqId`; the server echoes it as
   `ack: { reqId, key }` on its `app:settings` broadcast, or replies

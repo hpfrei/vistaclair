@@ -147,7 +147,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   const strip = d.getElementById('appsTabStrip');
   const content = d.getElementById('apps-content');
   const tabButtons = () => strip.querySelectorAll('.view-tab[data-tab-key]');
-  return { confirms, confirmAnswer, window, switchView: ctx.switchView, d, dom, sent, send, runTimers: () => { while (timers.length) timers.shift()(); }, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
+  return { handlers, confirms, confirmAnswer, window, switchView: ctx.switchView, d, dom, sent, send, runTimers: () => { while (timers.length) timers.shift()(); }, strip, content, host: window.tabHosts.get('apps'), mod: window.appsModule, tabButtons, mk };
 }
 
 
@@ -326,4 +326,121 @@ test('an action (Run maintenance) uses the same helper and colours', opts, () =>
   assert.ok(/✓ Maintenance complete/.test(text(st)) && st.classList.contains('success'));
   t.send({ type: 'app:memory:runDone', error: 'db down' });
   assert.ok(/db down/.test(text(st)) && st.classList.contains('error'));
+});
+
+// --- Setup → Sessions pane (public/sessions-pane.js through apps.js) ---
+const SESSIONS = { settings: { orchRefreshAt: 80, doneNeedsVerified: true, sessionEffort: '' } };
+function openSessions() {
+  const t = setup({ apps: [{ name: 'alpha', running: true, runtime: 'in-process' }], header: true });
+  t.window.sessionsPane = require('../public/sessions-pane.js'); // the script apps.js loads on first use
+  t.mod.showSetup('sessions');
+  t.window.dashboard; // eslint-disable-line no-unused-expressions
+  return t;
+}
+const sessionsMsg = (t, m) => { /* routed like core.js handleMessage: prefix 'prefs:sessions' */ t.handlers['prefs:sessions'](m); };
+const lastSessionsSet = (t) => t.sent.filter((m) => m.type === 'prefs:sessions:set').pop();
+
+test('sessions pane: an edit is marked unsaved at once, Save sends it, ✓ Saved shows after the ack', opts, async () => {
+  const t = openSessions();
+  sessionsMsg(t, { type: 'prefs:sessions', ...SESSIONS });
+  await new Promise((r) => setImmediate(r));
+  const num = el(t, 'spc-orchRefreshAt');
+  const fb = t.d.querySelector('[data-fb-key="sessions:orchRefreshAt"]');
+  assert.ok(num && fb, 'row drawn with its feedback slot');
+
+  num.value = '70';
+  num.dispatch('input');
+  assert.ok(/Unsaved/.test(text(fb)), 'dirty as soon as the field is edited');
+  assert.strictEqual(t.sent.filter((m) => m.type === 'prefs:sessions:set').length, 0, 'typing alone sends nothing');
+  const save = t.d.querySelector('[data-sp-save="orchRefreshAt"]');
+  assert.ok(save && !save.disabled, 'a Save button for the row, enabled while dirty');
+
+  save.click();
+  const req = lastSessionsSet(t);
+  assert.deepStrictEqual([req.key, req.value], ['orchRefreshAt', 70]);
+  assert.ok(/Saving/.test(text(fb)));
+  sessionsMsg(t, { type: 'prefs:sessions', settings: { ...SESSIONS.settings, orchRefreshAt: 70 }, ack: { reqId: req.reqId, key: req.key } });
+  await new Promise((r) => setImmediate(r));
+  const fb2 = t.d.querySelector('[data-fb-key="sessions:orchRefreshAt"]');
+  assert.ok(/✓ Saved/.test(text(fb2)), 'Saved after the ack');
+  assert.ok(t.d.querySelector('[data-sp-save="orchRefreshAt"]').disabled, 'clean again: Save disabled');
+});
+
+test('sessions pane: a refused value shows the server rule next to the field and stays marked', opts, async () => {
+  const t = openSessions();
+  sessionsMsg(t, { type: 'prefs:sessions', ...SESSIONS });
+  await new Promise((r) => setImmediate(r));
+  const num = el(t, 'spc-orchRefreshAt');
+  num.value = '95';
+  num.dispatch('input');
+  num.dispatch('keydown', { key: 'Enter' }); // Enter saves
+  const req = lastSessionsSet(t);
+  assert.ok(req, 'Enter sends the value');
+  sessionsMsg(t, { type: 'prefs:sessions:error', reqId: req.reqId, error: 'orchRefreshAt must be 50 to 90' });
+  const fb = t.d.querySelector('[data-fb-key="sessions:orchRefreshAt"]');
+  assert.ok(/must be 50 to 90/.test(text(fb)), 'the rule text is shown at the field');
+  assert.ok(fb.classList.contains('error'));
+  assert.strictEqual(num.value, '95', 'the refused value stays, so it can be corrected');
+  assert.ok(!t.d.querySelector('[data-sp-save="orchRefreshAt"]').disabled, 'still dirty: Save stays enabled');
+});
+
+test('sessions pane: a toggle applies at once; a re-render keeps the unsaved edit and its mark', opts, async () => {
+  const t = openSessions();
+  sessionsMsg(t, { type: 'prefs:sessions', ...SESSIONS });
+  await new Promise((r) => setImmediate(r));
+  const num = el(t, 'spc-orchRefreshAt');
+  num.value = '60';
+  num.dispatch('input');
+  // another browser changes a different setting: the broadcast re-renders the pane
+  sessionsMsg(t, { type: 'prefs:sessions', settings: { ...SESSIONS.settings, doneNeedsVerified: false } });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(el(t, 'spc-orchRefreshAt').value, '60', 'the edit survives the re-render');
+  assert.ok(/Unsaved/.test(text(t.d.querySelector('[data-fb-key="sessions:orchRefreshAt"]'))));
+
+  const box = el(t, 'spc-doneNeedsVerified');
+  box.checked = true;
+  box.dispatch('change');
+  const req = lastSessionsSet(t);
+  assert.deepStrictEqual([req.key, req.value], ['doneNeedsVerified', true]);
+});
+
+// --- one shared pattern on every pane ---
+test('shared form group: Enter in a field saves on any pane (Memory tuning), same Saved / refused feedback as Sessions', opts, () => {
+  const t = openMemory();
+  const field = el(t, 'memShortTtlDays');
+  const st = el(t, 'memTuneStatus');
+  field.value = '21';
+  field.dispatch('input');
+  assert.ok(/Unsaved changes/.test(text(st)), 'dirty mark on the first edit');
+  assert.strictEqual(lastSet(t), undefined, 'typing alone sends nothing');
+  field.dispatch('keydown', { key: 'Enter' });
+  const req = lastSet(t);
+  assert.strictEqual(req.value, 21, 'Enter sends the value');
+  t.send({ type: 'app:settings:error', reqId: req.reqId, key: req.key, error: 'must be 1 to 20' });
+  assert.ok(/must be 1 to 20/.test(text(st)) && st.classList.contains('error'), "the server's rule text");
+  field.dispatch('keydown', { key: 'Enter' });
+  const req2 = lastSet(t);
+  assert.notStrictEqual(req2.reqId, req.reqId);
+  t.send({ type: 'app:settings', settings: { ...SETTINGS, memoryShortTtlDays: 21 }, ack: { reqId: req2.reqId, key: req2.key } });
+  assert.ok(/✓ Saved/.test(text(st)));
+});
+
+test('shared save-buttons: every Save is a setup-btn-primary, disabled while clean (Sessions and Memory)', opts, async () => {
+  const t = openSessions();
+  sessionsMsg(t, { type: 'prefs:sessions', ...SESSIONS });
+  await new Promise((r) => setImmediate(r));
+  const sv = t.d.querySelector('[data-sp-save="orchRefreshAt"]');
+  assert.ok(sv.classList.contains('setup-btn-primary') && sv.disabled);
+  const t2 = openMemory();
+  assert.ok(el(t2, 'memTuneSave').classList.contains('setup-btn-primary') && el(t2, 'memTuneSave').disabled);
+});
+
+test('shared guard: a removal with no reply turns into an error, an unanswered one turns into an error', opts, () => {
+  const t = openMemory();
+  const S = t.window.appsModule.setup;
+  const slot = el(t, 'memTuneStatus');
+  S.guard(slot, 'Removing…');
+  assert.ok(/Removing/.test(text(slot)));
+  t.runTimers(); // the 15 s timer
+  assert.ok(/No confirmation/.test(text(slot)) && slot.classList.contains('error'));
 });

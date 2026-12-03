@@ -1232,10 +1232,12 @@
     }));
     container.querySelector('[data-act="repair"]')?.addEventListener('click', () => {
       const s = peerState.slave || {};
+      window.appsModule?.setup?.guard(container.querySelector('#peerSlaveStatus'), 'Contacting master…');
       sendWs({ type: 'app:peer:slaveStart', name: s.name, masterUrl: s.masterUrl, publicUrl: s.publicUrl });
     });
     container.querySelector('[data-act="unlink"]')?.addEventListener('click', async () => {
       if (!(await showConfirm('Disable slave mode? The link to the master is severed (the master should also unlink this slave).', { confirmLabel: 'Disable slave mode', danger: true }))) return;
+      window.appsModule?.setup?.guard(container.querySelector('#peerSlaveStatus'), 'Disabling…');
       sendWs({ type: 'app:peer:slaveReset' });
     });
   }

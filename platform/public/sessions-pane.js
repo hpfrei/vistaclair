@@ -55,19 +55,41 @@
     return JSON.stringify(model.rows.map((r) => [r.key, r.type]));
   }
 
+  // The reqId of a typed value's save names its setting, so apps.js can settle
+  // the row's form group from the server's ack / error: `sp:<key>:<n>`.
+  const REQ_RE = /^sp:([^:]+):/;
+  function groupOfReq(reqId) { const m = REQ_RE.exec(String(reqId || '')); return m ? 'sessions:' + m[1] : null; }
+
   // Draw (or, when the keys are unchanged, just show the server's values in) the
-  // table. ctx: { sendWs, escHtml, newReq, feedback, fbSpan, fbRestore, syncControl,
-  // revertControl } — the apps.js Setup helpers.
+  // table. A switch applies at once (Setup kind 1: Saving…, ✓ Saved on the ack); a
+  // typed value is a one-field form group per row (kind 2): "Unsaved changes" from
+  // the first keystroke, a Save button, Enter saves, ✓ Saved after the ack, the
+  // server's rule text at the field when it refuses. A re-render keeps an edit.
+  // ctx: { sendWs, escHtml, newReq, feedback, fbSpan, fbRestore, syncControl,
+  // revertControl, formGroup } — the apps.js Setup helpers.
+  let seq = 0;
   function render(rootEl, answer, ctx) {
     const model = rowsOf(answer);
     const sig = signature(model);
+    const groups = rootEl._spGroups || (rootEl._spGroups = {});
     if (rootEl.dataset.spSig === sig) {
       for (const el of rootEl.querySelectorAll('[data-sp-key]')) {
         const row = model.rows.find((r) => r.key === el.dataset.spKey);
-        if (row && row.value != null) ctx.syncControl(el, row.type === 'boolean' ? !!row.value : row.value);
+        if (!row || row.value == null) continue;
+        const v = row.type === 'boolean' ? !!row.value : row.value;
+        const g = groups[row.key];
+        if (g) g.sync(() => ctx.syncControl(el, v)); // an unsaved edit is left alone
+        else ctx.syncControl(el, v);
       }
       return model;
     }
+    // The table is rebuilt: carry the typed-but-unsaved values over.
+    const edits = {};
+    for (const [key, g] of Object.entries(groups)) {
+      const old = rootEl.querySelector('#spc-' + key);
+      if (g.dirty && old) edits[key] = old.value;
+    }
+    for (const k of Object.keys(groups)) delete groups[k];
     rootEl.dataset.spSig = sig;
     const e = ctx.escHtml;
     const head = '<tr><th>Setting</th><th class="sp-value">Value</th></tr>';
@@ -76,10 +98,14 @@
       if (row.value == null) return '<td class="sp-cell sp-none">&mdash;</td>';
       const attrs = `id="${e('spc-' + row.key)}" data-sp-key="${e(row.key)}" data-sp-type="${row.type}" data-fb="${e(fb)}"`;
       let ctl;
+      let save = '';
       if (row.type === 'boolean') ctl = `<input type="checkbox" ${attrs} ${row.value ? 'checked' : ''} aria-label="${e(row.label)}">`;
-      else if (row.type === 'number') ctl = `<input type="number" step="any" min="0" ${attrs} value="${e(String(row.value))}" class="sp-num" aria-label="${e(row.label)}">`;
-      else ctl = `<input type="text" ${attrs} value="${e(String(row.value))}" aria-label="${e(row.label)}">`;
-      return `<td class="sp-cell">${ctl}${ctx.fbSpan(fb)}</td>`;
+      else {
+        if (row.type === 'number') ctl = `<input type="number" step="any" min="0" ${attrs} value="${e(String(row.value))}" class="sp-num" aria-label="${e(row.label)}">`;
+        else ctl = `<input type="text" ${attrs} value="${e(String(row.value))}" aria-label="${e(row.label)}">`;
+        save = ` <button type="button" class="setup-btn setup-btn-primary sp-save" id="${e('sps-' + row.key)}" data-sp-save="${e(row.key)}" disabled>Save</button>`;
+      }
+      return `<td class="sp-cell">${ctl}${save}${ctx.fbSpan(fb)}</td>`;
     };
     const body = model.rows.map((row) => `<tr><td class="sp-label" title="${e(row.hint)}">${e(row.label)}<div class="setup-hint">${e(row.hint)}</div></td>${cellHtml(row)}</tr>`).join('');
     rootEl.innerHTML = model.rows.length
@@ -88,18 +114,28 @@
     for (const el of rootEl.querySelectorAll('[data-sp-key]')) {
       const row = model.rows.find((r) => r.key === el.dataset.spKey);
       ctx.syncControl(el, row.type === 'boolean' ? !!row.value : row.value);
-      el.addEventListener('change', () => {
-        const value = valueOf(row.type, el);
-        if (value === null) { ctx.revertControl(el); ctx.feedback(el.dataset.fb, 'error', 'Enter a number'); return; }
-        const reqId = ctx.newReq(el.dataset.fb, { el, revert: () => ctx.revertControl(el) });
-        ctx.sendWs({ type: 'prefs:sessions:set', key: row.key, value, reqId });
+      if (row.type === 'boolean') {
+        el.addEventListener('change', () => {
+          const reqId = ctx.newReq(el.dataset.fb, { el, revert: () => ctx.revertControl(el) });
+          ctx.sendWs({ type: 'prefs:sessions:set', key: row.key, value: valueOf(row.type, el), reqId });
+        });
+        continue;
+      }
+      const btn = rootEl.querySelector('#sps-' + row.key);
+      const status = rootEl.querySelector(`[data-fb-key="${el.dataset.fb}"]`);
+      const g = ctx.formGroup('sessions:' + row.key, {
+        fields: [el], save: btn, status,
+        validate: () => (valueOf(row.type, el) === null ? 'Enter a number' : null),
+        send: () => ctx.sendWs({ type: 'prefs:sessions:set', key: row.key, value: valueOf(row.type, el), reqId: `sp:${row.key}:${++seq}` }),
       });
+      groups[row.key] = g;
+      if (edits[row.key] !== undefined && edits[row.key] !== String(row.value)) g.setValues([edits[row.key]]);
     }
     ctx.fbRestore(rootEl);
     return model;
   }
 
-  const api = { rowsOf, labelOf, valueOf, render, LABELS };
+  const api = { rowsOf, labelOf, valueOf, groupOfReq, render, LABELS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.sessionsPane = api;
 })(typeof window !== 'undefined' ? window : globalThis);
