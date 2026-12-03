@@ -4,7 +4,7 @@ An audio toggle on an Agent SDK session (a simple session, or a run's orchestrat
 "middleman", between the owner's voice and that ONE session. The owner's speech is transcribed; the middleman
 decides what to do with it (send it on, interrupt, answer a pending question, ask to clarify), follows the live
 output of the session and of a run's workers, and speaks back with the platform text-to-speech.
-Engine: `src/voice/middleman.js` (+ `window.js`, `phrases.js`, `store.js`); socket: `src/ws/voice-handler.js`;
+Engine: `src/voice/middleman.js` (+ `window.js`, `phrases.js`, `store.js`, `ask-orch.js`); socket: `src/ws/voice-handler.js`;
 route: `src/api.js`; panel: `public/voice-panel.js` (below).
 
 ## What the toggle changes, and what it does not
@@ -34,7 +34,7 @@ route: `src/api.js`; panel: `public/voice-panel.js` (below).
 | `turn-end` | the attached session's `result` | yes | `say`, `nothing` |
 | `heartbeat` | something changed since the last check (below) | yes | `say`, `nothing` |
 | `ask` | a question of the session or a worker arrives | no: a template | the template is spoken |
-| `orch-answer` | reserved for the orchestrator's reply to a middleman question | yes | `say`, `nothing` |
+| `orch-answer` | the session's `Voice:` answer to a middleman question (below) | yes | `say`, `nothing` |
 
 `isAllowed(trigger, type)` is checked per action **after** the model call: only an `utterance` may do more than
 speak. This is the prompt-injection guard: whatever a window line, a TODO row or a question text makes the model
@@ -80,7 +80,29 @@ characters each) and sent as it is ready; each sentence is re-checked against `g
   (`src/dashboard-ws.js`, also used by `ask:answer`): the first answer wins, a later one is refused "no longer waiting".
   `ask:answered` carries `via: 'voice'`. The middleman never answers on its own.
 - **Middleman to owner.** `clarify` is spoken, kept in the ledger and shown as the pending question until the owner speaks.
-- `ask_orch` (the middleman asking the orchestrator) is dropped with a lane note; `createMiddleman({ askOrch })` is where it plugs in.
+- **Middleman to the session** (`src/voice/ask-orch.js`). The middleman never reads a transcript. For what the live output and
+  the TODO / NOTES do not show it may ask the attached session (a simple session, or a run's orchestrator; never a worker) one
+  question and digest the answer itself. Rare by design; the question is marked as a question only.
+  - **Wrapper**, added by code, exactly (`WRAPPER_HEAD`):
+    `question from the voice middleman: answer briefly and begin the answer with "Voice:", change nothing, start nothing, then carry on.\n<question>`
+  - **Sent queued, never cutting in**: a simple session `submit(text, { priority: 'next', from: 'voice middleman' })`; a run's
+    orchestrator through the run's `deliver(session, name, text, 'voice middleman')` (`orchestration.deliver`, used when the
+    orchestration module exports it, else the same `submit` call). Never `priority: 'now'`.
+  - **Owner-triggered**: an `ask_orch { text }` action out of an `utterance` trigger (the only trigger that may). Free wording, no gap.
+  - **Own-initiative**, from the heartbeat: only after 3 unchanged checks in a row AND at least `voiceQuestionGapMin` minutes
+    (`docs/session-limits.md`, default 5) since the last own-initiative question; only from the fixed templates, in turn
+    `status` "What is the status?", `blocks` "What blocks you right now?", `next` "What is next?"; no model call; never while a
+    question to the owner is pending (an ask or the middleman's `clarify`), while another question to the session is open,
+    when voice is off or no voice client is connected.
+  - **The answer**: only an assistant text of that session beginning with `Voice:` (leading whitespace, markdown emphasis such as
+    `**Voice:**` and letter case tolerated) that arrives after the question was sent. It becomes an `orch-answer` trigger whose
+    decide call may only `say` (the middleman digests the answer; it is not read out word for word); a `Voice:` result of the
+    same turn is not summarised a second time. Any other text is ordinary live output. A subagent's text never counts.
+  - **Dropped**, not spoken (lane "dropped"): an answer after voice was turned off, after a stop, or of an older `gen` than the
+    question was sent under (an utterance or barge-in since).
+  - **No answer**: 5 minutes AND two turn ends, whichever is later → the ledger entry closes, a lane note, nothing is spoken.
+  - **Shown**: lane kind `asked`, text `middleman asks: <question>`; ledger kind `ask-orch` until answered or closed
+    (a stop or off closes it too; a restart forgets it).
 
 ## Heartbeat
 
@@ -91,7 +113,8 @@ code checks whether anything changed (window lines, member states, TODO / NOTES 
 - unchanged → `voice:tick` to the client and no model call; "Still working on X." by template every 180 s (X: the TODO row in `doing`, else the last tool line);
 - changed → one decide call (`heartbeat` trigger, say only).
 
-Constants in code: the 180 s, the 15 s floor. `voiceQuestionGapMin` (default 5, 1 to 120) is for the middleman's own questions to an orchestrator.
+Constants in code: the 180 s, the 15 s floor, 3 unchanged checks before an own-initiative question (Questions above).
+`voiceQuestionGapMin` (default 5, 1 to 120) is the gap between the middleman's own questions to the session.
 Audio on: one line from the TODO by template ("Voice is on. Working on X; 1 of 3 steps done."), no model call, no question to the session.
 
 ## Services
@@ -130,14 +153,34 @@ POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-
 | `voice:tick`, `voice:flush { gen }` | voice client only |
 | `voice:error` | to the sender of `voice:on` that was refused: `{ sessId, error }` |
 
-## The panel (`public/voice-panel.js`)
+## The panel (`public/voice-panel.js`, `public/voice-panel.css`)
 
-- Toggle "🎧 Voice" in the SDK toolbar of an orchestrator or simple session (not workers, not CLI tabs). Desktop: a 320 px column at the right; phone: a bottom sheet (60 %), collapsible to a strip.
-- Contents: header and Off; the mic ("Tap to talk", recording with time, "Transcribing…", "Paused — input mic in use", unavailable with the reason); the speaker ("Speaking (n queued)", Hush); the heartbeat ("Next check in 42 s" / "Checks off" / "Idle — no checks");
-  the pending question (marked "Session asks" / the worker's name, or "Middleman asks"); open requests; the lane, newest first, with `ms`; the worker strip with "remote" / "agy" chips.
-- Playback reuses one `AudioContext` and `<audio>` unlocked by the toggle click; after a reload one click ("Tap to resume audio here"). A `voice:say` of an older `gen` is ignored. `voice:tick` plays a soft 120 ms tone made by WebAudio.
-- Pressing the mic stops playback and sends `voice:bargein`; the input-area mic pauses it (`vcinput:recording`).
-- After a reload `voice:get` says `on`; another window as voice client: "Audio is on in another window — take over". One audio-on session per browser.
+UMD: the pure parts are exported (`toggleVisible`, `applyState`, `applyLane`, `toggleView`, `sessionMode`, `MicModel`,
+`createPlayQueue`, `laneItem`, `laneOrder`, `heartbeatText`, `ledgerItem`, `askView`); the browser part is `window.VcVoice`,
+attached by `sdk-panel.js`. `test/voice-panel.test.js` covers it, `test/voice-contract.test.js` checks it against the engine
+and the platform services.
+
+- **Toggle** "🎧 Voice" / "🎧 Voice on" in the SDK toolbar of a simple session or an orchestrator (not workers, not CLI tabs);
+  hidden until the server answered `voice:get`, disabled with the server's `reason` when voice is not available.
+- **Layout**: desktop a 320 px column at the right of the panel; phone a bottom sheet (60 % high) with a ▾ / ▴ fold to a 56 px strip
+  (mic and heartbeat). The header "Voice · <name>" has an Off button.
+- **Modes** (`sessionMode`): `off` (closed), `unavailable` (the reason), `resume` ("Tap to resume audio here" when `client` is
+  `none` or the audio is locked; "Audio is on in another window — take over" when `client` is `other`; the button sends `voice:on`),
+  `live` (this window is the voice client).
+- **Mic**: "Tap to talk" → "● 0:07 — tap to send" with ✕ to discard → "Transcribing…"; "Paused — input mic in use" while the
+  input-area mic records (`vcinput:recording { on }`); "Mic unavailable — <reason>". A result line shows "Stopped" / "Paused the run" /
+  the route's `error`. Starting the mic sends `voice:bargein`. One recording is posted to `POST /api/voice/utterance?sessId=&language=`.
+- **Speaker**: "Speaking (n queued)" / "Not speaking" and Hush (barge-in). `createPlayQueue` plays the chunks of a `voice:say` in
+  (arrival of `sayId`, `seq`) order, drops a chunk of an older `gen`, empties on `voice:flush` and barge-in; `voice:tick` is a
+  120 ms 660 Hz tone made by WebAudio. One `AudioContext` and one `<audio>` are unlocked by the toggle click.
+- **Heartbeat** line: "Next check in 42 s" (from `heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks".
+- **Pending question** card: "Session asks" (the session or orchestrator), the worker's name, or "Middleman asks" (`clarify`), with
+  the options and "answer by voice or in the form".
+- **Open requests**: the ledger with ids, e.g. "sent · waiting for turn end", "asked the session · waiting", "asked orchestrator · 3 min ago",
+  "asked you · …".
+- **Lane**, newest first: 🎙 heard, 🔊 said, ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
+- **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
+- One audio-on session per browser (turning on B sends `voice:off` for A first); a reload sends `voice:get`; off from any window is off everywhere.
 
 ## Not built
 
@@ -145,4 +188,4 @@ POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-
 - Horst, Telegram, worker tabs, terminal tabs, a remote session as the target; starting a session by voice.
 - Stop / pause phrases beyond English and German (the model path catches the rest).
 - A voice or model choice per session; persisting the live window across a server restart.
-- Questions to the orchestrator (`ask_orch`): the action is dropped with a lane note.
+- Questions to a worker; an own-initiative question outside the three templates; a second open question to the session.
