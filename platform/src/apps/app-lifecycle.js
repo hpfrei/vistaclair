@@ -92,16 +92,17 @@ async function renameApp(name, newName) {
 }
 
 // App Config write — persist the ACCESS LEVEL (the one exposure decision),
-// login channels, sender, licence, domain, description, autostart, full-screen
+// login channels, sender, domain, description, autostart, full-screen
 // presentation and platform contribution.
 //
 //   access: 'private' | 'users' | 'open'
 //     private  every login channel off; the auth block goes away entirely
-//              unless it carries an object-form licence (kept verbatim)
+//              unless it carries an entry the dialog does not own (a `license`
+//              object is kept verbatim)
 //     users    at least one channel on (400 otherwise); no "**"
 //     open     channels forced off, "**" prepended to surfaces.public.pages,
 //              the owner-service revocations seeded into the spend policy
-//   auth:   { telegram?, whatsapp?, email?, license? } — merged over the manifest's
+//   auth:   { telegram?, whatsapp?, email? } — merged over the manifest's
 //   senderEmail, domain, description, autostart, display, platformContribution
 //
 // Exposure writes the canonical `surfaces` block and absorbs the legacy fields
@@ -126,12 +127,11 @@ function setAppConfig(name, msg = {}) {
   if (typeof msg.domain === 'string') updates.domain = appManager.normalizeDomain(msg.domain); // hostname or null; throws on anything else
   if (msg.access !== undefined && !LEVELS.includes(msg.access)) throw new Error(`access must be one of ${LEVELS.join(', ')}`);
 
-  // --- auth block (channels + sender + licence) ---
+  // --- auth block (channels + sender; an existing `license` entry is kept untouched) ---
   let auth = { ...(current.auth || {}) };
   let authTouched = false;
   if (msg.auth && typeof msg.auth === 'object') {
     for (const k of CHANNELS) if (typeof msg.auth[k] === 'boolean') auth[k] = msg.auth[k];
-    if ('license' in msg.auth) auth.license = msg.auth.license || null;
     authTouched = true;
   }
   if (typeof msg.senderEmail === 'string') { auth.sender = msg.senderEmail || null; authTouched = true; }
@@ -160,7 +160,7 @@ function setAppConfig(name, msg = {}) {
   }
   if (authTouched) {
     // Tidy: drop false channels and null fields; drop the whole block when
-    // nothing substantive remains (an object-form licence keeps it).
+    // nothing substantive remains.
     for (const k of CHANNELS) if (!auth[k]) delete auth[k];
     for (const k of Object.keys(auth)) if (auth[k] === null || auth[k] === undefined || auth[k] === '') delete auth[k];
     updates.auth = Object.keys(auth).length ? auth : undefined;
@@ -168,11 +168,10 @@ function setAppConfig(name, msg = {}) {
 
   const prevContrib = appManager.contributes(name);
   if (typeof msg.platformContribution === 'boolean') updates.platformContribution = msg.platformContribution;
-  const prevMode = deploymentMode.mode();
   appManager.updateHostConfig(name, updates); // a slave mirror: this host's overlay, not the master's manifest
   let seeded = [];
   if (seedOpen) {
-    try { seeded = require('./spend-policy').seedOpenGrants(name, appManager.readManifest(name) || {}); }
+    try { seeded = require('./spend-policy').seedOpenGrants(name, appManager.readManifest(name) || {}, deploymentMode.profileFor(name)); }
     catch (err) { console.warn(`[app:${name}] could not seed open-level revocations: ${err.message}`); }
   }
   deploymentMode.invalidate(); // open / domain flips change the auto-detected mode
@@ -184,11 +183,9 @@ function setAppConfig(name, msg = {}) {
     b.broadcast({ type: 'app:tools:updated', appName: name, tools: require('./app-bridge').getToolsForApp(name) });
   }
   // Revocations are structural (applied when routes.js mounts): tell the
-  // dashboard which apps need a restart — this one when open-level grants were
-  // seeded, and any app whose revoked set differs when the mode flipped.
+  // dashboard this app needs a restart when open-level grants were seeded.
   const spendAdmin = require('./spend-admin');
   if (seeded.length) spendAdmin.broadcastRestartHint(name, `Restart to apply the open-level revocations (${seeded.join(', ')})`);
-  spendAdmin.broadcastModeChangeHints(prevMode, deploymentMode.mode());
   broadcastList();
   return { name, access: surfaces.accessLevel(appManager.readManifest(name) || {}), seeded };
 }

@@ -58,7 +58,7 @@ ask for. For `user` / `anonymous` on a protected app:
 | Ask | Effect |
 |---|---|
 | `aiPrompt` tools | requested ∩ manifest `aiExternal.tools` (shape owned by `capabilities/ai.js` `manifest.aiExternal`) ∩ ceiling (file, safe, `mcp__*`, shell tools). Undeclared = text only |
-| shell | `Bash PowerShell Monitor BashOutput KillShell` also need the owner's per-app grant `external-shell: true` in the admin spend policy (`spend-policy.js` `grants`, the app's profile — `deployed` for a protected app); not settable from the manifest |
+| shell | `Bash PowerShell Monitor BashOutput KillShell` also need the owner's per-app grant `external-shell: true` in the admin spend policy (`spend-policy.js` `grants`, the app's one profile `grants`); not settable from the manifest |
 | writes | scope `writeRoots`: `<app>/.data` plus declared `aiExternal.writeRoots` inside `.data/` or `workspaces/`, created if missing, kept only if their real path stays there |
 | reads | the call's `readRoots`, filtered to declared `aiExternal.readRoots` when given (else the app directory); `denyPaths: [<app>/.vistaclair]` for every tool; `.secrets_key` as always |
 | `tool` | an AI run's tool use (the tool-token caller, which carries the run's `instanceId`) of another app's tool with `sideEffects` ≠ `none` only if listed in the caller's `aiExternal.tools` (`authorizeToolCall` → `externalToolCheck`). App code calling a tool (`ctx.tools.call`) is never checked: the ceiling covers AI runs only |

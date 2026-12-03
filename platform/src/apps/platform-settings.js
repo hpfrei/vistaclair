@@ -59,16 +59,6 @@ const DEFAULTS = {
   // provider-grouped threads).
   todoWatchStrict: false,
 
-  // --- App licensing (manifest auth.license; see app-license.js) ---
-  // Backend is a provider slot (app-license.setProvider); the two settings
-  // below only matter once a provider is installed.
-  // Entitlement cache freshness (minutes). Also the worst-case latency for a
-  // revocation/renewal to reach a running app (checked lazily per request).
-  licenseCacheTtlMinutes: 30,
-  // How long already-validated users keep access while the licence provider is
-  // unreachable, measured from their last successful validation.
-  licenseGraceHours: 72,
-
   // --- Cross-app change requests (app-change-requests.js) ---
   // How many hops a chain of change requests may take: 1 means a session opened
   // for a request may not request a third app. Clamped to 1..3 by the module.

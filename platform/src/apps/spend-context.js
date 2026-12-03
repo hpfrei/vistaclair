@@ -23,10 +23,9 @@
 // requests never spend, and resolving may verify a session token.
 //
 // `subscribed` rides in the same context, resolved AT THE EDGE (never by app
-// code): the owner counts as subscribed, an app-auth account is subscribed
-// while its licence entitlement cache says a paid tier is active
-// (app-license.subscribedFromCache — sync, cache-only), anonymous traffic
-// never is. Nested runs inherit it like every other field.
+// code): only the owner is subscribed; it picks the ledger's owner slice and
+// no cap reads it (the platform keeps no licence state). Nested runs inherit
+// it like every other field.
 //
 // The instance map ties an aiPrompt session (its proxy instanceId) back to
 // the context it was started in, so the LLM cost settled from the proxy's
@@ -97,13 +96,9 @@ function subscribed() {
   return s.subscribed;
 }
 
-// owner → true; an app-auth account or platform identity session → the licence
-// entitlement cache; everything else (bots, meter keys, anonymous) → false.
+// owner → true; everything else (accounts, bots, meter keys, anonymous) → false.
 function subscribedFromPrincipal(appName, p) {
-  if (p === 'owner') return true;
-  const m = /^(?:acct|user):(.+)$/.exec(String(p || ''));
-  if (!m || !appName) return false;
-  try { return require('./app-license').subscribedFromCache(appName, m[1]); } catch { return false; }
+  return p === 'owner';
 }
 
 function origin() {
@@ -216,8 +211,7 @@ function principalFromRequest(appName, req) {
 }
 
 // Subscriber flag of an HTTP request into an app: the owner (dashboard cookie
-// or an is_owner app-auth account) is always subscribed; accounts consult the
-// licence cache via their principal.
+// or an is_owner app-auth account) is subscribed; nobody else is.
 function subscribedFromRequest(appName, req) {
   if (!req) return false;
   const acct = req.account || req.appUser;

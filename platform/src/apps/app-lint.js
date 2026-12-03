@@ -944,6 +944,10 @@ function lint(appDir) {
         add('warn', 'access-level', path.join(appDir, 'manifest.json'), 0,
           `surfaces.user.entry "${marker}" is ignored — the entry surface is always "${surfaces.ENTRY}", derived from the auth block`);
       }
+      if (manifest.auth && typeof manifest.auth === 'object' && manifest.auth.license) {
+        add('warn', 'auth-license', path.join(appDir, 'manifest.json'), 0,
+          'auth.license is obsolete: licences are the licencing app\'s job (the platform no longer gates routes or answers ctx.license). The entry is ignored by the platform; an app may still read it as its own declaration');
+      }
       if (manifest.public === true || (manifest.surfaces && manifest.surfaces.public && Array.isArray(manifest.surfaces.public.pages) && manifest.surfaces.public.pages.includes('**'))) {
         if (level !== 'open') add('error', 'access-level', path.join(appDir, 'manifest.json'), 0,
           'the manifest asks for the open level ("**" / public: true) AND declares a login channel — open never coexists with users; the "**" is ignored. Remove one of them.');

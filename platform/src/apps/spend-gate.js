@@ -6,7 +6,7 @@
 //
 // authorize walks a fixed sequence:
 //   1. hard rules      (user-bridge callers may only reach user-audience methods)
-//   2. resolve policy  for the app's profile (deployment-mode.forApp) — preset `unlimited`
+//   2. resolve policy  the app's one profile (deployment-mode.forApp) — preset `unlimited`
 //                      returns OK HERE, before the ledger or any identity
 //   3. paused          → E_PAUSED ; capability revoked by the admin → E_NOT_GRANTED
 //   4. principal bucket (override > principal > unattributed) and the app
@@ -93,58 +93,35 @@ function remaining(cap, spentCredits) {
   return Math.max(0, Number(cap) - spentCredits);
 }
 
-// Credits a principal may still spend today / this month under `profile`.
-// Subscriber modes on the principal cap: `exempt` lifts it for subscribed
-// principals, `separate` swaps in the subscriber caps; the spend measured is
-// always the principal's own bucket. Overrides and the owner stay strongest;
-// tier credits (the app's own licence tiers) beat the generic subscriber cap.
-function bucketFor(profile, principal, tierCredits, subscribed) {
+// Credits a principal may still spend today / this month under `profile`; the
+// spend measured is the principal's own bucket. Overrides and the owner stay
+// strongest.
+function bucketFor(profile, principal) {
   if (!principal) return { key: '_app', day: profile.caps.unattributed.day, month: profile.caps.unattributed.month, source: 'unattributed' };
   const ov = profile.overrides && profile.overrides[principal];
   if (ov) return { key: principal, day: ov.day, month: ov.month, source: 'override' };
   if (principal === 'owner') return { key: 'owner', day: 'unlimited', month: 'unlimited', source: 'owner' };
   const pc = profile.caps.principal;
-  if (subscribed && pc.subscribers === 'exempt') return { key: principal, day: 'unlimited', month: 'unlimited', source: 'subscriber-exempt' };
-  if (pc.source === 'tier' && tierCredits) {
-    return { key: principal, day: tierCredits.day ?? pc.day, month: tierCredits.month ?? pc.month, source: 'tier' };
-  }
-  if (subscribed && pc.subscribers === 'separate') {
-    return { key: principal, day: pc.subscriberDay, month: pc.subscriberMonth, source: 'subscriber' };
-  }
   return { key: principal, day: pc.day, month: pc.month, source: 'principal' };
 }
 
-// The app-wide pool for this caller. `separate` splits the day into a
-// subscriber pool (ledger `sub` view) and a general pool (total − sub);
-// `exempt` lifts the app cap for subscribed callers.
-function appPool(app, profile, subscribed, appDir) {
+// The app-wide pool: one cap, everyone draws from it.
+function appPool(app, profile, appDir) {
   const ac = profile.caps.app;
   const day = spendLedger.spent(app, { scope: 'day' }, appDir).credits;
   const month = spendLedger.spent(app, { scope: 'month' }, appDir).credits;
-  if (subscribed && ac.subscribers === 'exempt') {
-    return { pool: 'exempt', day: { cap: 'unlimited', spent: day }, month: { cap: 'unlimited', spent: month } };
-  }
-  if (ac.subscribers === 'separate') {
-    const sDay = spendLedger.spent(app, { scope: 'day', view: 'sub' }, appDir).credits;
-    const sMonth = spendLedger.spent(app, { scope: 'month', view: 'sub' }, appDir).credits;
-    return subscribed
-      ? { pool: 'subscriber', day: { cap: ac.subscriberDay, spent: sDay }, month: { cap: ac.subscriberMonth, spent: sMonth } }
-      : { pool: 'general', day: { cap: ac.day, spent: day - sDay }, month: { cap: ac.month, spent: month - sMonth } };
-  }
-  return { pool: 'all', day: { cap: ac.day, spent: day }, month: { cap: ac.month, spent: month } };
+  return { day: { cap: ac.day, spent: day }, month: { cap: ac.month, spent: month } };
 }
 
-function budgetState(app, profile, principal, tierCredits, subscribed) {
+function budgetState(app, profile, principal) {
   const appDir = appDirOf(app);
-  const b = bucketFor(profile, principal, tierCredits, subscribed);
+  const b = bucketFor(profile, principal);
   const pDay = spendLedger.spent(app, { scope: 'day', view: 'principal', key: b.key }, appDir).credits;
   const pMonth = spendLedger.spent(app, { scope: 'month', view: 'principal', key: b.key }, appDir).credits;
-  const a = appPool(app, profile, subscribed, appDir);
+  const a = appPool(app, profile, appDir);
   const w = (x) => ({ cap: x.cap, spent: x.spent, left: remaining(x.cap, x.spent) });
   return {
     bucket: b,
-    subscribed: !!subscribed,
-    pool: a.pool,
     principal: { day: { cap: b.day, spent: pDay, left: remaining(b.day, pDay) }, month: { cap: b.month, spent: pMonth, left: remaining(b.month, pMonth) } },
     app: { day: w(a.day), month: w(a.month) },
   };
@@ -158,8 +135,7 @@ function exhaustedCode(state) {
 
 // --- authorize ----------------------------------------------------------------
 
-// opts: { via: 'ctx'|'bridge'|'user-bridge', principal?, subscribed?,
-//         meterKey?, tierCredits? }
+// opts: { via: 'ctx'|'bridge'|'user-bridge', principal?, meterKey? }
 // Returns { ok: true, unlimited?, mode, principal, wouldBlock? }; throws
 // SpendError when enforcing.
 function authorize(app, method, opts = {}) {
@@ -179,8 +155,7 @@ function authorize(app, method, opts = {}) {
   const profile = policyFor(app, mode);
   const principal = opts.principal !== undefined ? opts.principal
     : (spendContext.principal() || (opts.meterKey ? `meter:${opts.meterKey}` : null));
-  const subscribed = subscribedFor(opts.subscribed, principal);
-  const result = { ok: true, mode, principal, subscribed, preset: profile.preset, method };
+  const result = { ok: true, mode, principal, preset: profile.preset, method };
 
   const block = (code, extra, { always = false } = {}) => {
     spendLedger.recordBlocked(app, code, appDirOf(app));
@@ -200,7 +175,7 @@ function authorize(app, method, opts = {}) {
   if (profile.paused) return block('E_PAUSED');
 
   // 5. Credits and rate.
-  const state = budgetState(app, profile, principal, opts.tierCredits, subscribed);
+  const state = budgetState(app, profile, principal);
   const ex = exhaustedCode(state);
   if (ex) return block(ex.code, { scope: ex.scope, state: publicState(state) });
   if (mode === 'deployed' && !principal && once(`${app}|unattributed`)) emit({ type: 'unattributed', app, method, mode });
@@ -215,7 +190,6 @@ function publicState(state) {
   const f = (x) => ({ cap: x.cap, spent: x.spent, left: x.left === Infinity ? 'unlimited' : x.left });
   return {
     bucket: state.bucket.key, source: state.bucket.source,
-    subscribed: state.subscribed, pool: state.pool,
     principal: { day: f(state.principal.day), month: f(state.principal.month) },
     app: { day: f(state.app.day), month: f(state.app.month) },
   };
@@ -223,9 +197,9 @@ function publicState(state) {
 
 // --- settle -------------------------------------------------------------------
 
-// The subscriber flag of a call: explicit (tests, registered LLM sessions),
-// else the ambient spend context, else derived from the principal alone
-// (owner is always subscribed).
+// The ledger's `subscribed` slice of a call (the owner's spend; no cap reads
+// it): explicit (registered LLM sessions), else the ambient spend context,
+// else derived from the principal alone.
 function subscribedFor(explicit, principal) {
   if (explicit !== undefined) return !!explicit;
   if (spendContext.current()) return spendContext.subscribed();
@@ -251,7 +225,7 @@ function settle(app, method, info = {}) {
     inTok: info.inTok || 0, outTok: info.outTok || 0, cacheTok: info.cacheTok || 0,
     model: info.model, apiUsd: info.apiUsd,
   });
-  afterSettle(app, method, principal, info.instanceId, subscribed);
+  afterSettle(app, method, principal, info.instanceId);
   return { costUsd, priced: priced !== false, principal, origin, subscribed };
 }
 
@@ -272,22 +246,22 @@ function settleInteraction(interaction) {
     principal: info ? info.principal : null, origin: info ? info.origin : 'unknown', subscribed,
     costUsd: costUsd || 0, priced: costUsd != null, units: 1,
     // The recorded cost IS the API list price (a subscription call is priced
-    // the same; `subscribed` only picks the cap slice), so apiUsd == costUsd.
+    // the same), so apiUsd == costUsd.
     model: (interaction.request && interaction.request.model) || interaction.model || undefined, apiUsd: costUsd || 0,
     inTok: usage.input_tokens || 0, outTok: usage.output_tokens || 0,
     cacheTok: (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0),
   });
-  afterSettle(app, 'ai.prompt', info ? info.principal : null, id, subscribed);
+  afterSettle(app, 'ai.prompt', info ? info.principal : null, id);
   return true;
 }
 
 // Post-settle bookkeeping: threshold / exhaustion / anomaly alerts, and the
 // mid-session cut for LLM sessions that just ran out.
-function afterSettle(app, method, principal, instanceId, subscribed) {
+function afterSettle(app, method, principal, instanceId) {
   let det, profile;
   try { const p = deploymentMode.forApp(app); det = { mode: p.profile, enforce: p.protected }; profile = policyFor(app, det.mode); } catch { return; }
   if (spendPolicy.isUnlimited(profile)) return;
-  const state = budgetState(app, profile, principal, undefined, subscribed);
+  const state = budgetState(app, profile, principal);
   const ex = exhaustedCode(state);
   if (ex) {
     if (once(`${app}|exhausted|${state.bucket.key}|${ex.scope}`)) {
@@ -332,14 +306,13 @@ function clearMarker(instanceId) {
 
 // --- status (UI / ctx.spendStatus) -------------------------------------------
 
-function status(app, { principal, subscribed } = {}) {
+function status(app, { principal } = {}) {
   const prot = deploymentMode.forApp(app);
   const det = { mode: prot.profile, enforce: prot.protected };
   const profile = policyFor(app, det.mode);
   const p = principal !== undefined ? principal : spendContext.principal();
-  const sub = subscribedFor(subscribed, p);
-  const out = { app, mode: det.mode, enforce: det.enforce, protected: prot.protected, preset: profile.preset, paused: profile.paused, source: profile.sources.profile, principal: p, subscribed: sub, unlimited: spendPolicy.isUnlimited(profile) };
-  if (!out.unlimited) out.state = publicState(budgetState(app, profile, p, undefined, sub));
+  const out = { app, mode: det.mode, enforce: det.enforce, protected: prot.protected, preset: profile.preset, paused: profile.paused, source: profile.sources.profile, principal: p, unlimited: spendPolicy.isUnlimited(profile) };
+  if (!out.unlimited) out.state = publicState(budgetState(app, profile, p));
   return out;
 }
 

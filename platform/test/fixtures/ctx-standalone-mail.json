@@ -117,16 +117,6 @@
         "start": "function"
       }
     },
-    "license": {
-      "kind": "object",
-      "keys": {
-        "entitlement": "function",
-        "products": "function",
-        "refresh": "function",
-        "release": "function",
-        "validate": "function"
-      }
-    },
     "mediaModels": {
       "kind": "function"
     },

@@ -1,8 +1,10 @@
 // Turnkey multi-user auth for apps. A manifest `auth` flag is all an app needs:
 //
 //   "auth": { "email": true, "telegram": true,
-//             "sender": "me@example.com",      // required when email:true
-//             "license": "buddy" }             // optional licence gating (app-license.js)
+//             "sender": "me@example.com" }     // required when email:true
+//
+// Licences are the `licencing` app's job; the platform keeps no licence slot
+// (an `auth.license` entry in a manifest is ignored here).
 //
 // Gate exemptions are declared in the manifest's `surfaces.public.api`
 // (legacy `auth.publicRoutes` still normalizes — see surfaces.js).
@@ -55,9 +57,8 @@ const SCHEMA = [
    )`,
   // Back-fill wa_id on installs whose accounts table predates WhatsApp support.
   `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS wa_id VARCHAR(32) UNIQUE NULL`,
-  // Licence key this account claimed (manifest auth.license apps; harmless
-  // elsewhere). The ONLY licensing state persisted app-side — status/tier/
-  // expiry are held by the licence provider (if any) and cached in memory.
+  // A licence key column an app may fill itself (the platform no longer reads
+  // or writes it; installed apps keep their own SQL on it, so it stays).
   `ALTER TABLE accounts ADD COLUMN IF NOT EXISTS license_key VARCHAR(64) NULL`,
   // Platform-owner auto-login: the dashboard admin's owner credentials resolve
   // (via:'owner') to the single is_owner=1 row, provisioned on first touch —
@@ -178,14 +179,6 @@ async function mount(appRouter, ctx, manifest) {
   // Guard exemptions come from the manifest's surfaces declaration
   // (surfaces.public.api; legacy auth.publicRoutes is normalized in there).
   const publicRoutes = require('./surfaces').publicApiPrefixes(manifest);
-  // Licence gating (pure parse — never calls the licence provider at mount time).
-  const appLicense = require('./app-license');
-  const licenseCfg = appLicense.parseManifest(auth.license);
-  if (licenseCfg && !(auth.email || auth.telegram || auth.whatsapp)) {
-    console.warn(`[app:${ctx.appName}] auth.license is set but no login method (email/telegram/whatsapp) is enabled — no user can sign in to claim a licence`);
-  }
-  const licenseGate = licenseCfg ? appLicense.gate(ctx, licenseCfg) : null;
-
   await ctx.ensureSchema(SCHEMA);
 
   // Expose account helpers so the app's own routes (and the migrated my-gym) can
@@ -233,12 +226,6 @@ async function mount(appRouter, ctx, manifest) {
     const acct = await findAccountByEmail(ctx, email);
     await sendVerification(ctx, acct, sender, base, req);
     const out = { ok: true, message: 'check_email' };
-    if (licenseCfg && req.body?.licenseKey) {
-      // Optional key at signup. Best-effort: a bad key must never fail signup —
-      // the account exists and can claim later via /api/auth/license/claim.
-      out.license = await appLicense.claim(ctx, licenseCfg, acct.id, req.body.licenseKey)
-        .catch((err) => ({ ok: false, error: err.message }));
-    }
     res.json(out);
   });
 
@@ -332,49 +319,14 @@ async function mount(appRouter, ctx, manifest) {
     res.json({ ok: true, message: 'check_email', account: publicAccount(fresh) });
   });
 
-  // GET /api/auth/me — current account + linked methods (+ licence state).
+  // GET /api/auth/me — current account + linked methods.
   r.get('/me', async (req, res) => {
     const resolved = ctx.identity.resolve(req);
     const acct = await accountFromIdentity(ctx, resolved);
     if (!acct) return res.status(401).json({ error: 'not_authenticated' });
     const out = { account: publicAccount(acct), via: resolved.via };
-    if (licenseCfg) {
-      out.license = await appLicense.getEntitlement(ctx, licenseCfg, acct);
-      if (!out.license.licensed) {
-        out.license = { ...out.license, checkoutUrl: await appLicense.checkoutUrl(licenseCfg).catch(() => null) };
-      }
-    }
     res.json(out);
   });
-
-  // --- Licensing (manifest auth.license; see app-license.js) ---------------
-  if (licenseCfg) {
-    // POST /api/auth/license/claim {key} — bind a licence key to the current
-    // account and take a seat from the licence provider.
-    r.post('/license/claim', async (req, res) => {
-      const resolved = ctx.identity.resolve(req);
-      const acct = await accountFromIdentity(ctx, resolved);
-      if (!acct) return res.status(401).json({ error: 'not_authenticated' });
-      if (throttled(`claim:${ip(req)}`)) return res.status(429).json({ error: 'rate_limited' });
-      const result = await appLicense.claim(ctx, licenseCfg, acct.id, req.body?.key);
-      if (result.ok) return res.json(result);
-      res.status(result.error === 'license_server_unreachable' || result.error === 'licensing_unavailable' ? 503 : 400).json(result);
-    });
-
-    // POST /api/auth/license/release — drop the key and free the seat.
-    r.post('/license/release', async (req, res) => {
-      const resolved = ctx.identity.resolve(req);
-      const acct = await accountFromIdentity(ctx, resolved);
-      if (!acct) return res.status(401).json({ error: 'not_authenticated' });
-      res.json(await appLicense.release(ctx, licenseCfg, acct.id));
-    });
-
-    // GET /api/auth/license/products — tier variants + checkout links. Public
-    // (auth-exempt like all /api/auth/*): pricing pages need it pre-login.
-    r.get('/license/products', async (req, res) => {
-      res.json(await appLicense.products(licenseCfg));
-    });
-  }
 
   // POST /api/auth/logout — tokens are stateless; client drops it. No-op for symmetry.
   r.post('/logout', (req, res) => res.json({ ok: true }));
@@ -391,9 +343,7 @@ async function mount(appRouter, ctx, manifest) {
     if (!p.startsWith('/api/')) return next();
     if (p.startsWith('/api/auth/')) return next();
     if (publicRoutes.some((pre) => p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/'))) return next();
-    if (!licenseGate) return ctx.auth.require(req, res, next);
-    // Licensed app: authenticated AND entitled (freemium `free` tier passes).
-    return ctx.auth.require(req, res, () => licenseGate(req, res, next));
+    return ctx.auth.require(req, res, next);
   });
 }
 

@@ -9,7 +9,7 @@
 // Per app: the derived access level and its login channels, the exact paths
 // reachable without the owner cookie, the /api/* prefixes that bypass app-auth's
 // default-deny guard, where an anonymous visit to the root lands, the
-// capabilities the admin revoked per deployment mode (with the ctx member names
+// capabilities the admin revoked (with the ctx member names
 // they remove), a stale entry marker if one lingers, and the lint findings that
 // concern access. Needs no running server: it reads manifests, files and the
 // spend-policy store exactly as the platform does at mount.
@@ -44,13 +44,10 @@ function report(name) {
   const srf = surfaces.readSurfaces(manifest);
   const entryPage = fs.existsSync(path.join(dir, 'public', `${surfaces.ENTRY}.html`));
   const redirect = surfaces.rootRedirectTarget(manifest);
-  const revoked = {};
-  for (const mode of spendPolicy.MODES) {
-    revoked[mode] = [...spendPolicy.revokedCapabilities(name, mode)].map((key) => {
-      const cap = capabilities.get(key);
-      return { key, ctx: cap ? cap.ctx : [] };
-    });
-  }
+  const revoked = [...spendPolicy.revokedCapabilities(name)].map((key) => {
+    const cap = capabilities.get(key);
+    return { key, ctx: cap ? cap.ctx : [] };
+  });
   let findings = [];
   try { findings = lint.lint(dir).filter((f) => f.rule === 'access-level'); } catch {}
   const notes = [];
@@ -62,12 +59,11 @@ function report(name) {
     app: name,
     level: srf.level,
     channels: surfaces.loginMethods(manifest),
-    licence: manifest.auth && manifest.auth.license ? (typeof manifest.auth.license === 'string' ? manifest.auth.license : manifest.auth.license.product || 'object') : null,
     domain: manifest.domain || null,
     display: manifest.display === 'fullscreen' ? 'fullscreen' : 'inline',
     cookieless: surfaces.describePatterns(name, manifest),
     guardExempt: surfaces.publicApiPrefixes(manifest),
-    guardMounted: !!(manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp || manifest.auth.license)),
+    guardMounted: !!(manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp)),
     rootRedirect: redirect && !(redirect === `${surfaces.ENTRY}.html` && !entryPage) ? redirect : null,
     landing: srf.public.landing,
     pages: srf.public.pages.filter((g) => g !== '**'),
@@ -81,15 +77,12 @@ function report(name) {
 function print(r, currentMode) {
   if (r.error) { console.log(`${r.app}: ${r.error}\n`); return; }
   const chan = r.channels.length ? ` (${r.channels.join(', ')})` : '';
-  console.log(`${r.app}  —  ${r.level.toUpperCase()}${chan}${r.licence ? ` · licence ${r.licence}` : ''}${r.domain ? ` · ${r.domain}` : ''} · ${r.display}`);
+  console.log(`${r.app}  —  ${r.level.toUpperCase()}${chan}${r.domain ? ` · ${r.domain}` : ''} · ${r.display}`);
   const line = (k, v) => console.log(`  ${k.padEnd(18)}${v}`);
   line('cookieless', r.cookieless.length ? r.cookieless.join('\n' + ' '.repeat(20)) : '(nothing — owner cookie required everywhere)');
   line('guard', r.guardMounted ? `default-deny on /api/*; exempt: ${r.guardExempt.join(', ') || '(none)'}` : 'not mounted (no login channel)');
   line('root visit', r.rootRedirect ? `anonymous → ${r.rootRedirect}` : r.level === 'open' ? 'anonymous → index.html (open)' : 'anonymous → /login');
-  for (const mode of Object.keys(r.revoked)) {
-    const list = r.revoked[mode];
-    line(`revoked (${mode})${mode === currentMode ? ' *' : ''}`, list.length ? list.map((x) => `${x.key} → ctx.${x.ctx.join(', ctx.')}`).join('; ') : '—');
-  }
+  line('revoked', r.revoked.length ? r.revoked.map((x) => `${x.key} → ctx.${x.ctx.join(', ctx.')}`).join('; ') : '—');
   for (const n of r.notes) console.log(`  ! ${n}`);
   for (const f of r.findings) console.log(`  ${f.level === 'error' ? 'ERROR' : 'warn '} ${f.file}: ${f.message}`);
   console.log('');

@@ -50,9 +50,6 @@ function buildInfo(name, manifest) {
     title: typeof manifest.title === 'string' && manifest.title ? manifest.title : name,
     description: typeof manifest.description === 'string' ? manifest.description : '',
     methods: { email: !!auth.email, telegram: !!auth.telegram, whatsapp: !!auth.whatsapp },
-    // Tier variants + checkout links come from GET api/auth/license/products
-    // (already auth-exempt); this only says whether the section exists.
-    license: auth.license ? { product: (auth.license && auth.license.product) || (typeof auth.license === 'string' ? auth.license : null) } : null,
     entry: srf.user.entry,
     landing: srf.public.landing,
   };

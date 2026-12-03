@@ -891,7 +891,7 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
   // open app gets the owner-service revocations seeded on the flip.
   // The turnkey auth module is mounted first with the host ctx (never
   // revoked) because it legitimately needs email.send for verification.
-  if (manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp || manifest.auth.license)) {
+  if (manifest.auth && (manifest.auth.email || manifest.auth.telegram || manifest.auth.whatsapp)) {
     try { await require('./app-auth').mount(appRouter, ctx, manifest); }
     catch (err) {
       // Fail CLOSED: the manifest alone makes /api/app/* cookieless, so a guard
@@ -906,7 +906,7 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
     console.warn(`[app:${name}] surfaces.user.entry "${declaredEntry}" is ignored — the entry surface is always "${surfaces.ENTRY}" and is derived from the auth block`);
   }
   const profile = mode === 'standalone' ? 'standalone' : 'dashboard';
-  const revoked = require('./spend-policy').revokedCapabilities(name, require('./deployment-mode').profileFor(name));
+  const revoked = require('./spend-policy').revokedCapabilities(name);
   const appCtx = capabilities.buildCtx(appInfo, { profile, revoked });
   // app-auth.mount added ctx.auth to the host ctx; the app's ctx carries the same object.
   if (Object.prototype.hasOwnProperty.call(ctx, 'auth')) appCtx.auth = ctx.auth;

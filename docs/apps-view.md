@@ -187,19 +187,50 @@ The former per-app modals render **into** the tab, never on top of it.
 | ↳ Tools | the tools view (`toolsViewHtml` / `wireToolsView`): exposure, schema, Test, Edit, + Add New Tool |
 | ↳ APP.md | Monaco editor (textarea fallback), Save, Create / Recreate with AI |
 | ↳ Logs | server output (`app:logs`), Refresh; reloads when the run state changes |
-| Config | `mountAppConfig`: autostart and full screen (applied at once), access level + login channels + licence, Horst & platform (independent), website domain; Save bar in the modal footer |
-| Spend & permissions | `spendAdmin.mountPolicy` (the standalone `showPolicy` stays for the Spend overview) |
+| Access & limits | `mountAccess` (one tab, replaces Config and Spend & permissions): the **summary card**, then **Who can come in**, **Limits**, and a folded **Advanced**; see below |
 | Git | branch, changes, ahead / behind; Commit (AI), Push, Refresh |
 | Remote | per slave: channel, commit, behind, health, last job; Publish… and History & rollback render inline (`publishModule.showPublish` / `showHistory` with `{ mount, onExit }`). On a slave it says publishing runs on the master |
 | Danger | Rename (the guided rename, inline) and Delete (its confirmation, inline) |
 
-- **Opening tab**: the one asked for, else the issue (failed → Logs, restart
-  needed → Config, a slave behind → Remote, spend paused → Spend), else the
+- **Opening tab**: the one asked for (a stored or requested `config` / `spend`
+  maps to `access`), else the issue (failed → Logs, restart needed or spend
+  locked → Access & limits, a slave behind → Remote), else the
   last tab of this browser session (`sessionStorage['vc.appSettings.tab']`),
   else Overview.
 - **Live**: `refreshGrid` and `patchRemoteChips` call `settingsRefresh()`:
   header, banner and rail dots always; Overview, Git, Remote, Logs and Tools
-  re-render in place; editors (Config, Spend, APP.md, an open publish or
+  re-render in place; editors (Access & limits, APP.md, an open publish or
   rename flow) are left alone. It closes when the app disappears.
 - `showAppActions`, `showTools`, `showLogs`, `showAppMd`, `showGitModal` and
   `editDescription` are aliases that open the matching tab.
+
+### Access & limits (`mountAccess`, data from `app:spend:get` → `app:spend:app`)
+
+State comes from the server on mount and after every save, so a reload loses
+nothing; a dirty form is redrawn only after Discard or a save ack.
+
+- **Summary card** (read-only, `access-card.js` `summaryCard`, plain words):
+  *Who can come in* (Only me / People who sign in (channels) / Everyone (no
+  login), plus each site with port and domain and the app domain), *What their
+  AI may do* (`aiExternal` in plain words, "text only" when none; "not limited:
+  this app is Local" when not protected), *Protection* (Local / Deployed, a
+  control `Server default (currently X) | Local | Deployed` →
+  `app:spend:appMode`, one line why from `forApp().source`), and *Licences:
+  uses licencing* only when a non-revoked app-deps edge of this app on
+  `licencing` exists (nothing is invented).
+- **Who can come in**: the level buttons, UI words for the stored
+  `private | users | open`; login channels and sender; Save → `app:setConfig`.
+- **Limits**: ONE profile: Unlimited / Metered / Locked / Custom, "in force
+  now", app / per-user / unattributed caps, calls per minute →
+  `app:spend:set { name, policy: { profile } }`. `spendAdmin.mountPolicy(name,
+  body, { embedded, advanced, onApp })` owns the draft and save; the Spend
+  overview's row opens this tab (`showPolicy` / `openFor`).
+- **Advanced** (fold): app domain (the only editable app-level domain; per-site
+  domains are edited in the Sites tab and shown in the card), autostart, Full
+  screen, Independent, per-user overrides, storage cap, alerts, the permissions
+  grid, the ledger breakdown, and the **manifest** read-only
+  (`groupManifest`: Ways in / AI for outside users / Websites / Tools /
+  Scheduled jobs / Other, "Show raw JSON" via `app:readFile`, no editing) with
+  **Change with AI** (opens the app's change session, `openCli`).
+- The unit-price (cost) sheet lives only in the Spend overview. Tests:
+  `platform/test/cogwheel-simplify.test.js`.
