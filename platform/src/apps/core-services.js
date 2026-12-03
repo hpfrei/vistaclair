@@ -13,6 +13,9 @@ const core = {
   secretStore: null,
   // Headless Claude auth resolver (from core's capabilities registry).
   resolveHeadlessAuth: () => '',
+  // The platform's own settings for a headless claude -p: (base?) → { settings, env }. null under an
+  // older host: the call then passes no --settings of its own.
+  headlessSession: null,
   // Provider API key resolver: (providerKey) → decrypted key or ''.
   resolveProviderKey: () => '',
   // Model registry from core (capabilities/models.json + platform overrides).
@@ -53,6 +56,7 @@ function configure(options = {}) {
   if (options.broadcaster) core.broadcaster = options.broadcaster;
   if (options.secretStore) core.secretStore = options.secretStore;
   if (options.resolveHeadlessAuth) core.resolveHeadlessAuth = options.resolveHeadlessAuth;
+  if (typeof options.headlessSession === 'function') core.headlessSession = options.headlessSession;
   if (options.resolveProviderKey) core.resolveProviderKey = options.resolveProviderKey;
   if (typeof options.listModels === 'function') core.listModels = options.listModels;
   if (typeof options.listModelsWithAvailability === 'function') core.listModelsWithAvailability = options.listModelsWithAvailability;

@@ -1,10 +1,11 @@
-// Session settings (restart point, "done needs verified", Gemini workers, the second start, image/folder pruning,
+// Session settings (restart point, context cap, depth guard, API timeout, effort, "done needs verified", Gemini workers, the second start, image/folder pruning,
 // agy limits). Stored under the key `sessions` of <dataHome>/data/app-prefs.json, only via
 // readAppPrefs / writeAppPrefs of capabilities.js. See docs/session-limits.md.
 
 const isBool = (v) => typeof v === 'boolean';
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isInt = (v) => Number.isInteger(v);
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // `under`: the value is stored one level down, as sessions.<key>.<under> (where the owner's saved value of these
 // keys is); the other members of that object are kept as they are.
@@ -25,6 +26,16 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
   agyWorkerRestartTurns: { type: 'number', default: 30,
     valid: (v) => isInt(v) && v > 0, rule: 'an integer > 0' },
+  // The platform's own replacements for what the Claude Code user settings used to give a headless
+  // session (src/session-isolation.js): Agent SDK panel sessions and app AI calls do not read ~/.claude/settings.json.
+  contextWindowCap: { type: 'number', default: 0,
+    valid: (v) => isInt(v) && (v === 0 || (v >= 100000 && v <= 1000000)), rule: '0 (no cap: the model\'s full window) or an integer from 100000 to 1000000' },
+  depthGuard: { type: 'boolean', default: true,
+    valid: isBool, rule: 'a boolean' },
+  apiTimeoutMs: { type: 'number', default: 1800000,
+    valid: (v) => isInt(v) && v >= 0, rule: 'an integer >= 0 (0 = the CLI\'s own timeout)' },
+  sessionEffort: { type: 'text', default: '',
+    valid: (v) => typeof v === 'string' && (v === '' || EFFORTS.includes(v)), rule: `empty (the model's own) or one of ${EFFORTS.join(', ')}` },
 };
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

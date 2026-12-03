@@ -24,7 +24,11 @@ test('defaults', (t) => {
   assert.strictEqual(p.get('pruneFolderDays'), 0);
   assert.strictEqual(p.get('agyWorkerContext'), 200000);
   assert.strictEqual(p.get('agyWorkerRestartTurns'), 30);
-  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 8);
+  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 12);
+  assert.strictEqual(p.get('contextWindowCap'), 0);
+  assert.strictEqual(p.get('depthGuard'), true);
+  assert.strictEqual(p.get('apiTimeoutMs'), 1800000);
+  assert.strictEqual(p.get('sessionEffort'), '');
 });
 
 test('get: an unknown key throws', (t) => {
@@ -153,6 +157,7 @@ test('all() has the exact shape', (t) => {
     settings: {
       workerRestartAt: 0, doneNeedsVerified: false, geminiWorkers: true,
       secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30,
+      contextWindowCap: 0, depthGuard: true, apiTimeoutMs: 1800000, sessionEffort: '',
     },
   });
   p.set('doneNeedsVerified', true);

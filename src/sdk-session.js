@@ -14,6 +14,11 @@
 //                  helpers as the CLI flags (cli-session.js): the appended
 //                  system prompt, --settings, the MCP servers, the env
 //                  (buildClaudeEnv, auth forced to settings.auth's credential).
+//                  The user's ~/.claude/settings.json is never read (setting
+//                  sources: project, local); `settings` is one object: the
+//                  caller's settings file plus the platform's hooks, depth
+//                  guard and context cap (src/session-isolation.js, the
+//                  `prefs:sessions:*` settings).
 //   input          an async queue of SDKUserMessages: submit() pushes one
 //                  (text + base64 images, optional priority now|next|later),
 //                  stamped with a uuid the CLI echoes back (--replay-user-
@@ -42,11 +47,13 @@
 //                  orchestrator refresh's predecessors) plus this id's own:
 //                  what its transcript recorded, plus what each spawn's query
 //                  spent since it started (costStart). `context` ({ tokens,
-//                  window, compactAt, windowEstimated }, once a main-agent
+//                  window, compactAt, windowEstimated, cap? }, once a main-agent
 //                  reply has counted it): the main agent's context from each
 //                  reply's usage, the window from the turn's modelUsage, both
 //                  corrected at the end of a turn by getContextUsage (summary:
-//                  no API call), which also names the auto-compact threshold.
+//                  no API call), which also names the auto-compact threshold;
+//                  `cap` is the Setup → Sessions "context cap" in force for this
+//                  spawn (autoCompactWindow), absent when none is set.
 //                  Until a turn's end (a first turn, a model switch) the
 //                  window is the model catalogue's, windowEstimated true.
 //   thinking       always summarized (--thinking-display summarized: Claude
@@ -89,6 +96,7 @@ const { shared: sessionTokens, scopesFor } = require('./session-tokens');
 const { buildClaudeEnv, trackInstance, disallowedToolsFor, modelFamily, DATA_HOME } = require('./utils');
 const { buildAppendSystemPrompt, buildMcpServers, writeInternalJson, DEFAULT_SETTINGS } = require('./cli-session');
 const { writePrivateJson, removePrivateDir } = require('./private-tmp');
+const isolation = require('./session-isolation');
 const { toolPackContributions, releaseToolPacks } = require('./tool-packs');
 const { notifyAuthFailed } = require('./ws/claude-auth-handler');
 
@@ -105,7 +113,9 @@ ready.catch(() => {});   // reported by whoever awaits it (server boot)
 // MCP server's tools of the same names (lib/orchestrator-mcp.js). A run
 // member also loses its role's tools (utils.disallowedToolsFor).
 const DISALLOWED_TOOLS = ['SendMessage', 'ListAgents'];
-const SETTING_SOURCES = ['user', 'project', 'local'];
+// Never 'user': a platform session does not read the owner's ~/.claude/settings.json
+// (src/session-isolation.js hands over what it needs from the session prefs).
+const SETTING_SOURCES = ['project', 'local'];
 
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -123,6 +133,15 @@ const AUTHS = { apikey: 'api-key', subscription: 'subscription' };   // settings
 // USAGE_LIMIT_ERROR_PREFIXES when it exports them, else this copy (0.3.299).
 const USAGE_LIMIT_PREFIXES = ["You've hit your", "You've reached your", "You're out of usage credits", 'Your org is out of usage · add funds to continue', 'Your org is out of usage · contact your admin', "Your seat type doesn't include usage credits", "Your seat type doesn't include usage", 'Your usage allocation has been disabled by your admin', "Your group's usage limit is set to $0", 'Fable 5 requires usage credits', "You're out of extra usage", "Your seat type doesn't include extra usage"];
 const CONTINUE_TEXT = "[vistaclair] The Claude subscription's usage limit stopped your last turn before it was done. This session now runs on API credits: continue where you left off.";
+
+// A settings file's JSON; {} when there is none or it cannot be read.
+function readJsonFile(file) {
+  if (!file) return {};
+  try {
+    const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+}
 
 function uploadUrl(sessId, name) {
   return `/api/sdk/upload?sessId=${encodeURIComponent(sessId)}&name=${encodeURIComponent(name)}`;
@@ -705,6 +724,10 @@ class SdkSession {
     // The session's billing choice (settings.auth, from the New CLI form);
     // unset follows the global default: the subscription when one is active,
     // else the API key (the claudeAuth pref may say API key first).
+    // The platform's own session settings (src/session-isolation.js): read per spawn, so a new value
+    // reaches the next session started or resumed.
+    const platformPrefs = isolation.readPrefs(DATA_HOME);
+    this._contextCap = platformPrefs.contextWindowCap > 0 ? platformPrefs.contextWindowCap : null;
     const { credential, key, fallback } = caps.resolveAuth(DATA_HOME, { authMode: s.auth || undefined });
     if (!credential) throw new Error('An Agent SDK session needs a Claude credential: add an Anthropic API key on the Models page, or sign in to a Claude subscription (Sign in to Claude, in the dashboard header).');
     this._credential = credential;
@@ -718,7 +741,7 @@ class SdkSession {
       dashboardPort: this._dashboardPort,
       sessionToken: this._sessionToken,
       instanceId: this.instanceId,
-      extraEnv: { GIT_CEILING_DIRECTORIES: this.cwd, CLAUDE_AGENT_SDK_CLIENT_APP: 'vistaclair' },
+      extraEnv: { GIT_CEILING_DIRECTORIES: this.cwd, CLAUDE_AGENT_SDK_CLIENT_APP: 'vistaclair', ...isolation.platformEnv({ prefs: platformPrefs }) },
       autoMemory: this.autoMemory,
       anthropicApiKey: key,
       subscriptionOnly: credential === 'subscription',
@@ -758,13 +781,15 @@ class SdkSession {
       // into a turn: the panel's "waiting" chip becomes the user's bubble.
       extraArgs: { 'replay-user-messages': null, 'thinking-display': 'summarized' },
     };
-    if (s.settingsFile) options.settings = s.settingsFile;
+    // One settings object: the caller's file (orchestration hooks, Pro's read ledger) plus the platform's
+    // hooks, depth guard and context cap. The caller's own `effort` setting wins over the platform's.
+    options.settings = isolation.platformSettings({ base: readJsonFile(s.settingsFile), prefs: platformPrefs });
     // The CLI twin's --disable-slash-commands (src/utils.js): no skills, Skill tool or slash commands.
     if (s.disableSlashCommands) options.extraArgs['disable-slash-commands'] = null;
     const mcpServers = buildMcpServers(mcpOpts, packs);
     if (s.agents && typeof s.agents === 'object') options.agents = s.agents;
     if (s.model) options.model = s.model;
-    if (s.effort) options.effort = s.effort;
+    if (s.effort || platformPrefs.sessionEffort) options.effort = s.effort || platformPrefs.sessionEffort;
     if (s.maxBudgetUsd) options.maxBudgetUsd = Number(s.maxBudgetUsd);
     if (s.maxTurns) options.maxTurns = Number(s.maxTurns);
     if (resumeSessionId) {
@@ -1065,7 +1090,8 @@ class SdkSession {
     const model = this.settings.model || this._initModel || null;
     const family = model ? modelFamily(model) : null;
     const mappedTo = (family && this.settings.modelMap?.[family]) || null;
-    const context = this.context.tokens != null ? { ...this.context } : undefined;
+    // `cap`: the context cap setting in force for this spawn (autoCompactWindow), when one is set.
+    const context = this.context.tokens != null ? { ...this.context, ...(this._contextCap ? { cap: this._contextCap } : {}) } : undefined;
     const base = this._costBase > 0 ? { baseUsd: this._costBase } : {};
     const billing = { credential: this._credential, ...(this._authPending ? { authPending: this._authPending } : {}), ...(this._limit ? { limited: true } : {}) };
     this.emitEvent({ platform: { kind: 'status', state: this.state, costUsd: this.costUsd, ...base, model, actualModel: this.actualModel, mappedTo, ...(context ? { context } : {}), ...billing } });

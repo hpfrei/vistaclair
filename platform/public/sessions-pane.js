@@ -12,6 +12,10 @@
     pruneImagesDays: ['Prune images after (days)', 'Session folders lose their images after this many days. 0 = off.'],
     pruneFolderDays: ['Delete folders after (days)', 'Session folders are deleted after this many days. 0 = off.'],
     agyWorkerContext: ['Agy worker context (tokens)', 'Context size an agy worker counts against.'],
+    contextWindowCap: ['Context cap (tokens)', 'Agent SDK sessions auto-compact at this many tokens (100000 to 1000000), whatever the model\'s window. 0 = no cap: the model\'s full window. Applies to sessions started or resumed afterwards.'],
+    depthGuard: ['Spawn-depth guard', 'A subagent may not start further subagents (Agent, Task, Workflow); the main session delegates freely. Agent SDK sessions and app AI calls started afterwards.'],
+    apiTimeoutMs: ['API timeout (ms)', 'How long an Agent SDK session or app AI call waits for the API (API_TIMEOUT_MS). 0 = the Claude CLI\'s own timeout. Applies to sessions started afterwards.'],
+    sessionEffort: ['Effort', 'Reasoning effort of Agent SDK sessions that name none of their own: low, medium, high, xhigh or max. Empty = the model\'s own default.'],
     agyWorkerRestartTurns: ['Agy worker restart (turns)', 'An agy worker is restarted after this many turns.'],
   };
 

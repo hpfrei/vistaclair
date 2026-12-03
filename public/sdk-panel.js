@@ -844,6 +844,7 @@
         pct != null ? `Context: ${n(c.tokens)} of ${n(c.window)} tokens (${pct.toFixed(1)}%)` : `Context: ${n(c.tokens)} tokens`,
         pct == null ? 'Context window not known yet: this model is not in the model catalogue, the end of the turn tells.'
           : c.windowEstimated ? 'Window estimated from the model catalogue until the end of the turn gives the exact one.' : null,
+        c.cap ? `The window is capped by the "Context cap" session setting (Setup → Sessions): ${n(c.cap)} tokens.` : null,
         c.compactAt ? `Auto-compacts at ${n(c.compactAt)} tokens (${Math.round((c.tokens / c.compactAt) * 100)}% of the way)` : null,
         this.compactions ? `Compacted ${this.compactions}× so far` : 'Not compacted yet',
         'The main agent only: each subagent has its own context.',

@@ -142,9 +142,11 @@ test('options: the same append prompt, settings file, MCP servers and model as t
   assert.strictEqual(o.systemPrompt.preset, 'claude_code');
   assert.strictEqual(align(o.systemPrompt.append), align(flag('--append-system-prompt')), 'append is the CLI text, byte for byte');
   assert.ok(o.systemPrompt.append.startsWith('CALLER PROMPT\nwith lines\n\nIMPORTANT: A Vistaclair control-room server'));
-  assert.strictEqual(o.settings, settingsFile);
-  assert.strictEqual(o.settings, flag('--settings'));
-  assert.deepStrictEqual(o.settingSources, ['user', 'project', 'local']);
+  // The CLI tab passes the caller's settings file as is; the SDK session gets one object: that file's
+  // content plus the platform's own hooks (test/session-isolation.test.js).
+  assert.strictEqual(flag('--settings'), settingsFile);
+  assert.strictEqual(typeof o.settings, 'object');
+  assert.deepStrictEqual(o.settingSources, ['project', 'local']);
   assert.strictEqual(o.model, flag('--model'));
   assert.strictEqual(o.effort, flag('--effort'));
   assert.deepStrictEqual(o.agents, JSON.parse(flag('--agents')));
@@ -1343,4 +1345,75 @@ test('unsentInputs: the owner\'s turns never taken in (waiting, or cancelled by 
   s.kill();
   assert.deepStrictEqual(s.unsentInputs().map(u => [u.text, u.reason]), [['first', 'interrupted'], ['second', 'ended']]);
   assert.deepStrictEqual(s.unsentInputs(since + 1000).map(u => u.text), [], 'only those cancelled since `since`');
+});
+
+// --- The user's settings are not read; the platform's own are handed over ---
+
+test('options: no user setting source; the reporter and the depth guard come with the session (prefs defaults)', () => {
+  const caps = require('../src/capabilities');
+  const { createSessionPrefs } = require('../src/session-prefs');
+  const prefs = createSessionPrefs(HOME);
+  const { s, calls } = makeSession();
+  s.spawn(HOME, 80, 24, {});
+  const o = calls[0].options;
+  assert.ok(!o.settingSources.includes('user'), 'settingSources has no user');
+  assert.deepStrictEqual(o.settingSources, ['project', 'local']);
+  const reporterEvents = Object.entries(o.settings.hooks).filter(([, e]) => e.some(x => x.hooks.some(h => h.command.includes('__vistaclair_reporter__')))).map(([ev]) => ev);
+  assert.deepStrictEqual(reporterEvents.sort(), [...caps.HOOK_EVENTS].sort());
+  const guard = o.settings.hooks.PreToolUse.find(e => e.hooks.some(h => h.command.includes('depth-guard.js')));
+  assert.strictEqual(guard.matcher, 'Agent|Task|Workflow');
+  assert.strictEqual(o.settings.autoCompactWindow, undefined, 'no context cap by default');
+  assert.strictEqual(o.settings.disableAllHooks, false);
+  assert.strictEqual(o.env.API_TIMEOUT_MS, '1800000');
+  assert.strictEqual(o.effort, undefined);
+  assert.strictEqual(prefs.get('contextWindowCap'), 0);
+});
+
+test('options: every platform session pref reaches the spawn options, and a caller\'s settings file is kept', () => {
+  const { createSessionPrefs } = require('../src/session-prefs');
+  const prefs = createSessionPrefs(HOME);
+  const file = path.join(tmp('sf-'), 'base.json');
+  fs.writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] }, crossSessionInbound: 'accept' }));
+  prefs.set('contextWindowCap', 300000);
+  prefs.set('depthGuard', false);
+  prefs.set('apiTimeoutMs', 90000);
+  prefs.set('sessionEffort', 'high');
+  try {
+    const { s, calls } = makeSession({ settingsFile: file });
+    s.spawn(HOME, 80, 24, {});
+    const o = calls[0].options;
+    assert.strictEqual(o.settings.autoCompactWindow, 300000);
+    assert.ok(!o.settings.hooks.PreToolUse?.some(e => e.hooks.some(h => h.command.includes('depth-guard.js'))), 'depthGuard off: no guard hook');
+    assert.strictEqual(o.env.API_TIMEOUT_MS, '90000');
+    assert.strictEqual(o.effort, 'high');
+    assert.strictEqual(o.settings.crossSessionInbound, 'accept');
+    assert.ok(o.settings.hooks.Stop.some(e => e.hooks.some(h => h.command === 'echo mine')), 'the caller\'s hook stays');
+    assert.ok(o.settings.hooks.Stop.some(e => e.hooks.some(h => h.command.includes('__vistaclair_reporter__'))));
+    // the session's own effort wins over the pref
+    const b = makeSession({ effort: 'low' });
+    b.s.spawn(HOME, 80, 24, {});
+    assert.strictEqual(b.calls[0].options.effort, 'low');
+    // the status carries the cap for the context tooltip
+    assert.strictEqual(s._contextCap, 300000);
+  } finally {
+    prefs.set('contextWindowCap', 0);
+    prefs.set('depthGuard', true);
+    prefs.set('apiTimeoutMs', 1800000);
+    prefs.set('sessionEffort', '');
+  }
+});
+
+test('options: a context cap of 0 or an API timeout of 0 sets nothing', () => {
+  const { createSessionPrefs } = require('../src/session-prefs');
+  const prefs = createSessionPrefs(HOME);
+  prefs.set('apiTimeoutMs', 0);
+  const inherited = process.env.API_TIMEOUT_MS;   // the test runner's own environment may carry one
+  delete process.env.API_TIMEOUT_MS;
+  try {
+    const { s, calls } = makeSession();
+    s.spawn(HOME, 80, 24, {});
+    assert.ok(!('API_TIMEOUT_MS' in calls[0].options.env));
+    assert.ok(!('autoCompactWindow' in calls[0].options.settings));
+    assert.strictEqual(s._contextCap, null);
+  } finally { prefs.set('apiTimeoutMs', 1800000); if (inherited !== undefined) process.env.API_TIMEOUT_MS = inherited; }
 });

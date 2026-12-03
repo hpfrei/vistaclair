@@ -55,6 +55,10 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
     proxySecretHeader: utils.PROXY_SECRET_HEADER,
     secretStore,
     resolveHeadlessAuth: (authMode) => caps.resolveHeadlessAuth(home, authMode),
+    // The platform's own settings for a headless `claude -p` (the user's ~/.claude/settings.json is not
+    // read): `headlessSession(base?)` → { settings: JSON for --settings, env } from the session prefs
+    // (hooks, the spawn-depth guard, API timeout). Feature-detected.
+    headlessSession: (base) => require('./session-isolation').headlessSession({ dataHome: home, base }),
     resolveProviderKey: (providerKey) => caps.getProviderKey(home, providerKey),
     setProviderKey: (providerKey, apiKey) => caps.setProviderKey(home, providerKey, apiKey),
     // Whole key + model registry, for Pro's master→slave sync. exportKeyBundle
