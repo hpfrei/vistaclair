@@ -181,6 +181,7 @@ function checkCall(a) {
 
 // core: launch({ runId, address, title, task, host, app, model?, orchestrator }) → { tabId }
 async function launch(args) {
+  require('./ai-power').assertMay('session');
   if (deps.isSlave?.()) throw err('unavailable', 'this host is a slave: runs launch remote workers from the federation master only');
   const c = checkCall(args);
   const peer = fleetPeers().find((p) => p.name === c.host);

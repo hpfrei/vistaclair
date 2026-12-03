@@ -141,6 +141,8 @@ function writeSettingsFile(appName, name) {
 // → { tabId, dir, reused, hidden }. `hidden` is for the caller (a hidden
 // session opens no tab); the Bridge result is the other three.
 function open(appName, params = {}) {
+  // A workspace session is a shell on the host: never for external work (ai-power.js).
+  require('./ai-power').assertMay('session', { app: appName });
   const csm = deps.cliSessionManager;
   if (!csm) throw new Error('CLI session manager not available');
   const { title, instructions, prompt } = params;

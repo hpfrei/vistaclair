@@ -36,6 +36,13 @@
 //                module is visible and not revoked and the predicate is true
 //                (`fleet.sync`: the fleet data engine is loaded)
 //
+//   manifest     { '<manifestKey>': { summary, parse(value) } } — top-level
+//                manifest keys this module owns: `parse` turns the raw value
+//                into the normalized shape the platform reads (it never throws;
+//                a malformed value parses as "not declared"). Each key must be
+//                documented (backticked) in the module's API:SECTION block
+//                (capabilities-check rule manifest-key-doc).
+//
 //   visibility   { standalone: true|false|'partial' } — whether the ctx members
 //                exist in an own-process (standalone) app (default: yes). false
 //                drops the whole module from that profile; 'partial' lets
@@ -265,6 +272,11 @@ function validateModule(m, file) {
     if (!VISIBILITY_VALUES.has(visibility[p])) fail(file, `visibility.${p} must be true, false or 'partial'`);
   }
   if (m.revocable != null && typeof m.revocable !== 'boolean') fail(file, '"revocable" must be a boolean');
+  if (m.manifest != null && (typeof m.manifest !== 'object' || Array.isArray(m.manifest))) fail(file, '"manifest" must be an object of { summary, parse }');
+  for (const [k, d] of Object.entries(m.manifest || {})) {
+    if (!/^[a-z][A-Za-z0-9]*$/.test(k)) fail(file, `manifest key "${k}" must be camelCase`);
+    if (!d || typeof d.summary !== 'string' || !d.summary || typeof d.parse !== 'function') fail(file, `manifest key "${k}" must be { summary: string, parse(value) }`);
+  }
   if (m.flags != null && (typeof m.flags !== 'object' || Array.isArray(m.flags))) fail(file, '"flags" must be an object of predicates');
   for (const [f, fn] of Object.entries(m.flags || {})) {
     if (!f.startsWith(`${m.key}.`) || !/^[a-z0-9-]+(\.[a-z0-9-]+){1,2}$/.test(f)) fail(file, `flag "${f}" must be "${m.key}.<name>" or "${m.key}.<name>.<sub>"`);
@@ -277,6 +289,7 @@ function validateModule(m, file) {
     ctx: ctxNames,
     visibility: Object.freeze(visibility),
     flags: Object.freeze({ ...(m.flags || {}) }),
+    manifest: Object.freeze({ ...(m.manifest || {}) }),
     revocable: m.revocable === true,
     cost: m.cost || 'free',
     audiences: Object.freeze((m.audiences || ['owner']).slice()),
@@ -311,7 +324,12 @@ const byKey = new Map(CAPABILITIES.map((c) => [c.key, c]));
 const senseOwner = new Map();
 const toolOwner = new Map();
 const kindOwner = new Map();
+const manifestOwner = new Map();
 for (const c of CAPABILITIES) {
+  for (const k of Object.keys(c.manifest)) {
+    if (manifestOwner.has(k)) throw new Error(`capabilities/${c.key}.js: manifest key "${k}" is already owned by "${manifestOwner.get(k)}"`);
+    manifestOwner.set(k, c.key);
+  }
   for (const s of c.horst.senses) {
     if (senseOwner.has(s.kind)) throw new Error(`capabilities/${c.key}.js: horst sense "${s.kind}" is already declared by "${senseOwner.get(s.kind)}"`);
     senseOwner.set(s.kind, c.key);
@@ -481,6 +499,13 @@ function declarationSatisfies(caps, key) {
     for (const a of (p && p.aliases) || []) if (caps[a] === true) return true;
   }
   return false;
+}
+
+// The module-owned top-level manifest key `name` → { key (module), summary,
+// parse } or null. One owner per key (load-time checked in loadAll).
+function manifestKey(name) {
+  for (const c of CAPABILITIES) if (c.manifest && Object.prototype.hasOwnProperty.call(c.manifest, name)) return { key: c.key, ...c.manifest[name] };
+  return null;
 }
 
 // Every manifest key this registry recognises — used by the validator and to
@@ -663,7 +688,7 @@ module.exports = {
   capabilityKeyForMethod,
   gatingCapabilityForMethod,
   declarationSatisfies,
-  knownDeclarationKeys,
+  knownDeclarationKeys, manifestKey,
   INDEX_MAX, buildSectionIndex,
   buildCapabilityBrief,
   buildMigrationRules,

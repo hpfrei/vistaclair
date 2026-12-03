@@ -1014,6 +1014,8 @@ function checkSpec(spec) {
 // Rejects with an Error whose .code is the slave's code or bad-args /
 // unknown-peer / unavailable / offline / timeout.
 async function launch(peerName, spec, origin) {
+  // Never from an app user's or a visitor's work (ai-power.js).
+  require('./ai-power').assertMay('session');
   if (deps.isSlave?.()) throw err('not-master', 'a slave launches no remote sessions');
   if (typeof peerName !== 'string' || !knownPeer(peerName)) throw err('unknown-peer', `no linked peer "${peerName}"`);
   const s = checkSpec(spec);

@@ -148,7 +148,7 @@ async function call(app, body = {}, { signal: reqSignal } = {}) {
   let result;
   try {
     const run = Promise.resolve().then(() => als.run({ via: 'call', peer, id, name, origin },
-      () => sc.run({ app, origin: 'fleet', principal: null }, () => h.fn(args, { peer, origin, signal: ac.signal }))));
+      () => sc.run({ app, origin: 'fleet', principal: null, edgeAudience: fleetAudience(origin) }, () => h.fn(args, { peer, origin, signal: ac.signal }))));
     result = await Promise.race([run, aborted]);
   } catch (err) {
     if (err instanceof HostError) throw err;
@@ -169,6 +169,16 @@ function findRemoteJob(app, remoteJobId) {
   return job;
 }
 
+// The audience of the slave-side work (spend-context audience(), the external
+// AI ceiling of ai-power.js): the owner's click, an owner-approved grant and the
+// app's cron on the master run as the owner; any other master caller (an app
+// user, a bot, an AI tool call) is external.
+function fleetAudience(origin) {
+  if (!origin) return 'user';
+  if (origin.kind === 'owner' || origin.kind === 'cron' || origin.proposalId) return 'owner';
+  return 'user';
+}
+
 // Start one remote job. Idempotent per master record id: a retried start
 // returns the job already running for it.
 async function startJob(app, body = {}) {
@@ -185,9 +195,11 @@ async function startJob(app, body = {}) {
   const origin = W.cleanOrigin(body.origin);
   const peer = dep('masterHost')();
   const base = { via: 'job', peer, id, name: kind, origin };
+  const sc = require('./spend-context');
+  const fleetCtx = { app, origin: 'fleet', principal: null, edgeAudience: fleetAudience(origin) };
   let spec;
   try {
-    spec = await als.run(base, () => fn(args, { peer, origin }));
+    spec = await als.run(base, () => sc.run(fleetCtx, () => fn(args, { peer, origin })));
   } catch (err) {
     throw new HostError(W.cleanError(err) || 'onJob handler failed', 422, 'remote');
   }
@@ -195,12 +207,12 @@ async function startJob(app, body = {}) {
     throw new HostError(`onJob "${kind}" must return a ctx.jobs.start spec { name?, meta?, run }`, 422, 'remote');
   }
   const meta = spec.meta && typeof spec.meta === 'object' && !Array.isArray(spec.meta) ? spec.meta : {};
-  const r = appJobs.startJob(app, {
+  const r = sc.run(fleetCtx, () => appJobs.startJob(app, {
     name: typeof spec.name === 'string' && spec.name ? spec.name.slice(0, 200) : kind,
     meta,
     remote: { peer, id, origin },
     run: (job) => als.run({ ...base, jobId: job.id }, () => spec.run(job)),
-  });
+  }));
   return { remoteJobId: r.id };
 }
 

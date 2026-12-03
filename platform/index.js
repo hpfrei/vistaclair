@@ -380,7 +380,7 @@ function init(ctx) {
     // exposeAllows/callAppToolHandler ignore the extra fields.
     const caller = session.appName === 'platform'
       ? { type: 'platform', instanceId: session.instanceId, sessionTag: session.sessionTag }
-      : { type: 'self', appName: session.appName, instanceId: session.instanceId, sessionTag: session.sessionTag };
+      : { type: 'self', appName: session.appName, instanceId: session.instanceId, sessionTag: session.sessionTag, ...(session.audience ? { audience: session.audience } : {}) };
 
     try {
       const result = await appBridge.callAppToolHandler(route.ownerApp, route.shortName, args || {}, caller);

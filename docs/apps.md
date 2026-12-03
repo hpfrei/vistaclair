@@ -145,6 +145,16 @@ matching `login` hands the path to the app. `npm run access -- <app>` prints the
 app settings' Config tab offers exactly the three levels; `display: fullscreen` is
 presentation only.
 
+**External access and AI.** Work done for a users-level account, a cookieless
+or `/api/app/pub/*` request, an app bot's sender, or a job started from one, is
+external (`spend-context.audience()`): its `ctx.aiPrompt` gets only the tools the
+manifest's `aiExternal` declares (none = text only), no shell without the
+owner's `external-shell` grant, writes only under `.data/` (and declared
+`workspaces/` roots), and never `ctx.horst.chat`, `ctx.governance.decide` /
+`update`, change requests or any session. The owner (dashboard, Bridge, control
+bot, Mini App), Horst and the app's own cron / boot / background jobs keep full
+power. Details: `docs/ai-read-scope.md`.
+
 **Response headers** (`src/apps/app-headers.js`, mounted first under `/apps` in
 `index.js`): an app without a custom domain shares the dashboard's origin, so
 every `/apps/*` response (in-process router, `proxyToApp`, static, the landing

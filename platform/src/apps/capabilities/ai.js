@@ -19,6 +19,25 @@ module.exports = {
   ctx: ['aiPrompt', 'aiUsage'],
   keywords: /\b(ai|llm|prompt|claude|gpt|summari[sz]e|classify)\b/i,
   summary: '`ai.prompt`/`ai.models`/`ai.usage`, `pickModel`, `askAI`, `parseAIResponse`',
+  // What the app's AI may use when the work is done for an app user or an
+  // anonymous visitor (the external ceiling, ai-power.js). Undeclared = text
+  // only. The owner, Horst and the app's own background work are not limited.
+  manifest: {
+    aiExternal: {
+      summary: '`aiExternal: { tools, readRoots?, writeRoots? }` — the tools (built-ins and `mcp__app-tools__…` names) an AI run may use for app users and visitors; roots relative to the app directory, writes only inside `.data/` or `workspaces/`',
+      parse(value) {
+        const none = { declared: false, tools: [], readRoots: null, writeRoots: [] };
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return none;
+        const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim() && x.length <= 300).map((x) => x.trim()) : []);
+        return {
+          declared: true,
+          tools: strings(value.tools),
+          readRoots: Array.isArray(value.readRoots) ? strings(value.readRoots) : null,
+          writeRoots: strings(value.writeRoots),
+        };
+      },
+    },
+  },
   migration: 'Custom AI retry/backoff loops → the built-in `retries: N` param. `exec` + `claude -p` → `ai.prompt`. Hand-rolled per-user op counters as spend proxies → `meterKey` on `ai.prompt` + `ai.usage` (real token/cost accounting).',
 
   buildCtx(app) {
