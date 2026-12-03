@@ -228,9 +228,27 @@ function set(app, policy) {
   }
   if (policy && typeof policy.note === 'string') out.note = policy.note.slice(0, 500);
   if (policy && policy.migrated) out.migrated = policy.migrated;
+  // The per-app protected override (deployment-mode.forApp): kept across a
+  // save that does not name it; only setMode / an explicit `mode` changes it.
+  const m = policy && policy.mode !== undefined ? policy.mode : (get(app) || {}).mode;
+  if (m === 'local' || m === 'deployed') out.mode = m;
   writeJson(policyPath(app), out);
   cache.delete(app);
   return out;
+}
+
+// The per-app override of the host's protected rule: 'default' | 'local' |
+// 'deployed' (deployment-mode.forApp). 'default' removes the key.
+function setMode(app, mode) {
+  if (!dir) throw new Error('spend policy store not initialised');
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(String(app))) throw new Error('invalid app name');
+  if (!['default', 'local', 'deployed'].includes(mode)) throw new Error('mode must be default, local or deployed');
+  const cur = get(app);
+  const next = { ...(cur || { v: 1 }), updatedAt: Date.now() };
+  if (mode === 'default') delete next.mode; else next.mode = mode;
+  writeJson(policyPath(app), next);
+  cache.delete(app);
+  return next;
 }
 
 function remove(app) {
@@ -425,7 +443,7 @@ function seedOpenGrants(app, manifest) {
 
 module.exports = {
   PRESETS, MODES, CREDITS_PER_USD, SUBSCRIBER_MODES,
-  init, ready, get, set, remove, listApps,
+  init, ready, get, set, setMode, remove, listApps,
   loadHost, saveHost,
   normalizeProfile, defaultProfile, resolve, resolveHost, migrate, migrateHost, isUnlimited,
   PRESETS, HOST_PRESETS,

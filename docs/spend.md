@@ -25,10 +25,26 @@ a job, a bot handler, a tool call, a cron tick.
   (Horst, cron) run under the `platform` pseudo-app's host profile, which
   allows only `unlimited | budgeted | locked` — `metered` would refuse every
   unattributed heartbeat.
+- **Protected apps** — ONE rule, `deployment-mode.js` `forApp(app)` /
+  `protectedFor(app)`, used by the spend gate and the outside-user AI ceiling
+  (`ai-power.js`, docs/ai-read-scope.md). Per-app override `mode` in the admin
+  policy file (`'default'` | `'local'` | `'deployed'`; owner-only — app code and
+  app AI runs cannot write `dataHome`): `deployed` → protected, `local` → not,
+  default/unset → host mode `deployed` AND host `enforce` on. No app or a
+  pseudo-app (Horst, platform calls) → the host only. The profile used is the
+  override's mode, else the host mode (protected ⇒ the `deployed` profile).
+  Not protected → observe-only for that app: decisions recorded (`blocked`
+  counts, alerts), nothing refused except a revocation (`E_NOT_GRANTED`).
+  Setter: `deploymentMode.setAppMode(app, mode)` / `spendAdmin.setAppMode`,
+  socket `app:spend:appMode { name, mode }` (replies `app:spend:app`, whose
+  `protection` is `forApp(app)`; overview rows carry `protected`, `appMode`,
+  `profile`). `spendPolicy.set` keeps `mode` when a save does not name it;
+  clearing the admin layer keeps it too.
 - **Gate order** (`authorize`): hard rules — audiences (`E_NOT_EXPOSED`), then
   free-if-not-metered, then revocations (`E_NOT_GRANTED`, refused even under
   `unlimited`) → `unlimited` returns → paused (`E_PAUSED`) → cap / rate →
-  execute and settle.
+  execute and settle. Every refusal except the revocation is only recorded
+  when the app is not protected.
 - **Ledger** — `spend-ledger.js` records every call by principal / origin /
   method under `dataHome/spend-ledger/<app>.json`. Day buckets have no age
   cutoff: the main file holds the current month, and at flush every earlier

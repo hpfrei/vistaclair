@@ -168,7 +168,8 @@ test('speech_generate: text-to-speech lands as an audio artifact', async () => {
 
 test('spend: a refused gate comes back as a readable error result, nothing is stored', async () => {
   const before = art.list({}).length;
-  spendPolicy.saveHost({ host: { local: { preset: 'locked' } } });
+  // Only a protected host refuses (deployment-mode.forApp: deployed + enforce).
+  spendPolicy.saveHost({ mode: 'deployed', host: { deployed: { preset: 'locked' } } });
   deploymentMode.invalidate();
   try {
     const r = await tool('image_generate').handler({ prompt: 'a fox' }, HORST);
@@ -177,7 +178,7 @@ test('spend: a refused gate comes back as a readable error result, nothing is st
     assert.equal(calls.length, 0);
     assert.equal(art.list({}).length, before);
   } finally {
-    spendPolicy.saveHost({ host: { local: { preset: 'unlimited' } } });
+    spendPolicy.saveHost({ mode: 'local', host: { local: { preset: 'unlimited' }, deployed: { preset: 'unlimited' } } });
     deploymentMode.invalidate();
   }
 });

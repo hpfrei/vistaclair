@@ -51,8 +51,12 @@ const writeDir = makeApp('writeapp', { aiExternal: { tools: ['Write', 'Edit', 'R
 const toolDir = makeApp('toolapp', { aiExternal: { tools: ['mcp__app-tools__provider__declared_write'] } });
 
 spendPolicy.init({ dataHome: path.join(fx, 'data') });
-deploymentMode.mode = () => 'local';
-const grantShell = (app, on) => spendPolicy.set(app, { local: { preset: 'unlimited', grants: { [aiPower.SHELL_GRANT]: on } } });
+// A protected host (deployed, enforce on): the ceiling applies to every app
+// that has no per-app override (deployment-mode.forApp; ai-power-protected.test.js
+// covers the other cases).
+spendPolicy.saveHost({ mode: 'deployed', enforce: true });
+deploymentMode.invalidate();
+const grantShell = (app, on) => spendPolicy.set(app, { deployed: { preset: 'unlimited', grants: { [aiPower.SHELL_GRANT]: on } } });
 
 spendContext.init({ isOwnerRequest: (req) => req.ownerCookie === true });
 
@@ -317,7 +321,8 @@ test('tools: external work calls another app\'s write tool only when declared; r
     { name: 'other_write', description: 'd', inputSchema: { type: 'object' }, expose: 'apps', sideEffects: 'external' },
     { name: 'lookup', description: 'd', inputSchema: { type: 'object' }, expose: 'apps', sideEffects: 'none' },
   ]);
-  const call = (app, tool) => appTools.authorizeToolCall({ type: 'app', appName: app }, `provider__${tool}`, { app: 'provider', tool });
+  // An AI run's tool use: the tool token's caller carries the run's instanceId.
+  const call = (app, tool) => appTools.authorizeToolCall({ type: 'self', appName: app, instanceId: 'app-x-ai-1' }, `provider__${tool}`, { app: 'provider', tool });
   asBot('toolapp', () => {
     assert.equal(call('toolapp', 'declared_write').allow, true);
     const r = call('toolapp', 'other_write');
@@ -329,5 +334,5 @@ test('tools: external work calls another app\'s write tool only when declared; r
   asBridge('plain', () => assert.equal(call('plain', 'other_write').allow, true));
   asCron('plain', () => assert.equal(call('plain', 'other_write').allow, true));
   // The AI run's audience travels on the tool token's caller record.
-  assert.equal(appTools.authorizeToolCall({ type: 'self', appName: 'plain', audience: 'anonymous' }, 'provider__other_write', { app: 'provider', tool: 'other_write' }).allow, false);
+  assert.equal(appTools.authorizeToolCall({ type: 'self', appName: 'plain', instanceId: 'app-x-ai-2', audience: 'anonymous' }, 'provider__other_write', { app: 'provider', tool: 'other_write' }).allow, false);
 });

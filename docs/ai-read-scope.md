@@ -44,17 +44,32 @@ its tool token, `app-tools.callerAudience`).
 
 ## External ceiling (`ai-power.js` `resolvePower({ audience, app, ask })`)
 
+**Only for a protected app.** `deployment-mode.js` `protectedFor(app)` /
+`forApp(app)` is the one rule, shared with the spend gate (docs/spend.md
+"Protected apps"): the owner's per-app override `mode` in the admin spend
+policy (`'deployed'` → protected, `'local'` → not), else the host: mode
+`deployed` AND enforce on. No app named → the app of the current spend
+context, else the host. An app that is not protected gets what it asks for at
+every audience, critical acts included.
+
 The owner audience and the platform caller (`'platform'`) get exactly what they
-ask for. For `user` / `anonymous`:
+ask for. For `user` / `anonymous` on a protected app:
 
 | Ask | Effect |
 |---|---|
 | `aiPrompt` tools | requested ∩ manifest `aiExternal.tools` (shape owned by `capabilities/ai.js` `manifest.aiExternal`) ∩ ceiling (file, safe, `mcp__*`, shell tools). Undeclared = text only |
-| shell | `Bash PowerShell Monitor BashOutput KillShell` also need the owner's per-app grant `external-shell: true` in the admin spend policy (`spend-policy.js` `grants`, current deployment mode); not settable from the manifest |
+| shell | `Bash PowerShell Monitor BashOutput KillShell` also need the owner's per-app grant `external-shell: true` in the admin spend policy (`spend-policy.js` `grants`, the app's profile — `deployed` for a protected app); not settable from the manifest |
 | writes | scope `writeRoots`: `<app>/.data` plus declared `aiExternal.writeRoots` inside `.data/` or `workspaces/`, created if missing, kept only if their real path stays there |
 | reads | the call's `readRoots`, filtered to declared `aiExternal.readRoots` when given (else the app directory); `denyPaths: [<app>/.vistaclair]` for every tool; `.secrets_key` as always |
-| `tool` | another app's tool with `sideEffects` ≠ `none` only if listed in the caller's `aiExternal.tools` (`authorizeToolCall`) |
+| `tool` | an AI run's tool use (the tool-token caller, which carries the run's `instanceId`) of another app's tool with `sideEffects` ≠ `none` only if listed in the caller's `aiExternal.tools` (`authorizeToolCall` → `externalToolCheck`). App code calling a tool (`ctx.tools.call`) is never checked: the ceiling covers AI runs only |
 | critical | `session`, `changeRequest`, `governance.decide`, `governance.update`, `horst.chat`: refused (`E_EXTERNAL_CEILING`), no grant lifts them |
+
+A `site.call` handler runs in a spend context with audience `anonymous`
+(`sites.js` `runSiteCall`). app-lint rule `ai-external-undeclared` (warn) flags
+an app with an outside door (login channel, public pages, open level, a
+`telegram`/`whatsapp` `onUpdate` bot, a `controlled` site with `onCall`) whose
+`aiPrompt` `allowedTools` (literal or same-file `const` array) are not covered
+by `aiExternal.tools`.
 
 `aiPrompt({ audience })` lowers, never raises. Work an app queues from outsiders
 and picks up later in its cron runs at owner power: processing it with

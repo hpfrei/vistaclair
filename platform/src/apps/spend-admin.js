@@ -57,18 +57,22 @@ function appPayload(name, { days = 30 } = {}) {
   const admin = spendPolicy.get(name);
   const effective = { local: effectiveFor(name, manifest, 'local'), deployed: effectiveFor(name, manifest, 'deployed') };
   const summary = spendLedger.summary(name, { days }, appDir(name));
+  // protection: { protected, profile, override, hostMode, enforce, source }
+  // (deployment-mode.forApp) — `now` is the profile that applies to this app.
+  const protection = deploymentMode.forApp(name);
   return {
     app: name,
     mode: det.mode,
     enforce: det.enforce,
+    protection,
     admin,
     manifestSpend: manifest.spend || null,
     effective,
-    now: effective[det.mode],
+    now: effective[protection.profile],
     status: spendGate.status(name, { principal: null }),
     summary,
-    storage: { ...spendLedger.storageStatus(name, appDir(name)), capMB: (effective[det.mode].storage || {}).dailyMB ?? 'unlimited' },
-    capabilities: capabilityRows(name, manifest, effective[det.mode]),
+    storage: { ...spendLedger.storageStatus(name, appDir(name)), capMB: (effective[protection.profile].storage || {}).dailyMB ?? 'unlimited' },
+    capabilities: capabilityRows(name, manifest, effective[protection.profile]),
     pricing: spendPricing.sheet(),
     examples: examples(),
   };
@@ -90,12 +94,12 @@ function examples() {
 
 // The Spend overview: one row per app, host policy, pricing sheet, mode.
 function overview() {
-  const det = deploymentMode.detect();
   const host = spendPolicy.loadHost();
   const rows = appManager.list().map((a) => {
     const manifest = appManager.readManifest(a.name) || {};
-    const eff = effectiveFor(a.name, manifest, det.mode);
-    const other = effectiveFor(a.name, manifest, det.mode === 'local' ? 'deployed' : 'local');
+    const prot = deploymentMode.forApp(a.name);
+    const eff = effectiveFor(a.name, manifest, prot.profile);
+    const other = effectiveFor(a.name, manifest, prot.profile === 'local' ? 'deployed' : 'local');
     const sum = spendLedger.summary(a.name, { days: 30 }, appDir(a.name));
     const capabilities = require('./capabilities');
     const decl = manifest.capabilities && typeof manifest.capabilities === 'object' ? manifest.capabilities : null;
@@ -106,7 +110,8 @@ function overview() {
     return {
       app: a.name, running: !!a.running, access: require('./surfaces').accessLevel(a),
       preset: eff.preset, paused: eff.paused, source: eff.sources.profile, migrated: eff.migrated,
-      otherMode: det.mode === 'local' ? 'deployed' : 'local', otherPreset: other.preset,
+      otherMode: prot.profile === 'local' ? 'deployed' : 'local', otherPreset: other.preset,
+      protected: prot.protected, appMode: prot.override, profile: prot.profile,
       today: sum.today, month: sum.month, window: sum.window, blocked: sum.blocked,
       appDayCap: eff.caps.app.day, appMonthCap: eff.caps.app.month,
       metered, external,
@@ -125,12 +130,11 @@ function overview() {
 
 // Card tiles: today / 30d credits + the effective preset per app.
 function gridMeta(names) {
-  const det = deploymentMode.detect();
   const out = {};
   for (const name of names || []) {
     try {
       const manifest = appManager.readManifest(name) || {};
-      const eff = effectiveFor(name, manifest, det.mode);
+      const eff = effectiveFor(name, manifest, deploymentMode.profileFor(name));
       const sum = spendLedger.summary(name, { days: 30 }, appDir(name));
       const st = spendLedger.storageStatus(name, appDir(name));
       out[name] = {
@@ -143,9 +147,14 @@ function gridMeta(names) {
 }
 
 function setPolicy(name, policy) {
-  const mode = deploymentMode.mode();
+  const mode = deploymentMode.profileFor(name);
   const before = spendPolicy.revokedCapabilities(name, mode);
-  if (policy === null) { spendPolicy.remove(name); }
+  if (policy === null) {
+    // Clearing the admin layer keeps the owner's protected override.
+    const keep = (spendPolicy.get(name) || {}).mode;
+    spendPolicy.remove(name);
+    if (keep) spendPolicy.setMode(name, keep);
+  }
   else {
     const saved = spendPolicy.set(name, policy);
     // A saved policy ends the "migrated, please review" state for this app.
@@ -154,6 +163,16 @@ function setPolicy(name, policy) {
   const after = spendPolicy.revokedCapabilities(name, mode);
   if (!sameSet(before, after)) broadcastRestartHint(name, 'Restart to apply the changed capability revocations');
   return spendPolicy.get(name);
+}
+
+// The owner's per-app override of the protected rule ('default' | 'local' |
+// 'deployed', deployment-mode.forApp). Socket: app:spend:appMode.
+function setAppMode(name, value) {
+  if (!appManager.readManifest(name)) throw new Error(`App "${name}" not found`);
+  const before = spendPolicy.revokedCapabilities(name, deploymentMode.profileFor(name));
+  const out = deploymentMode.setAppMode(name, value);
+  if (!sameSet(before, spendPolicy.revokedCapabilities(name, out.profile))) broadcastRestartHint(name, `Restart to apply the ${out.profile}-mode capability revocations`);
+  return out;
 }
 
 function setHost(patch) {
@@ -185,10 +204,11 @@ function broadcastModeChangeHints(prevMode, nextMode) {
   if (prevMode === nextMode) return;
   for (const a of appManager.list()) {
     if (!a || !a.running) continue;
+    if (deploymentMode.appOverride(a.name) !== 'default') continue; // its own mode, not the host's
     if (!sameSet(spendPolicy.revokedCapabilities(a.name, prevMode), spendPolicy.revokedCapabilities(a.name, nextMode))) {
       broadcastRestartHint(a.name, `Restart to apply the ${nextMode}-mode capability revocations`);
     }
   }
 }
 
-module.exports = { modePayload, appPayload, overview, gridMeta, setPolicy, setHost, examples, broadcastRestartHint, broadcastModeChangeHints };
+module.exports = { modePayload, appPayload, overview, gridMeta, setPolicy, setAppMode, setHost, examples, broadcastRestartHint, broadcastModeChangeHints };

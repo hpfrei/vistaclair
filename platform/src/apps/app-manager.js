@@ -906,7 +906,7 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
     console.warn(`[app:${name}] surfaces.user.entry "${declaredEntry}" is ignored — the entry surface is always "${surfaces.ENTRY}" and is derived from the auth block`);
   }
   const profile = mode === 'standalone' ? 'standalone' : 'dashboard';
-  const revoked = require('./spend-policy').revokedCapabilities(name, require('./deployment-mode').mode());
+  const revoked = require('./spend-policy').revokedCapabilities(name, require('./deployment-mode').profileFor(name));
   const appCtx = capabilities.buildCtx(appInfo, { profile, revoked });
   // app-auth.mount added ctx.auth to the host ctx; the app's ctx carries the same object.
   if (Object.prototype.hasOwnProperty.call(ctx, 'auth')) appCtx.auth = ctx.auth;

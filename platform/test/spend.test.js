@@ -472,8 +472,9 @@ test('host: raising the budget raises the bucket unattributed work actually draw
 });
 
 test('host: an unattributed platform call spends to the cap, then is refused and the owner is told', () => {
-  setMode('local');
-  spendPolicy.saveHost({ host: { local: { preset: 'budgeted', caps: { app: { day: 20, month: 1000 } } } } });
+  // The platform's own usage follows the host only: protected = deployed + enforce.
+  setMode('deployed');
+  spendPolicy.saveHost({ host: { deployed: { preset: 'budgeted', caps: { app: { day: 20, month: 1000 } } } } });
   const alerts = [];
   const off = spendGate.observe((ev) => alerts.push(ev));
   try {
@@ -484,8 +485,13 @@ test('host: an unattributed platform call spends to the cap, then is refused and
     const ex = alerts.filter((a) => a.type === 'exhausted');
     assert.equal(ex.length, 1, 'one owner-facing alert, not one per refused call');
     assert.equal(ex[0].app, 'platform');
+    // A local host is never protected: the same exhausted cap is only recorded.
+    setMode('local');
+    spendPolicy.saveHost({ host: { local: { preset: 'budgeted', caps: { app: { day: 20, month: 1000 } } } } });
+    assert.equal(spendGate.authorize('platform', 'ai.prompt', { principal: null }).wouldBlock, 'E_NO_CREDITS');
   } finally {
     off();
-    spendPolicy.saveHost({ host: { local: { preset: 'budgeted' } } });
+    spendPolicy.saveHost({ host: { local: { preset: 'budgeted' }, deployed: { preset: 'budgeted' } } });
+    setMode('local');
   }
 });
