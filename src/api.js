@@ -185,10 +185,25 @@ function streamFile(req, res, file, mime) {
   pipeline(fs.createReadStream(file), res, () => {});
 }
 
-function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager, sessionPrune }) {
+function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager, sessionPrune, voice = null }) {
   const router = express.Router();
   // Files and recordings from the input lines: raw bodies, before the JSON parser.
   router.use(require('./session-uploads').createUploadRouter({ mgr: cliSessionManager, platform: () => require('./addons').platformTools() }));
+  // The voice middleman's utterance (docs/voice-middleman.md): a raw recording, transcribed and handled by the engine.
+  if (voice) {
+    router.post('/voice/utterance', express.raw({ type: () => true, limit: require('./session-uploads').AUDIO_MAX }), async (req, res) => {
+      try {
+        const sessId = String(req.query.sessId || '');
+        const language = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(String(req.query.language || '')) ? String(req.query.language) : '';
+        const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        res.json(await voice.utterance({ sessId, buffer, mime: req.headers['content-type'], language }));
+      } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    });
+    router.use('/voice/utterance', (err, req, res, next) => {
+      if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'the recording is too large (max 25 MB)' });
+      next(err);
+    });
+  }
   router.use(express.json());
 
   // ── GET /api/locks — holders and waiters of the machine-wide resource locks ──

@@ -23,6 +23,8 @@ a missing or invalid stored value reads as the default.
 | `depthGuard` | `sessions.depthGuard` | `true` | a subagent may not start subagents (below) |
 | `apiTimeoutMs` | `sessions.apiTimeoutMs` | `1800000` | `API_TIMEOUT_MS` of an Agent SDK session and an app AI call; `0` = the CLI's own (integer ≥ 0) |
 | `sessionEffort` | `sessions.sessionEffort` | `''` (the model's own) | effort of an Agent SDK session that names none: `low`, `medium`, `high`, `xhigh`, `max` |
+| `voiceHeartbeatSec` | `sessions.voiceHeartbeatSec` | `60` | seconds without feedback after which the voice middleman checks in (`docs/voice-middleman.md`); `0` = off, else 15 to 3600 |
+| `voiceQuestionGapMin` | `sessions.voiceQuestionGapMin` | `5` | minutes between the voice middleman's own questions to an orchestrator (integer 1 to 120) |
 
 `createSessionPrefs(dataHome)` → `get(key)`, `set(key, value)`, `all()`.
 `get` and `set` throw on an unknown key; `set` also on a value of the wrong type or range (no coercion).

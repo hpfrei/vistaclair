@@ -24,12 +24,14 @@ test('defaults', (t) => {
   assert.strictEqual(p.get('pruneFolderDays'), 0);
   assert.strictEqual(p.get('agyWorkerContext'), 200000);
   assert.strictEqual(p.get('agyWorkerRestartTurns'), 30);
-  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 13);
+  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 15);
   assert.strictEqual(p.get('orchRefreshAt'), 80);
   assert.strictEqual(p.get('contextWindowCap'), 0);
   assert.strictEqual(p.get('depthGuard'), true);
   assert.strictEqual(p.get('apiTimeoutMs'), 1800000);
   assert.strictEqual(p.get('sessionEffort'), '');
+  assert.strictEqual(p.get('voiceHeartbeatSec'), 60);
+  assert.strictEqual(p.get('voiceQuestionGapMin'), 5);
 });
 
 test('get: an unknown key throws', (t) => {
@@ -161,6 +163,7 @@ test('all() has the exact shape', (t) => {
       workerRestartAt: 0, doneNeedsVerified: false, geminiWorkers: true,
       secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30, orchRefreshAt: 80,
       contextWindowCap: 0, depthGuard: true, apiTimeoutMs: 1800000, sessionEffort: '',
+      voiceHeartbeatSec: 60, voiceQuestionGapMin: 5,
     },
   });
   p.set('doneNeedsVerified', true);
@@ -181,4 +184,19 @@ test('orchRefreshAt: 50 to 90 is accepted and stored, 100 and above are refused'
   // A stored value out of range (edited by hand) reads as the default.
   write(dir, JSON.stringify({ sessions: { orchRefreshAt: 100 } }));
   assert.strictEqual(createSessionPrefs(dir).get('orchRefreshAt'), 80);
+});
+
+test('voiceHeartbeatSec: 0 (off) and 15 to 3600 are stored, 1 to 14 and the rest are refused', (t) => {
+  const p = createSessionPrefs(tmp(t));
+  for (const v of [0, 15, 60, 3600]) { assert.strictEqual(p.set('voiceHeartbeatSec', v), v); assert.strictEqual(p.get('voiceHeartbeatSec'), v); }
+  for (const v of [1, 10, 14, 3601, -1, 60.5, '60', null, NaN]) {
+    assert.throws(() => p.set('voiceHeartbeatSec', v), /voiceHeartbeatSec: must be 0 \(off\) or an integer from 15 to 3600/, String(v));
+  }
+  assert.strictEqual(p.get('voiceHeartbeatSec'), 3600, 'a refused value changes nothing');
+});
+
+test('voiceQuestionGapMin: 1 to 120 is stored, the rest refused', (t) => {
+  const p = createSessionPrefs(tmp(t));
+  for (const v of [1, 5, 120]) { assert.strictEqual(p.set('voiceQuestionGapMin', v), v); assert.strictEqual(p.get('voiceQuestionGapMin'), v); }
+  for (const v of [0, 121, -3, 2.5, '5', null]) assert.throws(() => p.set('voiceQuestionGapMin', v), /voiceQuestionGapMin: must be an integer from 1 to 120/, String(v));
 });

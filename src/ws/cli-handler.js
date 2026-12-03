@@ -73,6 +73,24 @@ function deleteRunAndReply(send, bc, msg) {
   send(bc.cliSessionManager.savedSessionsMessage());
 }
 
+// The owner's text into an SDK session: the one path of the panel's sdk:send and
+// the voice middleman's `send`. An external tab: its adapter's submit (`how:
+// 'external'`, `done` settles). A run's orchestrator: the owner log records it,
+// and during a refresh it waits for the fresh orchestrator (`how:
+// 'queued-refresh'`). Else session.submit. Throws when it cannot be sent (not
+// running, an image refused). → { how: 'submitted'|'queued-refresh'|'external', text, ... }
+function ownerSend(bc, session, text, { images } = {}) {
+  const body = String(text ?? '');
+  const imgs = Array.isArray(images) ? images : [];
+  if (session?.external) return { how: 'external', text: body, done: session.call('submit', body, { images: imgs }) };
+  if (!session) throw new Error('that Agent SDK session is not running');
+  // A run's orchestrator: the owner log records it at the send, and
+  // during a refresh it waits for the fresh orchestrator instead.
+  const out = bc.orchestration?.ownerSubmit ? bc.orchestration.ownerSubmit(session, body, { images: imgs }) : null;
+  if (!out) return { how: 'submitted', text: body, ...(session.submit(body, { images: imgs }) || {}) };
+  return { ...out, text: body };
+}
+
 function handleMessage(ws, msg, bc) {
   const send = (data) => ws.send(JSON.stringify(data));
   // A reply after an await: the requester may have gone meanwhile.
@@ -429,21 +447,12 @@ function handleMessage(ws, msg, bc) {
       // A refusal (not running, an image too large) comes back as an error
       // notice in the session's own event stream.
       const session = sdkSession(mgr, msg.sessId);
-      if (session?.external) {
-        settle(session.call('submit', String(msg.text || ''), { images: Array.isArray(msg.images) ? msg.images : [] }), null,
-          (e) => sendNotice(sendLater, msg.sessId, `Not sent: ${e.message}`));
-        break;
-      }
       try {
-        if (!session) throw new Error('that Agent SDK session is not running');
-        const text = String(msg.text || '');
-        const images = Array.isArray(msg.images) ? msg.images : [];
-        // A run's orchestrator: the owner log records it at the send, and
-        // during a refresh it waits for the fresh orchestrator instead.
-        const out = bc.orchestration?.ownerSubmit ? bc.orchestration.ownerSubmit(session, text, { images }) : null;
-        if (!out) session.submit(text, { images });
-        else if (out.how === 'queued-refresh') {
-          const gist = text.trim().replace(/\s+/g, ' ');
+        const out = ownerSend(bc, session, String(msg.text || ''), { images: msg.images });
+        if (out.how === 'external') {
+          settle(out.done, null, (e) => sendNotice(sendLater, msg.sessId, `Not sent: ${e.message}`));
+        } else if (out.how === 'queued-refresh') {
+          const gist = out.text.trim().replace(/\s+/g, ' ');
           sendNotice(send, msg.sessId, `The orchestrator is being refreshed: your message${gist ? ` “${gist.length > 120 ? `${gist.slice(0, 120)}…` : gist}”` : ''} goes to the fresh orchestrator, which gets it first.${out.imagesDropped ? ' The image(s) were not kept: send them again once it is up.' : ''}`, 'info');
         }
       } catch (e) {
@@ -590,4 +599,4 @@ function actionReply(send, action, msg, out) {
   send({ type: 'cli:actionResult', action, reqId: msg.reqId || null, tabId: msg.tabId || null, runId: msg.runId || null, sessionId: msg.sessionId || null, ...out });
 }
 
-module.exports = { PREFIXES, handleMessage };
+module.exports = { PREFIXES, handleMessage, ownerSend };

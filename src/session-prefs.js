@@ -40,6 +40,12 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && v >= 0, rule: 'an integer >= 0 (0 = the CLI\'s own timeout)' },
   sessionEffort: { type: 'text', default: '',
     valid: (v) => typeof v === 'string' && (v === '' || EFFORTS.includes(v)), rule: `empty (the model's own) or one of ${EFFORTS.join(', ')}` },
+  // The voice middleman (src/voice/, docs/voice-middleman.md): seconds without feedback before its check-in, and the
+  // minimum gap between its own questions to an orchestrator.
+  voiceHeartbeatSec: { type: 'number', default: 60,
+    valid: (v) => isInt(v) && (v === 0 || (v >= 15 && v <= 3600)), rule: '0 (off) or an integer from 15 to 3600 (seconds)' },
+  voiceQuestionGapMin: { type: 'number', default: 5,
+    valid: (v) => isInt(v) && v >= 1 && v <= 120, rule: 'an integer from 1 to 120 (minutes)' },
 };
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

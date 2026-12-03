@@ -228,6 +228,9 @@ class DashboardBroadcaster {
     const desksHandler = require('./ws/desks-handler');
     this.desks = desksHandler.create(this, opts.desks);
     this.registerHandler(desksHandler.PREFIXES, this.desks);
+    // The voice middleman (src/voice/middleman.js): its engine is `this.voice`, set by server.js.
+    const voiceHandler = require('./ws/voice-handler');
+    this.registerHandler(voiceHandler.PREFIXES, voiceHandler);
 
     this.sessions = new InspectorSessions({
       store, broadcaster: this, getInstances, removeInstances,
@@ -353,23 +356,11 @@ class DashboardBroadcaster {
               }));
             }
           } else if (msg.type === 'ask:answer') {
-            // Resolve a pending AskUserQuestion: an external tab's only when
-            // the answer names that tab (external-session.js answerRefusal).
-            // A refusal goes back to the sender alone and resolves nothing.
-            const pending = typeof msg.toolUseId === 'string' ? pendingQuestions.get(msg.toolUseId) : null;
-            const refusal = !pending?.resolve ? 'that question is no longer waiting' : answerRefusal(pending, msg, this.cliSessionManager);
-            // Answered just as its call ended: the sender gets it back expired.
-            const expired = !pending && typeof msg.toolUseId === 'string' ? this.askLifecycle?.expiredInfo(msg.toolUseId) : null;
-            if (refusal) {
-              ws.send(JSON.stringify({ type: 'ask:answerError', toolUseId: typeof msg.toolUseId === 'string' ? msg.toolUseId.slice(0, 200) : null, error: expired ? 'the question had already expired' : refusal, ...(expired ? { expired } : {}) }));
-            } else {
-              let answer = msg.answer;
-              // Process file uploads if present
-              if (msg.files?.length && Array.isArray(answer)) {
-                answer = processUploadedFiles(msg.toolUseId, msg.files, answer);
-              }
-              pending.resolve(answer);
-              this.broadcast({ type: 'ask:answered', askId: msg.toolUseId });
+            // Resolve a pending AskUserQuestion (answerAsk). A refusal goes back
+            // to the sender alone and resolves nothing.
+            const r = this.answerAsk(msg.toolUseId, msg.answer, { tabId: msg.tabId, sessId: msg.sessId, files: msg.files });
+            if (!r.ok) {
+              ws.send(JSON.stringify({ type: 'ask:answerError', toolUseId: typeof msg.toolUseId === 'string' ? msg.toolUseId.slice(0, 200) : null, error: r.error, ...(r.expired ? { expired: r.expired } : {}) }));
             }
           } else if (msg.type === 'ask:late' || msg.type === 'ask:discard') {
             // An expired form: "Send as message" / "Discard" (ask-lifecycle).
@@ -403,6 +394,25 @@ class DashboardBroadcaster {
   // (server.js, auth.isOwnerUpgrade): one of its open clients is the owner's.
   isOwnerConnection(ws) {
     return !!ws && typeof ws === 'object' && this.wss?.clients?.has(ws) === true;
+  }
+
+  // Resolve a pending AskUserQuestion: the one answer path of the dashboard's
+  // ask:answer and the voice middleman's spoken answer (`via: 'voice'`). An
+  // external tab's ask only when the answer names that tab (external-session.js
+  // answerRefusal). The first answer wins; a later one gets "no longer waiting".
+  // → { ok: true } | { ok: false, error, expired? } (nothing is resolved, nothing broadcast).
+  answerAsk(askId, answer, { via = 'dashboard', tabId, sessId, files } = {}) {
+    const id = typeof askId === 'string' ? askId : null;
+    const pending = id ? pendingQuestions.get(id) : null;
+    const refusal = !pending?.resolve ? 'that question is no longer waiting' : answerRefusal(pending, { tabId, sessId }, this.cliSessionManager);
+    // Answered just as its call ended: the sender gets it back expired.
+    const expired = !pending && id ? this.askLifecycle?.expiredInfo(id) : null;
+    if (refusal) return { ok: false, error: expired ? 'the question had already expired' : refusal, ...(expired ? { expired } : {}) };
+    // Process file uploads if present
+    if (files?.length && Array.isArray(answer)) answer = processUploadedFiles(id, files, answer);
+    pending.resolve(answer);
+    this.broadcast({ type: 'ask:answered', askId: id, ...(via !== 'dashboard' ? { via } : {}) });
+    return { ok: true };
   }
 
   registerHandler(prefix, handler) {
