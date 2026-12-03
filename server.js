@@ -131,11 +131,9 @@ dashboardApp.set('trust proxy', 'loopback')  // proxies (nginx/ngrok/cloudflared
 // CSP on every dashboard page and asset, before any route answers (src/csp.js).
 // Report-only while an add-on that is not cspReady is loaded.
 dashboardApp.use(csp.middleware({ reportOnlyWhen: () => addons.cspBlockers().length > 0 }));
-// verify stashes the raw bytes so HMAC-authenticated webhooks (e.g. WhatsApp's
-// X-Hub-Signature-256) can validate against exactly what was sent, since this
-// global parser consumes the stream before per-route express.raw() can run.
-dashboardApp.use(express.json({ limit: '50mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
-dashboardApp.use(express.urlencoded({ extended: false, verify: (req, res, buf) => { req.rawBody = buf; } }));
+// JSON + urlencoded with req.rawBody kept (src/body-parsers.js; the same
+// function reaches the platform's site gate through the add-on ctx).
+dashboardApp.use(...require('./src/body-parsers').hostBodyParsers());
 
 // Owner authentication — one definition (src/auth.js) shared by the HTTP
 // middleware, the WS upgrade, host-local endpoints, and the addon ctx.

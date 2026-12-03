@@ -39,7 +39,7 @@ module.exports = {
   // The one validator is sites-manifest.js (engine and app-lint call it).
   manifest: {
     sites: {
-      summary: '`sites: { "<site>": { handler?, pages?, gate?, defaultPort, bind?, autostart?, access, platform?, analytics? } }` — own web servers; `pages` + `gate: true` serve the app\'s pages and `/api/app/**` / `/api/auth/**` to outside users on the site\'s port',
+      summary: '`sites: { "<site>": { handler?, pages?, dynamicPages?, gate?, defaultPort, bind?, autostart?, access, platform?, analytics? } }` — own web servers; `pages` + `gate: true` serve the app\'s pages and `/api/app/**` / `/api/auth/**` to outside users on the site\'s port',
       parse: (value) => require('../sites-manifest').validateSites(value).sites,
     },
   },

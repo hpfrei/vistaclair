@@ -77,6 +77,10 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
     // catalog, Anthropic's own docs/Models API), for Pro's daily model review.
     // Resolves { scan, catalog, catalogError, anthropic, timings }.
     refreshModels: () => caps.refreshModelRegistry(home),
+    // The dashboard's host-level body parsers (src/body-parsers.js): JSON and
+    // urlencoded with req.rawBody kept, the same limits. Pro's site gate runs
+    // them so an app behind a site sees the body as on the dashboard.
+    hostBodyParsers: () => require('./body-parsers').hostBodyParsers(),
     resolveAuth: (authMode) => caps.resolveAuth(home, { authMode }),
     // The `claude` CLI's login: hasSubscription, the dashboard's auth pref, and
     // the account `claude auth status` names (email, orgName: strings or null,

@@ -34,14 +34,17 @@ let server = null;
 let readyPromise = null;
 let authToken = null;
 let dispatcher = null;
+let bodyParsers = [];   // core's hostBodyParsers() (src/body-parsers.js via the ctx): the dashboard's json + urlencoded
 
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
 // A new key for one spawn of app/site (the old one of that site is revoked).
-function issue(app, site) {
+// dynamicPages: the site's `dynamicPages` (exact page paths the app's own
+// route answers), fixed for the spawn like the key.
+function issue(app, site, { dynamicPages = null } = {}) {
   revoke(app, site);
   const key = crypto.randomBytes(32).toString('hex');
-  keys.set(hashKey(key), { app, site });
+  keys.set(hashKey(key), { app, site, dynamicPages: Array.isArray(dynamicPages) ? dynamicPages.slice() : [] });
   return key;
 }
 function revoke(app, site) {
@@ -63,6 +66,14 @@ function pathOk(p) {
     if (d === '' && i < segs.length - 1) return false;
   }
   return true;
+}
+
+// A listed dynamic page ("/app.html") → true. Entries are validated paths
+// (sites-manifest.js), so equality with the decoded path is the whole test.
+function dynamicMatch(list, p) {
+  let d;
+  try { d = decodeURIComponent(p); } catch { return false; }
+  return list.some((e) => d === `/${e}`);
 }
 
 const DROP = (k) => k === 'cookie' || k === 'authorization' || k === 'x-real-ip' || k === 'x-forwarded-for'
@@ -101,17 +112,34 @@ function getDispatcher() {
   return dispatcher;
 }
 
-function handle(req, res) {
+function handle(req, res, next) {
   const rec = lookup(req.headers[KEY_HEADER]);
   if (!rec) return plain(res, 403, 'Forbidden');
   const raw = String(req.url || '/');
   const q = raw.indexOf('?');
   const p = q < 0 ? raw : raw.slice(0, q);
-  if (!pathOk(p)) return plain(res, 404, 'Not found');
+  const dynamic = !ALLOW_RE.test(p) && dynamicMatch(rec.dynamicPages, p);
+  if (!dynamic && !pathOk(p)) return plain(res, 404, 'Not found');
+  if (dynamic && req.method !== 'GET' && req.method !== 'HEAD') {
+    req.resume();   // drop the body before answering
+    req.once('end', () => { res.setHeader('allow', 'GET, HEAD'); plain(res, 405, 'Method not allowed'); });
+    return;
+  }
   const ipRaw = String(req.headers[IP_HEADER] || '').trim();
   clean(req, net.isIP(ipRaw) ? ipRaw : '');
   Object.defineProperty(req, '_vcGate', { value: Object.freeze({ app: rec.app, site: rec.site }), enumerable: false, configurable: false, writable: false });
   require('./app-headers').middleware()(req, res, () => {});
+  // The dashboard's body parsers, in its order: req.body and req.rawBody as on
+  // the dashboard; a parser error (413 over the limit, 400 bad JSON) goes to
+  // express's final handler, as there.
+  const parse = (i) => {
+    if (i >= bodyParsers.length) return dispatch(req, res, rec, raw);
+    bodyParsers[i](req, res, (err) => (err ? next(err) : parse(i + 1)));
+  };
+  parse(0);
+}
+
+function dispatch(req, res, rec, raw) {
   req.url = `/${rec.app}${raw}`;
   const spendContext = require('./spend-context');
   spendContext.run({ app: rec.app, origin: 'site', entry: 'site', site: rec.site, audienceCap: 'user' }, () => {
@@ -135,6 +163,9 @@ function handleUpgrade(req, socket) {
 // Start the listener once; → Promise<{ host, port }>.
 function start(o = {}) {
   if (o.authToken) authToken = o.authToken;
+  if (typeof o.hostBodyParsers === 'function') {
+    try { const p = o.hostBodyParsers(); if (Array.isArray(p) && p.every((f) => typeof f === 'function')) bodyParsers = p; } catch { /* keep none */ }
+  }
   if (readyPromise) return readyPromise;
   const express = require('express');
   const app = express();
@@ -156,4 +187,4 @@ function start(o = {}) {
 function ready() { return readyPromise || start(); }
 function address() { return server && server.listening ? { host: '127.0.0.1', port: server.address().port } : null; }
 
-module.exports = { start, ready, address, issue, revoke, pathOk, ALLOW_RE, KEY_HEADER, IP_HEADER, _keys: keys };
+module.exports = { start, ready, address, issue, revoke, pathOk, dynamicMatch, ALLOW_RE, KEY_HEADER, IP_HEADER, _keys: keys };

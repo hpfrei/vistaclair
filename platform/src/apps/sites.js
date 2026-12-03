@@ -52,7 +52,7 @@ function init(o = {}) {
     process.on('exit', () => { for (const rt of runtimes.values()) { try { rt.child?.kill('SIGKILL'); } catch { /* gone */ } } });
   }
   // The gate (sites-gate.js): one loopback listener for every gate site.
-  gate.start({ authToken: opts.authToken }).catch(() => { /* logged by the gate */ });
+  gate.start({ authToken: opts.authToken, hostBodyParsers: opts.hostBodyParsers }).catch(() => { /* logged by the gate */ });
 }
 
 function broadcast(msg) { try { opts.broadcast?.(msg); } catch { /* no dashboard */ } }
@@ -189,6 +189,7 @@ function status(app, site) {
     analyticsMonths: eff ? eff.analyticsMonths : null,
     gate: eff ? !!eff.gate : false,
     pages: eff && eff.pages ? eff.pages.slice() : null,
+    dynamicPages: eff && eff.dynamicPages ? eff.dynamicPages.slice() : null,
     defaultPort: eff ? eff.defaultPort : null,
     startedAt: rt.readyAt,
     uptimeMs: rt.child && rt.readyAt ? Date.now() - rt.readyAt : 0,
@@ -271,7 +272,7 @@ function codeHash(app, site) {
   const dir = appDirOf(app);
   if (eff.handler) hashDir(h, path.join(dir, path.dirname(eff.handler)));
   // pages are read per request (no restart for a new app.html); the list and the gate are not
-  h.update('\0surface\0' + JSON.stringify({ gate: !!eff.gate, pages: eff.pages || null }));
+  h.update('\0surface\0' + JSON.stringify({ gate: !!eff.gate, pages: eff.pages || null, dynamicPages: eff.dynamicPages || null }));
   h.update('\0lock\0');
   try { h.update(fs.readFileSync(path.join(dir, 'package-lock.json'))); } catch { /* none */ }
   h.update('\0runner\0');
@@ -477,6 +478,7 @@ function childEnv(app, site, eff, { gateKey = null, gateAddr = null } = {}) {
   if (eff.gate && gateKey && gateAddr) {
     env.VC_SITE_GATE = `${gateAddr.host}:${gateAddr.port}`;
     env.VC_SITE_GATE_KEY = gateKey;
+    if (eff.dynamicPages) env.VC_SITE_DYNAMIC = JSON.stringify(eff.dynamicPages);
   }
   if (eff.analytics) {
     env.VC_SITE_ANALYTICS = '1';
@@ -514,7 +516,7 @@ function spawnRunner(rt, eff, gateAddr) {
   const child = cp.fork(RUNNER, [], {
     execPath: process.execPath,
     execArgv: fence || [],
-    env: childEnv(app, site, eff, eff.gate && gateAddr ? { gateKey: gate.issue(app, site), gateAddr } : {}),
+    env: childEnv(app, site, eff, eff.gate && gateAddr ? { gateKey: gate.issue(app, site, { dynamicPages: eff.dynamicPages }), gateAddr } : {}),
     cwd: '/',
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     serialization: 'json',
