@@ -56,7 +56,7 @@ Fields are added additively; removing or reshaping one means updating
 ## The descriptor
 
 `init()` returns `{ id, router, clientModules,
-authExemptPaths, authExemptPatterns, authExemptUpgradePaths, authExemptUpgradePatterns, handleUpgrade, platformTools,
+authExemptPaths, authExemptPatterns, authExemptUpgradePaths, handleUpgrade, platformTools,
 shutdown }`. Core
 mounts `router` after its auth middleware (there is no `dashboardApp` on the
 ctx — routes go through the descriptor), reads `authExemptPatterns` per request
@@ -66,10 +66,10 @@ first. `authExemptUpgradePaths` holds exact pathnames (today
 pathname matches is offered only to this add-on's `handleUpgrade`, without the
 owner gate, and core answers 401 if it isn't claimed. `handleUpgrade` must
 self-authenticate and claim (return true for) every request on those paths.
-`authExemptUpgradePatterns` (RegExps over the pathname; a dot-segment never
-matches) is the same contract for a family of paths: today the sites
-byte-proxy `/s/<app>/<site>/…` (`sites-proxy.js` `EXEMPT_RE`, `docs/sites.md`),
-which claims every match and answers 404 unless the site is public and running.
+The platform's exempt lists are static (`AUTH_EXEMPT_PATHS` /
+`AUTH_EXEMPT_PATTERNS` in `platform/index.js`, listed in `docs/apps.md` "Who
+reaches an app"): none is an app page, and the sites byte-proxy
+`/s/<app>/<site>/…` is behind the owner gate for HTTP and upgrades.
 
 `clientModules` reach the dashboard through core's owner-authed
 `GET /api/addons/client-modules` (`addons.getClientModules()`), which

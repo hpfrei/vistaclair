@@ -86,14 +86,10 @@ test('deployment mode: auto-detected from host signals, admin override wins', ()
   assert.equal(deploymentMode.detect().mode, 'local');
   apps = [{ name: 'x', auth: { telegram: true } }];
   deploymentMode.invalidate();
-  assert.equal(deploymentMode.detect().mode, 'local', 'a users-level app (login required) is not a deployment signal');
-  apps = [{ name: 'x', public: true }];
+  assert.equal(deploymentMode.detect().mode, 'local', 'a login channel is not a deployment signal');
+  apps = [{ name: 'x', public: true, domain: 'x.example' }];
   deploymentMode.invalidate();
-  assert.equal(deploymentMode.detect().mode, 'deployed');
-  assert.match(deploymentMode.detect().reason, /open/);
-  apps = [{ name: 'x', domain: 'x.example' }];
-  deploymentMode.invalidate();
-  assert.equal(deploymentMode.detect().mode, 'deployed');
+  assert.equal(deploymentMode.detect().mode, 'local', 'the obsolete open flag and app-level domain are no signal');
   apps = [];
   slave = true; deploymentMode.invalidate();
   assert.equal(deploymentMode.detect().mode, 'deployed');
@@ -193,14 +189,6 @@ test('gate: paused, revoked grant, rate limit, owner audience', () => {
   const { revocationError } = require('../src/apps/app-bridge');
   assert.match(revocationError('sp-plain', 'email.send'), /^E_NOT_GRANTED: email is revoked for this app/);
   assert.equal(revocationError('sp-plain', 'cli.workspace'), null, 'cli is never revocable');
-  // seedOpenGrants keeps the preset and adds the owner-service revocations.
-  const seeded = spendPolicy.seedOpenGrants('sp-plain', {});
-  assert.ok(seeded.includes('telegram'));
-  const eff = spendPolicy.resolve('sp-plain', 'deployed', {});
-  assert.equal(eff.preset, 'unlimited');
-  assert.equal(eff.grants.email, false);
-  assert.equal(eff.grants.calendar, false);
-  assert.equal(spendPolicy.resolve('sp-plain', 'local', {}).grants.telegram, false, 'seeded in both modes');
   spendPolicy.set('sp-plain', { deployed: { preset: 'custom', caps: { principal: { day: 1000 } }, rate: { principalPerMinute: 2 } } });
   spendGate.authorize('sp-plain', 'ai.prompt', { via: 'ctx', principal: 'acct:2' });
   spendGate.settle('sp-plain', 'ai.prompt', { costUsd: 0.0001, principal: 'acct:2' });

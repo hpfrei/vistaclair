@@ -13,8 +13,8 @@
   `needsRepair` (in `listPeersPublic` and `fleetState().peers[]`): no call, no
   channel, no key sync until the owner re-pairs it over https.
 - **Peer input is untrusted** — the slave's snapshot (`deployed`,
-  `apps[].name`, `disabled`, `domains`) is filtered in `applySnapshot` to plain
-  app names / hostnames; git runs via `execFile`, never a shell. The slave's
+  `apps[].name`, `disabled`) is filtered in `applySnapshot` to plain
+  app names; git runs via `execFile`, never a shell. The slave's
   `/apps/:name/status` reports the app manager's view (no HTTP self-fetch, no
   core token sent to an app).
 - **Pairing never replaces silently** — a request whose name is already linked
@@ -114,10 +114,9 @@
   `.host-config.json` (in `CODE_PRESERVE`) instead of the master's
   `manifest.json`, and `readManifest` merges it over the manifest (`null`
   masks a key). Only keys that differ from the published manifest are kept,
-  so a slave sets its own domain / access / channels while everything else
-  keeps following the master. The slave's snapshot carries `domains`
-  (`{ app: domain }` for its deployed apps), so the master's app settings (Config tab)
-  shows where each slave's website domain is set. Source edits, rename, delete, autostart and
+  so a slave sets its own channels while everything else
+  keeps following the master (a site's domain is the slave's `.sites.json`,
+  `sites.md`). Source edits, rename, delete, autostart and
   description stay blocked on mirrors (`SLAVE_BLOCKED_FOR_DEPLOYED`).
 - **Dashboard** — `app:fleet:state` (live per-peer view on the peers panel),
   the data publishes under each slave (`app:fleet:data:*`,

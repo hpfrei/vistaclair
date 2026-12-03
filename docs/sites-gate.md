@@ -62,7 +62,7 @@ per spawn (only its sha256 is kept), together with the site's `dynamicPages`;
 | marker | `req._vcGate = { app, site }`, a non-header property |
 | body | core's `hostBodyParsers()` (`src/body-parsers.js`, through `sites.init` from the ctx, `seam.md`): the dashboard's JSON (50 MB) and urlencoded parsers with `req.rawBody` kept, so a signed webhook (Stripe) verifies the exact bytes; a parser error (413, 400) goes to express's final handler, as on the dashboard |
 | dispatch | `/<app><path>` through `appsDispatcher({ isOwnerRequest: () => false })` inside `spendContext.run({ origin: 'site', site, audienceCap: 'user' })`; 503 when the app is not running, else the app's own 404 |
-| response | `app-headers` wrap: no `sid`/`token` `Set-Cookie`, `nosniff`, `frame-ancestors 'self' https://web.telegram.org` |
+| response | `app-headers` wrap: no `sid`/`token` `Set-Cookie`, `nosniff`, `GATE_CSP` (`frame-ancestors 'self' https://web.telegram.org; base-uri 'self'`) |
 | upgrade | key and path checks, then 404 (no app takes a WebSocket on the dashboard side) |
 
 **Never owner power.** `internal-headers.ownerAware` and `ctx.identity.resolve`
@@ -79,8 +79,8 @@ marks the request not-owner. The header can only lower power.
 The platform verifies, the site relays: the site holds no secret.
 
 - app-auth's routes (`/api/auth/{signup,verify,login,link,attach-email,me,logout}`)
-  and its default-deny guard on `/api/*` run unchanged; `/api/app/pub/*` (and
-  the other `surfaces.public.api` prefixes) stay open.
+  and its default-deny guard on `/api/*` run unchanged; `/api/app/pub/*` stays
+  open (the guard exempts `/api/auth/*` and `/api/app/pub/*` only).
 - Session bearer (`app-identity.issueSession`, HMAC with the key in
   `.identity.enc`, 90 days) in `localStorage` on the site's domain, sent as
   `Authorization: Bearer`; Telegram `X-Telegram-Init-Data` is checked by HMAC
@@ -90,12 +90,13 @@ The platform verifies, the site relays: the site holds no secret.
 
 ## Mini App URL, card, lint
 
-- `telegram.entryUrl` / `webAppUrl` name the first gate site with a domain in
-  this host's `.sites.json` (`apps.md` "Mini App URL").
+- `telegram.entryUrl()` / `webAppUrl()` name the first gate site with a domain in
+  this host's `.sites.json`, else null: no gate site, no Mini App (`apps.md`
+  "Mini App URL").
 - The access card's site line says "gate on" with the sign-in methods from
   `auth`, and its URL (`apps-view.md`).
-- app-lint rule `gate-site` (warn): `auth` channels or `surfaces.public` without
-  a gate site.
+- app-lint rule `gate-site` (warn): `auth` channels without a gate site (the
+  sign-in is unreachable for outsiders).
 
 ## The owner, once per domain (on the host that runs the app)
 
@@ -111,4 +112,3 @@ The platform verifies, the site relays: the site holds no secret.
 
 - A WebSocket into an app through the gate (no app router takes upgrades).
 - Verified identity inside `site.call` (`{ auth }`).
-- Removing the dashboard-origin doors (`surfaces.public`, the access levels).

@@ -25,7 +25,8 @@ a job, a bot handler, a tool call, a cron tick.
   or any identity is consulted. Controls: credit caps (app, per user,
   unattributed), rate limits, daily storage caps (`storage.dailyMB`, metered
   by `storage-meter.js`; a breach locks the app: preset `locked`), capability
-  revocations via `grants` on `revocable` modules (`capabilities.md`), the
+  revocations via `grants` on `revocable` modules (`capabilities.md`; only what
+  the admin sets in Permissions, nothing is seeded), the
   same whether or not the app is protected. There are no subscriber modes and
   no tier source: the platform keeps no licence state. Apps with no policy get
   `unlimited` on first boot and are flagged for review. Platform-own calls
@@ -40,6 +41,8 @@ a job, a bot handler, a tool call, a cron tick.
   default/unset → host mode `deployed` AND host `enforce` on. No app or a
   pseudo-app (Horst, platform calls) → the host only. The profile name used
   (default and manifest request) is the override's mode, else the host mode.
+  The host's auto signal (`autoDetect`): this host is a slave, or any site on
+  it has a domain or binds `0.0.0.0`; a login channel or a bot is no signal.
   Not protected → observe-only for that app: decisions recorded (`blocked`
   counts, alerts), nothing refused except a revocation (`E_NOT_GRANTED`).
   Setter: `deploymentMode.setAppMode(app, mode)` / `spendAdmin.setAppMode`,

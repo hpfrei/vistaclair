@@ -1,8 +1,10 @@
 'use strict';
-// The byte-proxy for hosts without nginx (docs/sites.md, "Byte-proxy"):
+// The owner's preview of a site (docs/sites.md, "Byte-proxy"):
 // /s/<app>/<site>/… on the dashboard → 127.0.0.1:<site port>, HTTP and
-// WebSocket upgrades. Pass-through only: no app code runs in the dashboard.
-// Only access=public sites that are running; anything else is a 404.
+// WebSocket upgrades. Behind core's owner gate like every dashboard path (no
+// exemption): outsiders reach a site on its own port or domain. Pass-through
+// only: no app code runs in the dashboard. Only access=public sites that are
+// running; anything else is a 404.
 // The owner's cookies (sid / token) never reach the site, and a Set-Cookie for
 // them from the site is dropped (as app-headers.js does under /apps).
 
@@ -13,8 +15,6 @@ const { stripAuthCookies } = require('./app-headers');
 const internalHeaders = require('./internal-headers');
 
 const PATH_RE = /^\/s\/([a-z0-9][a-z0-9_-]{0,63})\/([a-z][a-z0-9-]{0,30})(\/.*)?$/;
-// for the descriptor (core's auth-exempt lists): HTTP and upgrade
-const EXEMPT_RE = /^\/s\/[a-z0-9][a-z0-9_-]{0,63}\/[a-z][a-z0-9-]{0,30}(\/|$)/;
 
 const isLoopback = (a) => typeof a === 'string' && (a === '::1' || /^127\./.test(a) || /^::ffff:127\./i.test(a));
 const unmap = (a) => (typeof a === 'string' ? a.replace(/^::ffff:/i, '') : '');
@@ -157,4 +157,4 @@ function handleUpgrade(req, socket, head, { authToken } = {}) {
   return true;
 }
 
-module.exports = { middleware, handleUpgrade, match, stripOwnerCookies, EXEMPT_RE };
+module.exports = { middleware, handleUpgrade, match, stripOwnerCookies };

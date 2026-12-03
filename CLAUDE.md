@@ -26,7 +26,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `src/csp.js`, `SECURITY.md` (Content-Security-Policy) | the CSP of dashboard pages; `public/vendor/README.md` for the vendored libraries |
 | `docs/app-origin-design.md`, `docs/defensive-code-audit.md` | the apps-origin design (not built), the defensive code audit |
 | `docs/seam.md` | anything that crosses into core: the ctx contract, the descriptor, the proxy, `app-runner.js` |
-| `docs/apps.md` | app shape and runtimes, app-guard, cron, access levels and surfaces |
+| `docs/apps.md` | app shape and runtimes, app-guard, cron, who reaches an app (dashboard owner-only, sites, bots), response headers, the Mini App URL |
 | `docs/extras.md` | platform extras and toolchains (`platform-extras.js`, `platform-extras-godot.js`): Setup → Extras installs, probes, `capabilities.json`, `manifest.toolchains` |
 | `docs/extras-unity.md` | the `unity` extra (`platform-extras-unity.js`, `src/apps/unity/`): Unity editor + Android pins, `bin/unity*`, the licence scripts, the signing package, the Quest APK probe |
 | `docs/print.md` | local printing: `platform-print.js`, `ctx.print`, the Setup → Drucker panel (`public/apps.js`, `printSetup`), CUPS, the daily page cap |
@@ -128,6 +128,5 @@ npm run test:fixtures             # regenerate platform/test/fixtures after an i
 node platform/test/gen-fixtures.js --check # fixtures match
 npm run lint:app -- <appDir>      # app-lint (add --json); the build prompts run it
 npm run infer:capabilities -- <appDir> --write   # refresh manifest capabilities + events
-npm run access -- <app>           # the access-level picture for an admin
 npm run apps:claudemd             # regenerate <appsDir>/CLAUDE.md from prompts/_standing-rules.md
 ```

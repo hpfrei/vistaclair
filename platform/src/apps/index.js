@@ -389,10 +389,7 @@ function init(options) {
   promptBuilder.setModelSource(() => require('./ai-service').listModelsResolved());
   // Shared app-lifecycle mutations (create/delete/rename/setConfig): one
   // implementation for the owner's WS clicks AND the governed app.* kinds.
-  appLifecycle.init({
-    cliSessionManager,
-    rebuildPublicExemptions: options.rebuildPublicExemptions,
-  });
+  appLifecycle.init({ cliSessionManager });
   // Phase 6 (G8): the server.restart kind's executor. scheduleRestart is a
   // core-ctx function only this process holds, so it registers as a governance
   // launcher (same doctrine as telegram.send) — the kind itself lives in
@@ -1207,18 +1204,6 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
-      case 'app:getAccessInfo': {
-        // Public URL block in the App Config modal. Everything it renders is
-        // derived server-side (app-manager.accessInfo → surfaces.js), so the
-        // dashboard never re-implements the perimeter it is describing.
-        try {
-          send({ type: 'app:accessInfo', appName: msg.name, info: appManager.accessInfo(msg.name) });
-        } catch (err) {
-          send({ type: 'app:accessInfo', appName: msg.name, error: err.message });
-        }
-        break;
-      }
-
       // Sites tab (docs/sites.md): one engine, one dispatcher (sites.ownerAction).
       // Reads and per-host settings answer the asking socket; state changes
       // also reach every dashboard as app:site events.
@@ -1262,17 +1247,6 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
-      case 'app:checkDomain': {
-        // Website domain → Check: resolve + follow `/` once, server-side
-        // (app-manager.checkDomain). `domain` is the field's unsaved value.
-        try {
-          send({ type: 'app:domainCheck', appName: msg.name, result: await appManager.checkDomain(msg.name, msg.domain) });
-        } catch (err) {
-          send({ type: 'app:domainCheck', appName: msg.name, error: err.message });
-        }
-        break;
-      }
-
       case 'app:getEmailAccounts': {
         // Sender dropdown source for the App Config modal (addresses only).
         let accounts = [];
@@ -1295,12 +1269,6 @@ async function handleMessage(ws, msg, bc) {
 
       case 'app:writeFile': {
         appManager.writeAppFile(msg.name, msg.path, msg.content);
-        // A hand-edited manifest can change its surfaces (or legacy public
-        // fields) — the auth-exempt patterns are rebuilt from manifests, so
-        // refresh them like setConfig does.
-        if (msg.path === 'manifest.json' && typeof opts.rebuildPublicExemptions === 'function') {
-          try { opts.rebuildPublicExemptions(); } catch (err) { console.warn('  writeFile: rebuild failed:', err.message); }
-        }
         send({ type: 'app:fileSaved', appName: msg.name, path: msg.path });
         bc.broadcast({ type: 'app:list', apps: appManager.list() });
         break;

@@ -27,11 +27,15 @@ horst-artifacts `analyzeDocument` pass their one file.
 
 ## Audience (`spend-context.audience()`, the one derivation)
 
+In plain words: **owner = the dashboard, the Bridge and the owner's Mini Apps;
+outsider = anything that arrived through a site (a gate or a `site.call`) or a
+bot.** The table is the derivation.
+
 | Audience | Who |
 |---|---|
 | `owner` | no app context at all (platform internals, Horst, boot code, the owner's sockets); principal `owner` (Bridge, broker, sound tools); a route with the owner cookie or an `is_owner` app-auth account; app background with no identity: entry `cron`, `boot`, or a `job` with no request behind it; a fleet call/job whose master origin is the owner's click, an approved grant or cron (`fleet-remote-host.fleetAudience`) |
-| `user` | any other principal: `acct:` / `user:` (users-level accounts, identity sessions, TG initData), an app bot's `tg:` / `wa:` sender; any other fleet origin |
-| `anonymous` | an app context with no identity that is not app background: a cookieless `/api/app/*` or `/api/app/pub/*` request, a bot update with no sender |
+| `user` | any other principal: `acct:` / `user:` (gate-site accounts, identity sessions, TG initData), an app bot's `tg:` / `wa:` sender; any other fleet origin |
+| `anonymous` | an app context with no identity that is not app background: an anonymous `/api/app/*` or `/api/app/pub/*` request through a gate site, a bot update with no sender |
 
 Fail closed: an app-stamped context with no provable owner identity is
 external. `spendContext.run` records the chain's first origin (`entry`) and its
@@ -66,8 +70,8 @@ ask for. For `user` / `anonymous` on a protected app:
 
 A `site.call` handler runs in a spend context with audience `anonymous`
 (`sites.js` `runSiteCall`). app-lint rule `ai-external-undeclared` (warn) flags
-an app with an outside door (login channel, public pages, open level, a
-`telegram`/`whatsapp` `onUpdate` bot, a `controlled` site with `onCall`) whose
+an app with an outside door (a gate site, a
+`telegram`/`whatsapp` `onUpdate` bot, a site with `site.call`) whose
 `aiPrompt` `allowedTools` (literal or same-file `const` array) are not covered
 by `aiExternal.tools`.
 

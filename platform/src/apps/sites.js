@@ -43,6 +43,18 @@ let exitHooked = false;
 
 function appManager() { return require('./app-manager'); }
 
+// A site domain as the owner types it → the bare lowercase hostname, or null
+// for empty. A pasted `https://host/` is forgiven; a path, port or anything
+// that is not a DNS name is refused.
+const HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+function normalizeDomain(input) {
+  if (input == null) return null;
+  const d = String(input).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (!d) return null;
+  if (!HOSTNAME_RE.test(d)) throw new Error(`"${String(input).trim()}" is not a hostname (e.g. app.example.com — no scheme, port or path)`);
+  return d;
+}
+
 function init(o = {}) {
   opts = { ...opts, ...o };
   if (!exitHooked) {
@@ -426,7 +438,7 @@ async function hostSettings(app, site, patch = {}) {
     next.keep = k;
   }
   if (patch.domain !== undefined) {
-    const d = patch.domain ? appManager().normalizeDomain(patch.domain) : null;
+    const d = patch.domain ? normalizeDomain(patch.domain) : null;
     if (patch.domain && !d) throw Object.assign(new Error('domain: a bare hostname like www.example.com'), { code: 'bad_domain' });
     next.domain = d;
   }
@@ -888,7 +900,7 @@ function nginxSnippet(app, site) {
 
 async function checkDomain(app, site, domainArg, { fetchImpl = globalThis.fetch, resolve = require('dns').promises.lookup } = {}) {
   const eff = effective(app, site);
-  const domain = domainArg ? appManager().normalizeDomain(domainArg) : eff.domain;
+  const domain = domainArg ? normalizeDomain(domainArg) : eff.domain;
   if (!domain) return { app, site, domain: null, ok: false, status: 'no-domain', text: 'Enter a domain first.' };
   try { await resolve(domain); } catch { return { app, site, domain, ok: false, status: 'dns', text: `${domain} does not resolve (DNS).` }; }
   let body = '';
@@ -929,7 +941,7 @@ module.exports = {
   hostSettings, getConfig, setConfig,
   publish, rollback, snapshots, activeSnapshot,
   onCall, health, summary, proxyTarget,
-  nginxSnippet, checkDomain, idToken,
+  nginxSnippet, checkDomain, normalizeDomain, idToken,
   fenceAvailable, prefixOf,
   RUNNER, FENCE_MIN_NODE, HOST_FILE,
   _runSiteCall: runSiteCall,

@@ -485,48 +485,41 @@ function webhookPath(appName) {
 // The app's gate site on THIS host (sites.<s>.gate with a domain in the host
 // record, docs/sites-gate.md) → { root, entry } or null. The first
 // such site in manifest order wins. That site serves the app's pages and its
-// /api/app/** at its own domain, so a Mini App opens there.
+// /api/app/** at its own domain, so a Mini App opens there. The dashboard
+// origin serves the owner only: there is no platform-address fallback.
+const ENTRY_FILE = 'app.html';
+const noMiniAppLogged = new Set();
 function gateSite(appName) {
   try {
     const sites = require('./sites');
     for (const name of Object.keys(sites.declared(appName).sites)) {
       const eff = sites.effective(appName, name);
       if (!eff.gate || !eff.domain) continue;
-      const entryFile = `${require('./surfaces').ENTRY}.html`;
       const pages = eff.pages || [];
-      const entry = pages.includes(entryFile) ? entryFile
-        : (pages.find((p) => /\.html?$/i.test(p) && !p.endsWith('/**')) || entryFile);
+      const entry = pages.includes(ENTRY_FILE) ? ENTRY_FILE
+        : (pages.find((p) => /\.html?$/i.test(p) && !p.endsWith('/**')) || ENTRY_FILE);
       return { root: `https://${eff.domain}/`, entry };
     }
-  } catch { /* no sites engine / bad manifest: the platform URL */ }
+  } catch { /* no sites engine / bad manifest: no Mini App */ }
+  if (!noMiniAppLogged.has(appName)) {
+    noMiniAppLogged.add(appName);
+    console.warn(`  Telegram [${appName}]: no Mini App URL — the app has no gate site with a domain on this host (docs/sites-gate.md)`);
+  }
   return null;
 }
 
-// The app root. An app with a gate site that has a domain on this host → that
-// site's root. Otherwise the platform base; `{ customDomain: true }` asks for
-// the recorded custom domain instead (proxied AT the app subtree, so its root
-// is the app root), falling back to the platform base when none is recorded.
-function webAppUrl(appName, opts) {
+// The app root on its gate site's domain, or null without one.
+function webAppUrl(appName) {
   const g = gateSite(appName);
-  if (g) return g.root;
-  if (opts && opts.customDomain) {
-    let domain = null;
-    try { domain = require('./app-manager').readManifest(appName)?.domain || null; } catch {}
-    if (typeof domain === 'string' && domain) return `https://${domain}/`;
-  }
-  const base = getPublicUrl().replace(/\/+$/, '');
-  if (!base) return null;
-  return `${base}/apps/${appName}/`;
+  return g ? g.root : null;
 }
 
-// The cookieless entry page — what a bot's web_app menu button and inline
-// buttons open: on the gate site's domain when the app has one on this host,
-// else on the platform base. Apps must not hardcode the file name.
-function entryUrl(appName, opts) {
+// The entry page — what a bot's web_app menu button and inline buttons open:
+// on the gate site's domain, or null without one. Apps must not hardcode the
+// file name.
+function entryUrl(appName) {
   const g = gateSite(appName);
-  if (g) return `${g.root}${g.entry}`;
-  const base = webAppUrl(appName, opts);
-  return base ? `${base}${require('./surfaces').ENTRY}.html` : null;
+  return g ? `${g.root}${g.entry}` : null;
 }
 
 async function enableWebhook(appName) {

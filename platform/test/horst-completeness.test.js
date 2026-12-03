@@ -167,7 +167,7 @@ const ALLOW = {
 
 const READONLY = new Set([
   'app:list', 'app:rename:preflight', 'app:logs', 'app:manifest', 'app:appmd',
-  'app:getEmailAccounts', 'app:getAccessInfo', 'app:checkDomain', 'app:files', 'app:readFile', 'app:snapshots',
+  'app:getEmailAccounts', 'app:files', 'app:readFile', 'app:snapshots',
   'app:env', 'app:envSummary', 'app:setup:check', 'app:extras:status',
   'app:db:status', 'app:settings:get', 'app:models:get', 'app:translateKey:get',
   'app:mapsKey:get', 'app:braveKey:get', 'app:elevenlabsKey:get', 'app:memory:status',

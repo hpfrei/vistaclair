@@ -204,7 +204,7 @@ the same engine method, so a guardrail lives on the method (`capabilities.md`,
 ## App identity (`app-identity.js`, `app-auth.js`)
 
 Per-app user accounts (`email`, `tg_user_id`, `wa_id`, `license_key`,
-`is_owner`) for the `users` access level (`apps.md`). Telegram initData is
+`is_owner`) for the people who sign in on a gate site (`sites-gate.md`). Telegram initData is
 HMAC-verified with a max age and a 300s clock-skew allowance; link codes are
 6-digit `crypto.randomInt`, 10-minute TTL, one live code per (app, user,
 channel), redeem-throttled. Session tokens carry their channel.

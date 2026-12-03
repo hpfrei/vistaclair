@@ -11,8 +11,8 @@
 
 module.exports = {
   key: 'capabilities',
-  title: 'Capabilities, access levels, and full-screen mode',
-  headings: ['Capabilities, access levels, and full-screen mode'],
+  title: 'Capabilities and full-screen mode',
+  headings: ['Capabilities and full-screen mode'],
   core: true,
   gated: false,
   cost: 'free',

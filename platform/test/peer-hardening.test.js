@@ -82,7 +82,7 @@ test('F1: a hostile snapshot key is dropped and git runs via execFile with no sh
   assert.deepEqual(Object.keys(c.snapshot.deployed), ['good']);
   assert.deepEqual(c.snapshot.apps.map((a) => a.name), ['good']);
   assert.deepEqual(c.snapshot.disabled, ['good']);
-  assert.deepEqual(c.snapshot.domains, { good: 'good.example.com' });
+  assert.equal(c.snapshot.domains, undefined, 'an app-level domain is no part of the snapshot');
 
   gitCalls.length = 0;
   const state = await peerChannel.fleetStateDetailed();

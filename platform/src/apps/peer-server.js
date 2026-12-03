@@ -339,12 +339,7 @@ function createPeerRouter(opts = {}) {
         const { id } = appJobs.startJob(name, {
           name: 'peer:code-deploy',
           meta: { peer: true, bundleBytes: fs.statSync(bundlePath).size, commit },
-          // The deployed bundle carries manifest.json — a changed `public` flag
-          // must reach the auth-exempt patterns now, not at the next restart.
           run: (job) => peerData.deployCode(name, bundlePath, commit, job).then(async (result) => {
-            if (typeof opts.rebuildPublicExemptions === 'function') {
-              try { opts.rebuildPublicExemptions(); } catch {}
-            }
             // Sites restart only where hash(handler dir + lock + runner) changed (docs/sites.md).
             try { await require('./sites').afterCodeSwap(name); } catch (err) { console.warn(`[sites] after deploy of ${name}:`, err.message); }
             return result;
@@ -394,11 +389,6 @@ function createPeerRouter(opts = {}) {
         name: 'peer:rollback',
         meta: { peer: true, commit },
         run: (job) => peerData.rollbackCode(name, commit, job).then(async (result) => {
-          // The restored bundle carries an older manifest.json — a reverted
-          // `surfaces`/public flip must reach the auth exemptions now.
-          if (typeof opts.rebuildPublicExemptions === 'function') {
-            try { opts.rebuildPublicExemptions(); } catch {}
-          }
           try { await require('./sites').afterCodeSwap(name); } catch (err) { console.warn(`[sites] after rollback of ${name}:`, err.message); }
           return result;
         }),

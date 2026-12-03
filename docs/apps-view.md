@@ -153,8 +153,8 @@ result across a re-render; also `appsModule.setup.*` for `publish.js`).
 
 ## Columns
 
-lamp · **App** (description as tooltip; badges: access, independent, tools,
-domain, toolchains, change requests, git) · Runtime · Status (`renderCardTele`
+lamp · **App** (description as tooltip; badges: gate site, independent, tools,
+toolchains, change requests, git) · Runtime · Status (`renderCardTele`
 plus "restart needed") · **Disk** · **DB** · **Spend** (`spendAdmin.tile`) ·
 **Errors** (`_errors`) · **Ports** (`portsCell`, `docs/apps-ports.md`) · Slaves · Actions · ⚙. Bold columns sort within each
 group (name ascending first, metrics biggest first, third click resets).
@@ -179,7 +179,7 @@ Row click opens the app (`openApp`); every control in a row stops the click.
 ## App settings (⚙)
 
 `openAppSettings(name, tab?)`: one `vc-console cfg settings` overlay per app.
-Header: lamp, status line (`renderCardTele`), runtime, access; quick actions
+Header: lamp, status line (`renderCardTele`), runtime; quick actions
 Start / Stop / Restart (Restart alone when failed), Open, ⤢ full screen,
 Change. A banner shows "restart needed" (with Restart) and a start failure.
 The former per-app modals render **into** the tab, never on top of it.
@@ -190,7 +190,7 @@ The former per-app modals render **into** the tab, never on top of it.
 | ↳ Tools | the tools view (`toolsViewHtml` / `wireToolsView`): exposure, schema, Test, Edit, + Add New Tool |
 | ↳ APP.md | Monaco editor (textarea fallback), Save, Create / Recreate with AI |
 | ↳ Logs | server output (`app:logs`), Refresh; reloads when the run state changes |
-| Access & limits | `mountAccess` (one tab, replaces Config and Spend & permissions): the **summary card**, then **Who can come in**, **Limits**, and a folded **Advanced**; see below |
+| Access & limits | `mountAccess` (one tab, replaces Config and Spend & permissions): the **summary card**, then **Sign-in methods**, **Limits**, and a folded **Advanced**; see below |
 | Git | branch, changes, ahead / behind; Commit (AI), Push, Refresh |
 | Remote | per slave: channel, commit, behind, health, last job; Publish… and History & rollback render inline (`publishModule.showPublish` / `showHistory` with `{ mount, onExit }`). On a slave it says publishing runs on the master |
 | Danger | Rename (the guided rename, inline) and Delete (its confirmation, inline) |
@@ -213,37 +213,38 @@ State comes from the server on mount and after every save, so a reload loses
 nothing; a dirty form is redrawn only after Discard or a save ack.
 
 - **Summary card** (read-only, `access-card.js` `summaryCard`, plain words):
-  *Ways in*, every door in order: **Dashboard: you (always, full access)**; the
-  platform door of the level (nothing for "Only me"; "Telegram Mini App / web
-  page for people who sign in (…)" for users; "Public pages, no login" for
-  open); each site ("Website main on port 8347 (public)", with its domain; a
-  gate site adds ", gate on: the app's pages and API for people who sign in
-  (Telegram, email)" from `auth` and shows its URL `https://<domain>/`);
-  and **Own server on ports 8443–8447 — run by the app itself; the platform
-  does not control who connects**, found by `app-listeners.js`: a read-only
+  *Ways in*, every door in order: **Dashboard: you only (always, full
+  access)**; each site ("Website main on port 8347 (public)"; a gate site adds
+  ", gate on: the app's pages and API for people who sign in (Telegram,
+  email)" from `auth` and shows its URL `https://<domain>/`); the app's bots
+  (Telegram, WhatsApp); and **Own server on ports 8443–8447 — run by the app
+  itself; the platform does not control who connects**, found by
+  `app-listeners.js`: a read-only
   `/proc` scan (processes whose cwd or command line is inside the app
   directory, their LISTEN sockets from `/proc/net/tcp{,6}`; the platform's own
   pid and declared site ports left out; cached 15 s, 250 ms budget, Linux
   only, else the line is absent; no manifest key). *What their AI may do*
   (`aiExternal` in plain words, "text only" when none; "No outside users reach
-  this app's AI through the platform (only you)" when the level is Only me and
-  there is no site; "not limited: this app is Local" when an outside door
-  exists but the app is not protected), *Protection* (Local / Deployed, a
+  this app's AI through the platform (only you)" when there is no site and no
+  bot; "not limited: this app is Local" when an outside door exists but the
+  app is not protected), *Protection* (Local / Deployed, a
   control `Server default (currently X) | Local | Deployed` →
   `app:spend:appMode`, one line why from `forApp().source`), and *Licences:
   uses licencing* only when a non-revoked app-deps edge of this app on
   `licencing` exists (nothing is invented). A help line closes the card:
   limits and the AI restriction apply only to the platform's ways in.
-- **Platform pages for other people**: the level buttons (None (only me) /
-  People who sign in / Everyone (no login); stored `private | users | open`); login channels and sender; Save → `app:setConfig`.
+- **Sign-in methods**: the Telegram / WhatsApp / Email switches and the
+  verification sender, shown only when the app has a gate site (`hasGateSite`);
+  without one a hint says outsiders cannot sign in and names the doors
+  (sites, bots, own server). Save → `app:setConfig` (`auth`, `senderEmail`;
+  there is no access or domain key). Domains, nginx text and Check live only
+  in the Sites tab and the Ports view.
 - **Limits**: ONE profile: Unlimited / Metered / Locked / Custom, "in force
   now", app / per-user / unattributed caps, calls per minute →
   `app:spend:set { name, policy: { profile } }`. `spendAdmin.mountPolicy(name,
   body, { embedded, advanced, onApp })` owns the draft and save; the Spend
   overview's row opens this tab (`showPolicy` / `openFor`).
-- **Advanced** (fold): app domain (the only editable app-level domain; per-site
-  domains are edited in the Sites tab and shown in the card), autostart, Full
-  screen, Independent, per-user overrides, storage cap, alerts, the permissions
+- **Advanced** (fold): autostart, Full screen, Independent, per-user overrides, storage cap, alerts, the permissions
   grid, the ledger breakdown, and the **manifest** read-only
   (`groupManifest`: Ways in / AI for outside users / Websites / Tools /
   Scheduled jobs / Other, "Show raw JSON" via `app:readFile`, no editing) with

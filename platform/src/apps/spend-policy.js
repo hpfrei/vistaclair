@@ -393,10 +393,6 @@ function isUnlimited(profile) {
 
 // --- grants → structural revocation ------------------------------------------
 
-// The owner services an OPEN app loses by default (seeded on the flip to open;
-// the admin may re-grant any of them in Spend & permissions).
-const OPEN_REVOKED = ['email', 'calendar', 'google', 'telegram', 'whatsapp', 'apps', 'governance'];
-
 // The capability keys the admin revoked for this app, limited to modules that
 // declare `revocable` (capabilities.js) — the set app-manager hands to
 // buildCtx (module absent from the ctx) and app-bridge (call refused).
@@ -419,36 +415,11 @@ function revokedCapabilities(app) {
   return out;
 }
 
-// Seed the open-level revocations for an app without touching preset/caps: the
-// profile is rebuilt from what is effective now (resolve — admin layer, else
-// manifest, else default) plus the grants, so a grants-only write can never
-// fall to `custom` (= metered caps). Keys the admin already set are left
-// alone. `mode` = the profile name the app runs under (forApp(app).profile).
-// Returns the keys newly revoked.
-function seedOpenGrants(app, manifest, mode = 'deployed') {
-  if (!dir) return [];
-  const admin = get(app) || {};
-  const added = [];
-  const eff = resolve(app, mode, manifest);
-  const { app: _a, mode: _m, sources: _s, migrated: _g, grants: cur, manifestError: _e1, adminError: _e2, ...profile } = eff;
-  const grants = { ...(cur || {}) };
-  for (const key of OPEN_REVOKED) {
-    if (key in grants) continue;
-    grants[key] = false;
-    added.push(key);
-  }
-  const policy = { profile: { ...profile, grants } };
-  if (typeof admin.note === 'string') policy.note = admin.note;
-  if (admin.migrated) policy.migrated = admin.migrated;
-  set(app, policy);
-  return added;
-}
-
 module.exports = {
   PRESETS, MODES, CREDITS_PER_USD,
   init, ready, get, set, setMode, remove, listApps,
   loadHost, saveHost,
   normalizeProfile, defaultProfile, resolve, resolveHost, migrate, migrateHost, isUnlimited,
   PRESETS, HOST_PRESETS,
-  OPEN_REVOKED, revokedCapabilities, seedOpenGrants,
+  revokedCapabilities,
 };

@@ -98,6 +98,8 @@ The auth token is always a login, from the host itself or from anywhere else (in
 
 Other login methods come from the platform and add-ons, such as the platform's "scan a QR code, approve in Telegram". Core provides the mechanism: the login page asks for a challenge (`POST /login/challenge/start`) — a short code, plus a QR code for each login provider an add-on registered — and waits (`POST /login/challenge/poll`) until the provider approves or denies the code out of band; an approved challenge becomes a dashboard session. Add-ons use `ctx.login`: `registerProvider({ id, label, link(code) })`, `describe(code)`, `approve(code, { via, who })`, `deny(code)`, `listSessions()`, `revokeSession(id)`, `revokeAll()` and `onLogin(fn)`, documented in `src/addon-host.js`.
 
+The dashboard serves its owner only. Every outsider surface has its own origin: a site's port or domain (an app's pages for people who sign in, behind a gate site), an app's own server, or a bot. The few dashboard paths that need no owner cookie authenticate themselves: bot webhooks, the peer channel and the owner's Telegram Mini Apps. See `docs/apps.md` "Who reaches an app".
+
 Sessions (from login links and challenges) last 30 days, survive restarts (`sessions.json` in the data home stores only hashes of the session cookies) and are listed on the Security page, with how each signed in, where it can be revoked.
 
 ### Supervisor and rescue page

@@ -6,14 +6,14 @@
 // Licences are the `licencing` app's job; the platform keeps no licence slot
 // (an `auth.license` entry in a manifest is ignored here).
 //
-// Gate exemptions are declared in the manifest's `surfaces.public.api`
-// (legacy `auth.publicRoutes` still normalizes — see surfaces.js).
+// Outsiders reach these routes only through the app's gate site
+// (docs/sites-gate.md); on the dashboard origin every app path is the owner's.
 //
 // At mount time the platform (app-manager.mountRoutes) calls mount() which:
 //   1. provisions the app's own `accounts` + `email_verifications` tables,
 //   2. mounts /api/auth/* (signup, verify, login, link, attach-email, me, logout),
 //   3. installs a DEFAULT-DENY guard on every /api/* route except /api/auth/* and
-//      the declared surfaces.public.api prefixes — an un-gated data route is
+//      /api/app/pub/* (the anonymous convention) — an un-gated data route is
 //      opt-OUT, not opt-in.
 //
 // One `accounts` row = one human. `email`, `tg_user_id` and `wa_id` are linkable
@@ -27,6 +27,7 @@
 // by the platform identity layer. The module needs the FULL ctx (email.send for
 // verification), so app-manager mounts it before downgrading a public app's ctx.
 
+const PUB_API_PREFIX = '/api/app/pub';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VERIFY_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 const MIN_PASSWORD = 8;
@@ -178,9 +179,8 @@ async function mount(appRouter, ctx, manifest) {
   // Through a site's gate (sites-gate.js) the app is served at the site's root.
   const baseOf = (req) => (req && req._vcGate ? '' : dashBase);
   const sender = auth.sender || null;
-  // Guard exemptions come from the manifest's surfaces declaration
-  // (surfaces.public.api; legacy auth.publicRoutes is normalized in there).
-  const publicRoutes = require('./surfaces').publicApiPrefixes(manifest);
+  // The one guard exemption: /api/app/pub/* is anonymous by convention.
+  const guardExempt = [PUB_API_PREFIX];
   await ctx.ensureSchema(SCHEMA);
 
   // Expose account helpers so the app's own routes (and the migrated my-gym) can
@@ -336,15 +336,15 @@ async function mount(appRouter, ctx, manifest) {
   appRouter.use('/api/auth', r);
 
   // --- Default-deny guard --------------------------------------------------
-  // Every /api/* route except /api/auth/* and the declared surfaces.public.api
-  // prefixes requires an authenticated account. This runs BEFORE the app's own /api handlers (mounted
+  // Every /api/* route except /api/auth/* and /api/app/pub/* requires an
+  // authenticated account. This runs BEFORE the app's own /api handlers (mounted
   // after this in setup()), so a forgotten ctx.identity.require on a data route
   // still fails closed. Static assets (no /api prefix) are untouched.
   appRouter.use((req, res, next) => {
     const p = req.path || req.url || '';
     if (!p.startsWith('/api/')) return next();
     if (p.startsWith('/api/auth/')) return next();
-    if (publicRoutes.some((pre) => p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/'))) return next();
+    if (guardExempt.some((pre) => p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/'))) return next();
     return ctx.auth.require(req, res, next);
   });
 }

@@ -458,7 +458,7 @@
           <div class="app-menu-item-label">Apps</div>
           <div class="spend-grid-wrap"><table class="spend-table spend-overview"><thead><tr><th>App</th><th>Limits</th><th>Protection</th><th>Today</th><th>Month</th><th>Cap / day</th><th>Refused</th><th>Spends on</th></tr></thead><tbody>
             ${rows.map((r) => `<tr data-app="${esc(r.app)}">
-              <td><b>${esc(r.app)}</b>${r.access && r.access !== 'private' ? ` <span class="spend-pill-sub">${esc(r.access)}</span>` : ''}${r.migrated ? ' <span class="spend-pill-sub" title="kept unlimited on upgrade">migrated</span>' : ''}</td>
+              <td><b>${esc(r.app)}</b>${r.migrated ? ' <span class="spend-pill-sub" title="kept unlimited on upgrade">migrated</span>' : ''}</td>
               <td><span class="spend-badge spend-badge-${r.preset}">${PRESET_LABEL[r.preset]}</span> <span class="spend-src">${r.source}</span>${r.protected ? '' : ' <span class="spend-src" title="This app is Local: the limits are recorded, nothing is refused">recorded only</span>'}</td>
               <td>${r.protected ? 'Deployed' : 'Local'}${r.appMode && r.appMode !== 'default' ? ' <span class="spend-src" title="You set this app to ' + esc(r.appMode) + '">set by you</span>' : ''}</td>
               <td>${cr(r.today.credits)}<div class="spend-src">${usd(r.today.costUsd)}</div></td>

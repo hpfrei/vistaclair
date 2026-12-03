@@ -44,6 +44,7 @@ Mandatory; fix violations you meet. app-lint enforces most of them and names the
 8. **Long-running work** is a `ctx.jobs.start()` job (`jobs`), never an in-memory job map.
 9. **Dialogs**: `showConfirm()` / `showModal()`, or `<vc-dialog>` for `vc-*` content; never `window.confirm()` / `window.prompt()` or own modal markup (`dialogs`, `ui`).
 10. **Platform duty split**: apps are instruments, Horst owns AI initiative — expose platform-useful tools, declare events, shared facts to `ctx.memory`, no event-triggered `ctx.aiPrompt`, AI-initiated mutations via `ctx.governance.propose`. Full rules: `.vistaclair/migration.md` → "Platform Duty Rules". Flag existing violations in your final message.
+11. **Outsiders only via a gate site**: the dashboard serves the owner only and no manifest key opens an `/apps/<name>/` path. People who are not the owner reach the app through a site with `pages` + `"gate": true` (the Mini App and every outsider page live there; `ctx.telegram.entryUrl()` is `null` without one), a bot, or the app's own server. `auth` without a gate site reaches nobody; do not write a public part of `surfaces`, `public`, `publicHome`, `entry`, public routes of `auth` or an app-level `domain` (the platform ignores them, app-lint warns). Anonymous routes live under `/api/app/pub/*`.
 
 ## Requests
 

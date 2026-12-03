@@ -79,17 +79,12 @@ module.exports = {
           handler(raw, normalized);
         }),
         downloadFile: (fileId) => telegram.downloadFile(name, fileId),
-        // `{ customDomain: true }` → the recorded custom domain's URL (else
-        // the platform one): the owner's Configure → Website domain field
-        // (`websiteDomainField`, per host — a slave's own value on a mirror).
-        // No argument stays the platform URL a bot's web_app button opens —
-        // unless the app has a gate site with a domain on this host, which
-        // both forms name (telegram.js gateSite, docs/sites-gate.md).
-        // The redirects that make that domain land on the entry page are the
-        // perimeter's (surfaces.js + index.js), its nginx block and Check are
-        // app-manager's (accessInfo / checkDomain) — not ours.
-        webAppUrl: (opts) => telegram.webAppUrl(name, opts),
-        entryUrl: (opts) => telegram.entryUrl(name, opts),
+        // The app's gate site with a domain on this host names both (the
+        // site root, its entry page); without one both are null — the
+        // dashboard origin serves the owner only (telegram.js gateSite,
+        // docs/sites-gate.md).
+        webAppUrl: () => telegram.webAppUrl(name),
+        entryUrl: () => telegram.entryUrl(name),
         botToken: () => telegram.getToken(name),
         isAllowed: (chatId) => telegram.isAllowed(name, chatId),
       },

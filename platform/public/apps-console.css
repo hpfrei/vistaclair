@@ -278,10 +278,8 @@
 .apps-ico.ok { color: var(--vc-ok); background: var(--vc-ok-bg); border-color: transparent; }
 .apps-ico.warn { color: var(--vcp-warn); background: var(--vcp-warn-bg); border-color: color-mix(in srgb, var(--vcp-warn) 40%, var(--vc-hair)); }
 .apps-ico.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface)); border-color: transparent; }
-.apps-ico.dom { color: var(--vc-purple); }
 .apps-ico.click { cursor: pointer; }
 .apps-ico.click:hover { color: var(--vc-signal); border-color: var(--vc-signal); }
-.apps-ico-txt { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .apps-table .vc-chip { display: inline-block; height: 18px; line-height: 16px; padding: 0 6px; font-size: 10px; max-width: 230px; overflow: hidden; text-overflow: ellipsis; flex: none; }
 
 .apps-status-cell { display: flex; align-items: center; gap: 8px; min-width: 170px; max-width: 250px; }
@@ -445,18 +443,6 @@
 .vc-callout.bad { background: var(--vc-bad-bg); border-color: color-mix(in srgb, var(--vc-bad) 30%, var(--vc-hair)); color: color-mix(in srgb, var(--vc-bad) 80%, var(--text)); }
 .vc-callout.warn { background: var(--vcp-warn-bg); border-color: color-mix(in srgb, var(--vcp-warn) 30%, var(--vc-hair)); color: color-mix(in srgb, var(--vcp-warn) 80%, var(--text)); }
 .vc-code { display: block; font-family: var(--vc-mono); font-size: 11px; line-height: 1.5; white-space: pre; overflow-x: auto; padding: 10px 12px; border-radius: 9px; background: var(--vc-ink); color: var(--bg-surface); }
-.vc-url { display: flex; align-items: center; gap: 8px; font-family: var(--vc-mono); font-size: 11.5px; padding: 8px 10px; border-radius: 8px; border: 1px dashed var(--vc-hair); background: var(--bg-surface); color: var(--vc-ink-2); }
-.vc-url span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-url button { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--vc-hair); background: transparent; font-family: var(--vc-mono); font-size: 10.5px; color: var(--vc-dim); cursor: pointer; }
-.vc-url button:hover { border-color: var(--vc-signal); color: var(--vc-signal); }
-/* The level-specific groups in App Config → Access stack like the pane itself. */
-.cfg-stack { display: flex; flex-direction: column; gap: 16px; }
-/* Public-path list (App Config → Access): the exact set an anonymous visitor reaches. */
-.vc-paths { display: flex; flex-direction: column; gap: 4px; }
-.vc-paths > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.vc-paths code { font-family: var(--vc-mono); font-size: 11px; color: var(--vc-ink-2); background: color-mix(in srgb, var(--vc-hair) 45%, transparent); padding: 3px 8px; border-radius: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vc-paths code.dead { color: var(--vc-dim); text-decoration: line-through; }
-.vc-paths em { font-style: normal; font-size: 10.5px; color: var(--vc-dim); white-space: nowrap; }
 
 /* toggles reuse the app-menu switch; recolour to the signal hue */
 .vc-console .app-menu-switch input:checked + .app-menu-switch-track { background: var(--vc-signal); border-color: var(--vc-signal); box-shadow: 0 0 12px var(--vc-signal-glow); }
@@ -562,21 +548,6 @@
 .vc-mi { justify-content: flex-start; }
 .vc-mi b { flex: 1; min-width: 0; }
 .vc-cfoot .vc-btn { width: auto; flex: none; }
-
-/* Access level — the one segmented choice of the Configure modal. Scoped to
-   #cfgLevel: these are choice CARDS, not the command strip's segmented
-   control, and an unscoped `.vc-seg` here would (and did) win over it. */
-#cfgLevel.vc-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0; border: 0; background: transparent; }
-#cfgLevel.vc-seg button {
-  text-align: left; height: auto; padding: 12px 14px; border-radius: 10px; cursor: pointer; font: inherit;
-  border: 1px solid var(--vc-hair); background: var(--bg-surface); color: var(--vc-ink-2);
-  display: flex; flex-direction: column; gap: 4px; min-width: 0; letter-spacing: normal; text-transform: none;
-}
-#cfgLevel.vc-seg button b { font-weight: 600; font-size: 13px; color: var(--vc-ink); }
-#cfgLevel.vc-seg button span { font-size: 11.5px; line-height: 1.4; color: var(--vc-dim); }
-#cfgLevel.vc-seg button:hover { border-color: var(--vc-signal); background: var(--bg-surface); color: var(--vc-ink-2); }
-#cfgLevel.vc-seg button.on { border-color: var(--vc-signal); background: color-mix(in srgb, var(--vc-signal) 10%, var(--bg-surface)); color: var(--vc-ink-2); box-shadow: inset 0 0 0 1px var(--vc-signal); }
-#cfgLevel.vc-seg button[data-level="open"].on { border-color: var(--vcp-warn); background: var(--vcp-warn-bg); box-shadow: inset 0 0 0 1px var(--vcp-warn); }
 
 /* ---------- app settings modal (openAppSettings): header actions, issue
    banner, rail with Overview's sub-views, and the embedded former modals ---------- */

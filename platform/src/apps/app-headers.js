@@ -1,7 +1,7 @@
 // Response hardening for everything served under /apps/<name>/ (docs/apps.md
-// "Response headers"). Apps without a custom domain share the dashboard's
-// origin, so an app response must never hand out the owner's auth cookies, and
-// gets two cheap isolation headers. Applied at the point headers are flushed
+// "Response headers") and through a site's gate (sites-gate.js). Apps share
+// the dashboard's origin, so an app response must never hand out the owner's
+// auth cookies, and gets two cheap isolation headers. Applied at the point headers are flushed
 // (res.writeHead, which node's implicit header path calls too), so it covers
 // the in-process router, the own-process proxy (index.js proxyToApp passes the
 // upstream headers straight to writeHead), static files and error pages alike.
@@ -12,8 +12,11 @@ const AUTH_COOKIES = new Set(['sid', 'token']);
 
 const NOSNIFF = 'nosniff';
 // A separate header, never merged into an app's own CSP: browsers enforce every
-// Content-Security-Policy header they receive.
-const EXTRA_CSP = "frame-ancestors 'self' https://web.telegram.org; base-uri 'self'";
+// Content-Security-Policy header they receive. On the dashboard only the
+// dashboard frames an app; a gate site's answers may also be framed by
+// Telegram's web client (Mini Apps open on the site's domain).
+const EXTRA_CSP = "frame-ancestors 'self'; base-uri 'self'";
+const GATE_CSP = "frame-ancestors 'self' https://web.telegram.org; base-uri 'self'";
 
 // One Set-Cookie value may carry several comma-joined cookies; a comma inside
 // an Expires date is not followed by `name=`.
@@ -44,17 +47,17 @@ function stripAuthCookies(value) {
 }
 
 // Apply the policy to a header map { lowercased name: value } in place.
-function hardenMap(h) {
+function hardenMap(h, extraCsp = EXTRA_CSP) {
   if ('set-cookie' in h) {
     const kept = stripAuthCookies(h['set-cookie']);
     if (kept === undefined) delete h['set-cookie']; else h['set-cookie'] = kept;
   }
   if (h['x-content-type-options'] == null) h['x-content-type-options'] = NOSNIFF;
   const csp = h['content-security-policy'];
-  if (csp == null) h['content-security-policy'] = EXTRA_CSP;
+  if (csp == null) h['content-security-policy'] = extraCsp;
   else {
     const list = Array.isArray(csp) ? csp : [csp];
-    if (!list.includes(EXTRA_CSP)) h['content-security-policy'] = [...list, EXTRA_CSP];
+    if (!list.includes(extraCsp)) h['content-security-policy'] = [...list, extraCsp];
   }
   return h;
 }
@@ -84,7 +87,7 @@ function stripInformational(given) {
   return given;
 }
 
-function wrap(res) {
+function wrap(res, extraCsp = EXTRA_CSP) {
   const writeHead = res.writeHead;
   const writeEarlyHints = res.writeEarlyHints;
   if (typeof writeEarlyHints === 'function') {
@@ -117,16 +120,17 @@ function wrap(res) {
     } else if (given && typeof given === 'object') {
       for (const [k, v] of Object.entries(given)) map[k.toLowerCase()] = v;
     }
-    hardenMap(map);
+    hardenMap(map, extraCsp);
     for (const k of Object.keys(res.getHeaders())) res.removeHeader(k);
     for (const [k, v] of Object.entries(map)) res.setHeader(k, v);
     return writeHead.call(this, status, ...rest.slice(0, hi));
   };
 }
 
-// Mounted first under /apps in index.js.
-function middleware() {
-  return (req, res, next) => { wrap(res); next(); };
+// Mounted first under /apps in index.js; `{ gate: true }` from sites-gate.js.
+function middleware({ gate = false } = {}) {
+  const extraCsp = gate ? GATE_CSP : EXTRA_CSP;
+  return (req, res, next) => { wrap(res, extraCsp); next(); };
 }
 
-module.exports = { middleware, stripAuthCookies, stripInformational, hardenMap, EXTRA_CSP, NOSNIFF };
+module.exports = { middleware, stripAuthCookies, stripInformational, hardenMap, EXTRA_CSP, GATE_CSP, NOSNIFF };

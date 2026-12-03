@@ -144,16 +144,14 @@ test('the client-module list names no file the old descriptor does not load', ()
   assert.strictEqual(newModules()[0], '/pro/apps.js', 'apps.js defines vcAct and loads first');
 });
 
-test('the launcher page needs nothing outside the old auth-exempt list', () => {
-  const html = read(path.join(PUBLIC, 'app-launcher.html'));
-  const refs = [...html.matchAll(/(?:src|href)\s*=\s*["'](\/pro\/[^"']+)["']|'(\/pro\/[^']+)'/g)].map((m) => m[1] || m[2]);
-  assert.ok(refs.length >= 3, 'launcher references found');
-  // app-bridge-client.js is loaded only in owner mode, after the owner WS
-  // connected (the owner has the cookie).
-  const ownerOnly = ['/pro/app-bridge-client.js'];
-  for (const r of refs) assert.ok(exempt(r, OLD_EXEMPT) || ownerOnly.includes(r), `${r} unreachable for a public visitor on an old server`);
-  const ex = /authExemptPaths:\s*\[([\s\S]*?)\],\n/.exec(indexSrc)[1].match(/'(\/[^']+)'/g).map((x) => x.slice(1, -1));
-  for (const e of ex) assert.ok(OLD_EXEMPT.includes(e), `new auth-exempt entry ${e} would not exist on an old server`);
+test('the launcher page is the owner\'s: it is not auth-exempt, and every auth-exempt entry existed on an old server', () => {
+  const { AUTH_EXEMPT_PATHS } = require('../index');
+  // The dashboard origin serves the owner only (docs/apps.md "Who reaches an
+  // app"): the launcher and the assets it loads stay behind the owner cookie.
+  for (const p of ['/pro/app-launcher.html', '/pro/app-auth.js', '/pro/app-overlays.js', '/pro/apps.css', '/pro/app-theme.css']) {
+    assert.ok(!exempt(p, AUTH_EXEMPT_PATHS), `${p} must not be auth-exempt`);
+  }
+  for (const e of AUTH_EXEMPT_PATHS) assert.ok(OLD_EXEMPT.includes(e), `new auth-exempt entry ${e} would not exist on an old server`);
 });
 
 // The modules evaluated in list order in a stubbed DOM, as the dashboard page

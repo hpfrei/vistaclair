@@ -21,7 +21,7 @@ module.exports = {
     const name = app.name;
     // Platform-owned identity. One resolved user (keyed by Telegram user id)
     // across both contexts — the dashboard (signed session token) and the
-    // cookieless Telegram mini-app (validated initData). Apps stop hand-rolling
+    // Telegram mini-app on a gate site (validated initData). Apps stop hand-rolling
     // HMAC validation, link-code stores, and session crypto. See
     // _api-reference.md "Identity & linking".
     const identity = {

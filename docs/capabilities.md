@@ -167,15 +167,12 @@ apply and exits 1 when there is anything, and app-lint rule 18
 (`stale-capabilities`) warns when the two have drifted.
 `ctx.capabilities.has()`/`list()` and
 `Bridge.call('capabilities.list')` feature-detect the profile's surface. The
-perimeter decisions that remain: the access level (`apps.md`), per-module
+perimeter decisions that remain: who reaches the app (`apps.md`), per-module
 `visibility.standalone`, and `audiences`; all economic control is the spend
 policy (`spend.md`). A capability may NAME a perimeter URL but never route
 it: `ctx.telegram.entryUrl()` names the app's gate site when it has a domain
-(`sites-gate.md`), and `entryUrl({ customDomain: true })` otherwise reads the recorded
-`manifest.domain` (the Website domain field of the app settings' Config tab,
-`websiteDomainField`), while the redirects that land visitors there are
-`surfaces.js` + `index.js` alone and the field's nginx block and Check are
-`app-manager` (`apps.md`, "Access levels").
+and is null otherwise (`sites-gate.md`); the nginx text and Check are the
+Sites tab's (`sites.md`).
 
 **Configurations** (`capabilities/config.js`): the one registry of what Horst
 may change about how he reads the owner's world — `email.tags`,
