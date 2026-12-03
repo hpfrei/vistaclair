@@ -15,6 +15,8 @@
 // piped byte for byte to the dashboard's gate (sites-gate.js) with the
 // per-spawn key and the resolved client IP, then the `pages` (files under the
 // app's public/; `/` → the first html when there is no handler), then the handler.
+// `dynamicPages` (exact paths, GET/HEAD) go through the gate to the app's own
+// route before `pages`.
 
 const http = require('http');
 const fs = require('fs');
@@ -37,6 +39,8 @@ const SITE = {
   domains: (E.VC_SITE_DOMAIN || '').split(',').filter(Boolean),
   pages: (() => { try { const p = JSON.parse(E.VC_SITE_PAGES || 'null'); return Array.isArray(p) && p.length ? p.filter(x => typeof x === 'string') : null; } catch { return null; } })(),
   publicDir: E.VC_SITE_PUBLIC || '',
+  // dynamicPages: exact page paths the app's own GET route answers through the gate
+  dynamic: (() => { try { const p = JSON.parse(E.VC_SITE_DYNAMIC || 'null'); return Array.isArray(p) ? p.filter(x => typeof x === 'string') : []; } catch { return []; } })(),
   gate: (() => {
     const m = /^(127\.0\.0\.1):(\d{1,5})$/.exec(E.VC_SITE_GATE || '');
     return m && /^[0-9a-f]{64}$/.test(E.VC_SITE_GATE_KEY || '') ? { host: m[1], port: Number(m[2]), key: E.VC_SITE_GATE_KEY } : null;
@@ -282,11 +286,17 @@ function pageMatch(rel) {
   }
   return null;
 }
-const firstHtml = () => (SITE.pages || []).find(p => /\.html?$/i.test(p) && !p.endsWith('/**')) || null;
+const firstHtml = () => [...(SITE.pages || []), ...(SITE.gate ? SITE.dynamic : [])].find(p => /\.html?$/i.test(p) && !p.endsWith('/**')) || null;
+// a dynamicPages entry ("/app.html")?
+function isDynamic(p) {
+  if (!SITE.gate || !SITE.dynamic.length) return false;
+  let d;
+  try { d = decodeURIComponent(p); } catch { return false; }
+  return SITE.dynamic.some(e => d === `/${e}`);
+}
 const servePage = SITE.pages && SITE.publicDir ? makeStatic(SITE.publicDir, { cacheControl: 'no-cache' }, { realRoot: true }) : null;
 // → true when answered (a page or the `/` redirect)
 async function pages(req, res, p) {
-  if (!servePage) return false;
   if (p === '/') {
     if (SITE.handler) return false;          // a handler owns its own root (a landing page next to the app)
     const first = firstHtml();
@@ -296,6 +306,7 @@ async function pages(req, res, p) {
     res.end();
     return true;
   }
+  if (!servePage) return false;
   let rel;
   try { rel = decodeURIComponent(p.slice(1)); } catch { return false; }
   if (!pageMatch(rel)) return false;
@@ -369,6 +380,17 @@ const server = http.createServer((req, res) => {
   if (capture) { try { facts = capture.describe(req, ip); instrument(req, res, facts); } catch { facts = null; } }
   als.run({ ip, facts }, () => {
     if (SITE.gate && GATE_RE.test(p)) return toGate(req, res, ip);
+    if (isDynamic(p)) {
+      // a dynamic page: the app's own route (GET/HEAD only), the query as sent
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        // read (and drop) the body first: answering mid-upload leaves its bytes on the connection
+        req.resume();
+        req.once('end', () => plain(res, 405, 'Method not allowed', { allow: 'GET, HEAD' }));
+        req.once('error', () => res.destroy());
+        return;
+      }
+      return toGate(req, res, ip);
+    }
     Promise.resolve().then(async () => { if (!(await pages(req, res, p))) await handler(req, res); }).catch((e) => {
       errTotal++;
       log.error(`handler error on ${req.method} ${p.slice(0, 200)}: ${e && e.message}`);

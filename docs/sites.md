@@ -40,6 +40,7 @@ Nothing detects, requires or calls nginx, and no test needs it.
 | `handler` | a `.js`/`.cjs` file, relative, no `..`, no dot-dirs, in a subdirectory (the fence grants that directory); optional with `pages` |
 | `pages` | files under `public/` the runner serves itself (`app.html`, `app/**`); `sites-gate.md` |
 | `gate` | boolean; `true` (needs `platform: controlled`) pipes `/api/app/**` and `/api/auth/**` into the app's routes; `sites-gate.md` |
+| `dynamicPages` | exact page paths answered by the app's own GET route through the gate (needs `gate`); `sites-gate.md` |
 | `defaultPort` | 1024–65535, unique within the app, not 3456/3457 nor the live dashboard/proxy ports |
 | `bind` | `127.0.0.1` (default) or `0.0.0.0` |
 | `autostart` | default `true` |
@@ -70,7 +71,7 @@ Per-site state lives in `<appDir>/.data/sites/<site>/`: `snapshots/<id>/`, `acti
   `pm2 stop` + `process.exit`) too. Boot autostarts every site whose host autostart is on
   (`index.js`, before `autostartApps`). Sites of apps disabled on a slave are skipped.
 - **Env** is an explicit allowlist (`childEnv`): `VC_SITE_*` (with `pages`: `VC_SITE_PAGES`,
-  `VC_SITE_PUBLIC`; with `gate`: `VC_SITE_GATE`, `VC_SITE_GATE_KEY`), `NODE_ENV=production`, `TZ`,
+  `VC_SITE_PUBLIC`; with `gate`: `VC_SITE_GATE`, `VC_SITE_GATE_KEY`, `VC_SITE_DYNAMIC`), `NODE_ENV=production`, `TZ`,
   `LANG`, `LC_ALL`. It never includes `AUTH_TOKEN`, provider keys or a `process.env`
   passthrough. `VC_SITE_KEY` (`app/site`) and `VC_SITE_OWNER` (a hash of the apps dir) are
   the orphan marker.
@@ -116,7 +117,7 @@ alone.
 
 **Status** (`sites.status`): `state` (`stopped` | `starting` | `running` | `stopping` |
 `crashed` | `backoff` | `error`), `pid`, `port`, `bind`, `autostart`, `access`, `platform`,
-`keep`, `domain`, `gate`, `pages`, `uptimeMs`, `mem`, `reqPerSec`, `requests`, `lastError`, `crashCount`,
+`keep`, `domain`, `gate`, `pages`, `dynamicPages`, `uptimeMs`, `mem`, `reqPerSec`, `requests`, `lastError`, `crashCount`,
 `nextRetryAt`, `fenced` / `fence`, `snapshot`.
 
 **Events.** Each event is sent as `app:bridge:event` to the app's iframe, as `app:site` to the

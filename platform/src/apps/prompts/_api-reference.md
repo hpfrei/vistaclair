@@ -2572,6 +2572,10 @@ A site may serve the app's own front end and API instead of a handler of its own
   request is never the owner: no owner cookie or token reaches it, the owner fallback of
   `ctx.identity.resolve` is off, its audience is at most `user`. Every other path (`/api/…`
   owner routes included) is 404 there.
+- `dynamicPages: ["app.html"]` (needs `gate`): a GET/HEAD of that page goes to your own route
+  (`router.get('/app.html', …)`, original query kept — e.g. Open Graph tags per shared link)
+  instead of the file; other methods are refused (405). Request bodies arrive parsed as on the
+  dashboard, with `req.rawBody` (exact bytes, for signed webhooks).
 - Front-end code uses **relative** URLs (`api/app/…`), so it works on the site's domain and in
   the dashboard. Keep the session bearer in `localStorage` and send `Authorization: Bearer`
   (or `X-Telegram-Init-Data`); cookies named `sid`/`token` never pass.

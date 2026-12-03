@@ -42,39 +42,7 @@ const accounts = [
   { id: 1, email: null, display_name: 'Admin', is_owner: 1, email_verified: 0 },
   { id: 7, email: 'u@example.com', display_name: 'u', is_owner: 0, email_verified: 1 },
 ];
-const PORT_LO = 20000, PORT_HI = 32000;
-const claimDir = path.join(os.tmpdir(), 'vc-test-ports');
-const claimed = new Set();
-function tryClaim(p) {
-  const f = path.join(claimDir, String(p));
-  try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); claimed.add(p); return true; }
-  catch (e) {
-    if (e.code !== 'EEXIST') throw e;
-    let pid = 0; try { pid = Number(fs.readFileSync(f, 'utf8')); } catch {}
-    let alive = false; if (pid > 0) { try { process.kill(pid, 0); alive = true; } catch (er) { alive = er.code === 'EPERM'; } }
-    if (alive) return false;
-    try { fs.unlinkSync(f); } catch {}
-    return tryClaim(p);
-  }
-}
-process.on('exit', () => { for (const p of claimed) { try { fs.unlinkSync(path.join(claimDir, String(p))); } catch {} } });
-function bindable(p) {
-  return new Promise((resolve) => {
-    const s = net.createServer();
-    s.once('error', () => resolve(false));
-    s.listen(p, '127.0.0.1', () => s.close(() => resolve(true)));
-  });
-}
-async function freePort() {
-  fs.mkdirSync(claimDir, { recursive: true });
-  for (let i = 0; i < 500; i++) {
-    const p = PORT_LO + Math.floor(Math.random() * (PORT_HI - PORT_LO));
-    if (claimed.has(p) || !tryClaim(p)) continue;
-    if (await bindable(p)) return p;
-    claimed.delete(p); try { fs.unlinkSync(path.join(claimDir, String(p))); } catch {}
-  }
-  throw new Error('no free port');
-}
+const { freePort } = require('./helpers');
 function req(port, p, { method = 'GET', headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
     const r = http.request({ host: '127.0.0.1', port, path: p, method, headers, agent: false }, (res) => {
@@ -291,7 +259,7 @@ test('gate: the validator — pages make handler optional, gate needs platform c
   const e = bad.errors.join('\n');
   assert.match(e, /sites\.a\.gate: .*"platform": "controlled"/);
   assert.match(e, /sites\.b\.pages: /);
-  assert.match(e, /sites\.c\.handler: required \(unless the site lists "pages"\)/);
+  assert.match(e, /sites\.c\.handler: required \(unless the site lists "pages"/);
   assert.match(e, /sites\.d\.pages: a list of 1/);
   assert.deepEqual(Object.keys(bad.sites), []);
 });
