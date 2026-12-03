@@ -2115,6 +2115,7 @@
               <button type="button" class="sdk-tb-btn sdk-tb-turn hidden" data-act="turn" aria-expanded="false">Your turn</button>
               <button type="button" class="sdk-tb-btn sdk-tb-models" data-act="models">${MODELS_ICON}<span class="sdk-tb-lbl">Models</span></button>
               <span class="sdk-tb-actions"></span>
+              <button type="button" class="sdk-tb-btn sdk-tb-action hidden" data-act="voice"><span class="sdk-tb-ico">🎧</span><span class="sdk-tb-lbl">Voice</span></button>
               <select class="sdk-tb-btn sdk-tb-workers hidden" data-act="workers" aria-label="Worker limit">${Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">Workers: ${i + 1}</option>`).join('')}</select>
               <button type="button" class="sdk-tb-btn" data-act="pause">Pause &amp; save</button>
             </span>
@@ -2131,6 +2132,7 @@
             <div class="sdk-workers"></div>
           </div>
           <vc-composer placeholder="${composerHint('orchestrator')}"></vc-composer>
+          <div class="vp-slot hidden"></div>
         </div>`;
       const q = (s) => wrap.querySelector(s);
       this.panelEl = q('.sdk-panel');
@@ -2155,6 +2157,8 @@
       this.actionsEl = q('.sdk-tb-actions');
       this.composer = q('vc-composer');
       this.composer.setAttribute('tab-id', tabId);
+      // The voice middleman's toggle and panel (public/voice-panel.js).
+      this.voice = window.VcVoice?.attach(this) || null;
 
       this.pauseBtn.addEventListener('click', () => this.pause());
       // A−/A+ (phone only: sdk-panel.css hides the group elsewhere). Re-follow
@@ -2879,6 +2883,7 @@
 
     renderToolbar() {
       const info = this.info;
+      this.voice?.update();
       this.titleEl.textContent = info.title || (info.cwd || '').split('/').filter(Boolean).pop() || 'Agent SDK';
       this.titleEl.title = info.cwd || '';
       const meta = [];
@@ -3101,6 +3106,7 @@
       if (_menu && (_menu.owner === this || this.allAreas().includes(_menu.owner))) closeMenu();
       if (_models?.panel === this) closeModels();
       this.turnView?.close();
+      this.voice?.destroy();
       for (const a of this.allAreas()) a.destroy();
       this.workers.clear();
       this.main = null;
