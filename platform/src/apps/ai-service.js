@@ -16,6 +16,7 @@ const appTools = require('./app-tools');
 const { killWithTimeout } = require('../utils');
 const { core } = require('./core-services');
 const readScopeLib = require('./ai-read-scope');
+const aiPower = require('./ai-power');
 
 const { getToolsForApp, getPlatformToolUnion, mintToolToken, revokeToolToken } = appTools;
 
@@ -506,19 +507,40 @@ async function aiPrompt(appName, appDir, params) {
   if (meterKey !== undefined && (typeof meterKey !== 'string' || !meterKey || meterKey.length > 128 || meterKey.startsWith('_'))) {
     throw new Error('meterKey must be a non-empty string of at most 128 chars, not starting with "_"');
   }
+  // Audience (spend-context, the one derivation): `params.audience` may only
+  // LOWER it — an app processing queued outsider input from its cron passes
+  // 'user' or 'anonymous'; 'owner' from external work changes nothing.
+  const asked = params?.audience;
+  if (asked !== undefined && !spendContext.AUDIENCES.includes(asked)) {
+    throw new Error(`audience must be one of ${spendContext.AUDIENCES.join(', ')}`);
+  }
+  const audience = appName === 'platform' ? 'owner' : spendContext.lowerAudience(spendContext.audience(), asked);
+  if (params?.readRoots !== undefined && params?.readRoots !== null && !Array.isArray(params.readRoots)) {
+    throw new Error('readRoots must be an array of absolute paths');
+  }
+  // The external ceiling (ai-power.js): for work done for an app user or a
+  // visitor, the tools the app declared (aiExternal), no shell without the
+  // owner's grant, writes only under .data/. The owner's work passes as asked.
+  const power = aiPower.resolvePower({
+    audience, app: appName,
+    ask: { kind: 'aiPrompt', appDir, allowedTools: normalizeAllowedTools(params?.allowedTools), readRoots: params?.readRoots },
+  });
+  if (power.external && power.reason) console.warn(`[ai-power] ${appName}: ${power.reason}`);
   // Read scope: a grant with a file tool is bounded to readRoots (see
   // ai-read-scope.js); the effective grant may be narrower than the asked one.
   const readScope = readScopeLib.planReadScope({
     appName, appDir, appsDir: appManager.APPS_DIR,
-    allowedTools: normalizeAllowedTools(params?.allowedTools), readRoots: params?.readRoots,
+    allowedTools: power.allowedTools, readRoots: power.readRoots,
+    writeRoots: power.writeRoots, denyPaths: power.denyPaths,
   });
+  readScope.power = power;
   if (readScope.scoped && readScope.reason) console.warn(`[ai-read-scope] ${appName}: ${readScope.reason}`);
   const allowedTools = readScope.allowedTools;
   params = { ...params, allowedTools };
   const retries = Math.min(5, Math.max(0, Number(params?.retries) || 0));
   const instanceId = mintInstanceId(appName);
-  openAiCall(appName, instanceId, { meterKey });
-  const { sidecarTools, toolToken, gateFile } = prepareToolGate(appName, instanceId, allowedTools, sessionTag);
+  openAiCall(appName, instanceId, { meterKey, audience });
+  const { sidecarTools, toolToken, gateFile } = prepareToolGate(appName, instanceId, allowedTools, sessionTag, { audience });
   let scopeFile = null;
   if (readScope.active) {
     try { scopeFile = readScopeLib.writeScopeFile(instanceId, readScope); } catch (err) {
@@ -577,10 +599,12 @@ function mintInstanceId(appName) {
 // (an `unlimited` policy returns immediately). The session is registered so
 // the LLM cost the proxy reports lands on the calling principal. `sessionId`
 // (optional UUID) pins the inspector timeline to a caller-chosen Claude session.
-function openAiCall(appName, instanceId, { meterKey, sessionId } = {}) {
+function openAiCall(appName, instanceId, { meterKey, sessionId, audience } = {}) {
   spendGate.authorize(appName, 'ai.prompt', { via: 'ctx', meterKey });
   spendContext.registerInstance(instanceId, {
     app: appName,
+    // The audience the call was resolved for: its tool calls run under it.
+    audience: audience || (appName === 'platform' ? 'owner' : spendContext.audience()),
     principal: spendContext.principal() || (meterKey ? `meter:${meterKey}` : null),
     subscribed: spendContext.subscribed(),
     origin: spendContext.origin() || 'unknown',
@@ -618,7 +642,7 @@ function normalizeAllowedTools(allowedTools) {
   return allowedTools;
 }
 
-function prepareToolGate(appName, instanceId, rawAllowedTools, sessionTag) {
+function prepareToolGate(appName, instanceId, rawAllowedTools, sessionTag, { audience } = {}) {
   const allowedTools = normalizeAllowedTools(rawAllowedTools);
   const gated = true;
   const allowSet = new Set(allowedTools);
@@ -649,7 +673,7 @@ function prepareToolGate(appName, instanceId, rawAllowedTools, sessionTag) {
     });
   }
   const toolToken = sidecarTools.length > 0
-    ? mintToolToken(appName, instanceId, sidecarTools, sessionTag)
+    ? mintToolToken(appName, instanceId, sidecarTools, sessionTag, { audience })
     : null;
 
   // Marker for the ai-tool-gate proxy rule (same channel as the sidecar file:
@@ -840,6 +864,9 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
       const text = stdout.trim();
       // A scoped run reports what it was held to (and why tools were removed).
       const scope = readScope?.scoped ? { readScope: readScopeLib.publicScope(readScope) } : {};
+      // An external-audience call reports the ceiling it ran under.
+      const pw = readScope?.power;
+      if (pw && pw.external) scope.power = { audience: pw.audience, tools: readScope.allowedTools, stripped: [...new Set([...pw.stripped, ...(readScope.stripped || [])])], reason: pw.reason };
       if (!params.expectJson) {
         resolve({ text, instanceId, ...scope, ...usageFieldOf(instanceId) });
         return;

@@ -500,8 +500,9 @@ function exposeAllows(tool, appName, caller) {
 // the orchestrator's full union), and for an `app` caller the app→app
 // dependency edges (app-deps.js): no approved edge → recorded as observed and
 // allowed with `undeclared: true` ('warn', the default), or refused
-// ('enforce', the appDepsEnforce platform setting). A tool's side-effect
-// policy would plug in here too.
+// ('enforce', the appDepsEnforce platform setting). For an external audience
+// (an app user's or a visitor's work) another app's tool with side effects
+// also needs the calling app's aiExternal declaration (ai-power.js).
 function authorizeToolCall(caller, toolName, target) {
   const entry = appToolRegistry.get(target.app);
   const tool = entry && entry.tools.get(target.tool);
@@ -512,8 +513,31 @@ function authorizeToolCall(caller, toolName, target) {
   if (HOLDER_TYPES.has(caller.type) && caller.scope !== null && !(Array.isArray(caller.scope) && caller.scope.includes(toolName))) {
     return { allow: false, reason: `Tool "${toolName}" is not granted to this ${caller.type}` };
   }
+  const ext = externalToolCheck(caller, target, tool);
+  if (!ext.allow) return { allow: false, reason: ext.reason };
   if (isAppToApp(caller, target.app)) return require('./app-deps').authorize(caller.appName, target.app, target.tool);
   return { allow: true };
+}
+
+// The audience a tool call runs for: the AI run's (token / instance record),
+// else undefined (the current context decides, chain-min in spend-context),
+// else — no app context at all — the owner's.
+function callerAudience(caller, session) {
+  if (caller && caller.audience) return caller.audience;
+  if (session && session.audience) return session.audience;
+  return spendContext.current() ? undefined : 'owner';
+}
+
+// External ceiling (ai-power.js): work for an app user or a visitor calls
+// another app's tool with side effects only when the calling app declared it.
+function externalToolCheck(caller, target, tool) {
+  const app = caller && caller.appName;
+  if (!app || app === target.app) return { allow: true };
+  const session = caller.instanceId ? spendContext.instanceInfo(caller.instanceId) : null;
+  const audience = callerAudience(caller, session) || spendContext.audience();
+  return require('./ai-power').resolvePower({
+    audience, app, ask: { kind: 'tool', targetApp: target.app, tool: target.tool, sideEffects: tool.sideEffects },
+  });
 }
 
 function isAppToApp(caller, appName) {
@@ -626,7 +650,10 @@ async function callAppToolHandler(appName, toolName, args, caller = { type: 'sel
     // made it (its principal was captured when aiPrompt started). Callers that
     // are themselves an entry point (the MCP broker) carry their own origin.
     const session = caller && caller.instanceId ? spendContext.instanceInfo(caller.instanceId) : null;
-    const spend = { app: appName, origin: (caller && caller.origin) || 'tool', principal: session ? session.principal : (spendContext.principal() || null), caller: who };
+    // Audience (ai-power.js): the AI run's, else the caller's own context;
+    // a call entered with no app context at all is the owner's/platform's.
+    const audience = callerAudience(caller, session);
+    const spend = { app: appName, origin: (caller && caller.origin) || 'tool', principal: session ? session.principal : (spendContext.principal() || null), caller: who, ...(audience ? { edgeAudience: audience } : {}) };
     const callId = newCallId();
     let result;
     if (tool.kind === 'job') {
@@ -664,12 +691,14 @@ const toolSessionTokens = new Map(); // token → { appName, instanceId, allowed
 // routing target. Routing is recorded at mint time because the full name is
 // NOT reliably parseable: pseudo-app owners like '__platform__' contain the
 // '__' separator themselves (e.g. '__platform____email_get').
-function mintToolToken(appName, instanceId, tools, sessionTag) {
+function mintToolToken(appName, instanceId, tools, sessionTag, { audience } = {}) {
   const token = crypto.randomBytes(24).toString('hex');
   toolSessionTokens.set(token, {
     appName,
     instanceId,
     sessionTag: sessionTag || undefined,
+    // The audience of the AI run (ai-power.js): its tool calls run under it.
+    audience: audience || undefined,
     allowedTools: new Map(tools.map((t) => [t.name, { ownerApp: t.ownerApp, shortName: t.shortName }])),
   });
   return token;

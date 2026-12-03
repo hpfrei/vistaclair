@@ -14,6 +14,11 @@
 const appMeta = (name, meta) => ({ ...(meta || {}), app: name, origin: 'app' });
 // The payload version the app rendered, checked by decide when the app sends one.
 const decideOpts = (opts) => (opts && opts.version !== undefined ? { version: opts.version } : {});
+// Deciding or editing a proposal is the owner's: refused for work done for an
+// app user or a visitor (ai-power.js; the Bridge is the owner's and passes).
+const ownerOnly = (op, appName) => {
+  try { require('../ai-power').assertMay(`governance.${op}`, { app: appName }); return Promise.resolve(); } catch (err) { return Promise.reject(err); }
+};
 
 async function governanceOp(app, params, io) {
   const governance = require('../governance/horst-governance');
@@ -21,6 +26,7 @@ async function governanceOp(app, params, io) {
   const appName = app.name;
   if (op === 'propose') return governance.requestAction(params.kind, params.payload || {}, appMeta(appName, params.meta));
   if (op === 'list') return governance.listProposals(params || {});
+  if (op === 'update' || op === 'decide') require('../ai-power').assertMay(`governance.${op}`, { app: appName });
   if (op === 'update') return governance.updateProposal(params.id, params.payload, `app:${appName}`);
   if (op === 'decisions') return governance.decisionsFor(params || {});
   return governance.decide(params.id, params.decision, `app:${appName}`, decideOpts(params));
@@ -59,7 +65,7 @@ module.exports = {
         // proposal: re-frozen, re-validated, draft→final diff recorded. Without
         // this the app's only way to honour an edit is to dismiss the proposal
         // and send directly, which loses the decision from the ledger.
-        update: (id, payload) => requireContribution(name, 'governance')
+        update: (id, payload) => ownerOnly('update', name).then(() => requireContribution(name, 'governance'))
           .then(() => require('../governance/horst-governance').updateProposal(id, payload, `app:${name}`)),
         // What was decided ABOUT a message — the read that replaces an app's
         // own mirror of every approval. { account, uids } → { uid: [rows] },
@@ -68,7 +74,7 @@ module.exports = {
           .then(() => require('../governance/horst-governance').decisionsFor(params || {})),
         // opts.version: the payload version the app rendered (each listed
         // proposal carries `version`); a stale one is refused.
-        decide: (id, decision, opts) => requireContribution(name, 'governance')
+        decide: (id, decision, opts) => ownerOnly('decide', name).then(() => requireContribution(name, 'governance'))
           .then(() => require('../governance/horst-governance').decide(id, decision, `app:${name}`, decideOpts(opts))),
         registerKind: (kind, def) => {
           if (!contributes(name)) throw new Error(`app "${name}" is marked independent (platformContribution: false) — enable platform contribution to use governance`);

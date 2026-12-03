@@ -119,6 +119,8 @@ async function notifyChat(chatId, text, withButton) {
 // --- Launch ---
 
 function launch(chatId, target, prompt) {
+  // The control bot is the owner's; the one session gate still answers (ai-power.js).
+  require('./ai-power').assertMay('session');
   if (getBinding(chatId)) throw new Error('A session is already bound to this chat. End it first.');
   let tabId;
   if (target.type === 'app') {

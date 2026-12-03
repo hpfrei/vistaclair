@@ -364,6 +364,7 @@ function checkBilling(auth) {
 }
 
 async function launch(args, at) {
+  require('./ai-power').assertMay('session');
   const mode = args.mode;
   if (mode !== 'simple' && mode !== 'orchestrator') throw fail('bad-args', 'mode must be "simple" or "orchestrator"');
   const appDir = resolveApp(args.app);

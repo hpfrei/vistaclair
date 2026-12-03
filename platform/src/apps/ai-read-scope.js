@@ -72,10 +72,19 @@ function resolveTarget(p, cwd) {
   }
 }
 
-function checkPath(p, scope, cwd, what) {
+// `write`: a Write/Edit/NotebookEdit target. A scope with `writeRoots` (an
+// external-audience run, ai-power.js) holds writes to those instead of the
+// read roots; `denyPaths` (its `.vistaclair/`) are refused for every tool.
+function checkPath(p, scope, cwd, what, { write = false } = {}) {
   const r = resolveTarget(p, cwd);
   if (r.deny) return denied(`${what}: ${r.deny}`);
   if (DENY_BASENAMES.has(path.basename(r.real))) return denied(`${what}: that file is never readable`);
+  const deny = Array.isArray(scope?.denyPaths) ? scope.denyPaths : [];
+  if (deny.some((d) => under(r.real, d))) return denied(`${what}: ${r.real} is not available to this run`);
+  if (write && Array.isArray(scope?.writeRoots)) {
+    if (!scope.writeRoots.some((root) => under(r.real, root))) return denied(`${what}: ${r.real} is outside the writable roots`);
+    return { allow: true };
+  }
   const roots = Array.isArray(scope?.roots) ? scope.roots : [];
   if (!roots.some((root) => under(r.real, root))) return denied(`${what}: ${r.real} is outside the readable roots`);
   return { allow: true };
@@ -98,7 +107,7 @@ function checkGlob(pattern, scope, cwd, what) {
 }
 
 // decide(tool, input, scope, cwd) -> { allow: true } | { allow: false, reason }
-// scope = { roots: [real paths], allowShell?: boolean }
+// scope = { roots: [real paths], allowShell?: boolean, writeRoots?: [real paths], denyPaths?: [paths] }
 function decide(tool, input, scope, cwd) {
   const name = toolName(tool);
   const inp = input && typeof input === 'object' ? input : {};
@@ -114,10 +123,14 @@ function decide(tool, input, scope, cwd) {
     return scope?.allowShell === true ? { allow: true } : denied(`${name}: a shell is not available in a read-scoped run`);
   }
   switch (name) {
-    case 'Read': case 'Write': case 'Edit':
+    case 'Read':
       return checkPath(inp.file_path, scope, cwd, name);
-    case 'NotebookEdit': case 'NotebookRead':
+    case 'Write': case 'Edit':
+      return checkPath(inp.file_path, scope, cwd, name, { write: true });
+    case 'NotebookRead':
       return checkPath(inp.notebook_path, scope, cwd, name);
+    case 'NotebookEdit':
+      return checkPath(inp.notebook_path, scope, cwd, name, { write: true });
     case 'LS':
       return checkPath(inp.path, scope, cwd, name);
     case 'Glob': {
@@ -217,13 +230,15 @@ const DEFAULT_PROBES = { hookSelfTest, managedHooksBlocked };
 //   roots, allowShell, stripped, reason, tier }
 // scoped: the grant held a file tool (or a shell, for the platform caller).
 // active: the hook enforces `roots` for this run.
-function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, probes = DEFAULT_PROBES }) {
+// writeRoots (null = writes follow the read roots, the owner's case) and
+// denyPaths come from ai-power.js for an external-audience run.
+function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writeRoots = null, denyPaths = [], probes = DEFAULT_PROBES }) {
   const grant = Array.isArray(allowedTools) ? allowedTools : [];
   if (readRoots !== undefined && readRoots !== null && !Array.isArray(readRoots)) throw new Error('readRoots must be an array of absolute paths');
   const isPlatform = appName === 'platform';
   const names = grant.map(toolName);
   const scoped = names.some((n) => isFileTool(n) || (isPlatform && SHELL_TOOLS.has(n)));
-  const plan = { scoped, active: false, allowedTools: grant, builtinTools: [], roots: [], allowShell: false, stripped: [], reason: null, tier: 'none' };
+  const plan = { scoped, active: false, allowedTools: grant, builtinTools: [], roots: [], writeRoots: null, denyPaths: [], allowShell: false, stripped: [], reason: null, tier: 'none' };
   if (!scoped) return plan;
 
   let reason = null;
@@ -254,9 +269,16 @@ function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, prob
     if (blocked) { roots = []; reason = `read-scope hook unavailable (${blocked}); file tools removed`; }
   }
 
+  // Write roots (external audience): real, inside the app, else writes go.
+  let wroots = null;
+  if (Array.isArray(writeRoots)) {
+    const realApp = (() => { try { return fs.realpathSync(appDir); } catch { return null; } })();
+    wroots = realApp ? canonicalizeRoots(writeRoots, { appsDir }).roots.filter((r) => under(r, realApp)) : [];
+  }
   const keep = [];
   for (const t of grant) {
     const n = toolName(t);
+    if (WRITE_TOOLS.has(n) && wroots && !wroots.length) { plan.stripped.push(n); continue; }
     const fileTool = isFileTool(n);
     const shell = SHELL_TOOLS.has(n);
     const ok = isMcp(n) || SAFE_TOOLS.has(n)
@@ -268,6 +290,10 @@ function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, prob
   }
   plan.allowedTools = keep;
   plan.roots = roots;
+  plan.writeRoots = wroots;
+  // Real paths, like every target the hook compares (a missing one by its parent).
+  const realOf = (d) => { try { return fs.realpathSync(d); } catch { try { return path.join(fs.realpathSync(path.dirname(d)), path.basename(d)); } catch { return d; } } };
+  plan.denyPaths = Array.isArray(denyPaths) ? denyPaths.filter((d) => typeof d === 'string' && path.isAbsolute(d)).map(realOf) : [];
   plan.active = roots.length > 0;
   plan.tier = plan.active ? 'hook' : 'none';
   plan.allowShell = !isPlatform && keep.some((t) => SHELL_TOOLS.has(toolName(t)));
@@ -306,7 +332,10 @@ function scopeFilePath(instanceId) {
 // Keyed by the call's instanceId like the ai-tool-gate marker; mode 0600.
 function writeScopeFile(instanceId, plan) {
   const file = scopeFilePath(instanceId);
-  fs.writeFileSync(file, JSON.stringify({ v: 1, roots: plan.roots, allowShell: plan.allowShell }), { mode: 0o600 });
+  const body = { v: 1, roots: plan.roots, allowShell: plan.allowShell };
+  if (Array.isArray(plan.writeRoots)) body.writeRoots = plan.writeRoots;
+  if (plan.denyPaths && plan.denyPaths.length) body.denyPaths = plan.denyPaths;
+  fs.writeFileSync(file, JSON.stringify(body), { mode: 0o600 });
   return file;
 }
 

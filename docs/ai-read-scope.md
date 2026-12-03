@@ -1,7 +1,9 @@
-# AI read scope
+# AI read scope and the external ceiling
 
-`src/apps/ai-read-scope.js`, `ai-read-scope-hook.js`; wired in `ai-service.js`
-(`aiPrompt` plans, `aiPromptOnce` adds the flags, `closeAiCall` removes the file).
+`src/apps/ai-read-scope.js`, `ai-read-scope-hook.js`, `ai-power.js`; wired in
+`ai-service.js` (`aiPrompt` resolves the power and plans, `aiPromptOnce` adds the
+flags, `closeAiCall` removes the file). The audience comes from
+`spend-context.js` `audience()`.
 
 Every aiPrompt child runs with `--dangerously-skip-permissions`; the proxy's
 `ai-tool-gate` only filters tool NAMES. A run granted a file tool is therefore
@@ -23,6 +25,52 @@ Callers: Horst attachment scan `readRoots: <its temp files>`; email
 `readAttachment` `[its temp file]`; platform-horst `describeTgFile` and
 horst-artifacts `analyzeDocument` pass their one file.
 
+## Audience (`spend-context.audience()`, the one derivation)
+
+| Audience | Who |
+|---|---|
+| `owner` | no app context at all (platform internals, Horst, boot code, the owner's sockets); principal `owner` (Bridge, broker, sound tools); a route with the owner cookie or an `is_owner` app-auth account; app background with no identity: entry `cron`, `boot`, or a `job` with no request behind it; a fleet call/job whose master origin is the owner's click, an approved grant or cron (`fleet-remote-host.fleetAudience`) |
+| `user` | any other principal: `acct:` / `user:` (users-level accounts, identity sessions, TG initData), an app bot's `tg:` / `wa:` sender; any other fleet origin |
+| `anonymous` | an app context with no identity that is not app background: a cookieless `/api/app/*` or `/api/app/pub/*` request, a bot update with no sender |
+
+Fail closed: an app-stamped context with no provable owner identity is
+external. `spendContext.run` records the chain's first origin (`entry`) and its
+parent: a job started from a request keeps the request's audience, and a nested
+run can only lower it (`audienceCap`, or a parent that is lower) — naming
+principal `owner` inside external work does not raise it. Edges that prove the
+audience set `resolveAudience` (route middleware) or `edgeAudience` (fleet, a
+tool call made by an AI run: the run's audience is on its instance record and
+its tool token, `app-tools.callerAudience`).
+
+## External ceiling (`ai-power.js` `resolvePower({ audience, app, ask })`)
+
+The owner audience and the platform caller (`'platform'`) get exactly what they
+ask for. For `user` / `anonymous`:
+
+| Ask | Effect |
+|---|---|
+| `aiPrompt` tools | requested ∩ manifest `aiExternal.tools` (shape owned by `capabilities/ai.js` `manifest.aiExternal`) ∩ ceiling (file, safe, `mcp__*`, shell tools). Undeclared = text only |
+| shell | `Bash PowerShell Monitor BashOutput KillShell` also need the owner's per-app grant `external-shell: true` in the admin spend policy (`spend-policy.js` `grants`, current deployment mode); not settable from the manifest |
+| writes | scope `writeRoots`: `<app>/.data` plus declared `aiExternal.writeRoots` inside `.data/` or `workspaces/`, created if missing, kept only if their real path stays there |
+| reads | the call's `readRoots`, filtered to declared `aiExternal.readRoots` when given (else the app directory); `denyPaths: [<app>/.vistaclair]` for every tool; `.secrets_key` as always |
+| `tool` | another app's tool with `sideEffects` ≠ `none` only if listed in the caller's `aiExternal.tools` (`authorizeToolCall`) |
+| critical | `session`, `changeRequest`, `governance.decide`, `governance.update`, `horst.chat`: refused (`E_EXTERNAL_CEILING`), no grant lifts them |
+
+`aiPrompt({ audience })` lowers, never raises. Work an app queues from outsiders
+and picks up later in its cron runs at owner power: processing it with
+`audience: 'user'` is the app developer's responsibility (the API reference says
+so). The result of an external call carries `power: { audience, tools,
+stripped, reason }`.
+
+Critical gates (`assertMay`): `platform-horst.chatFromApp` (ctx and Bridge
+`horst.chat`); `capabilities/governance.js` ctx `decide` / `update` and the
+Bridge `governanceOp`; `app-change-requests.request` and `launch`;
+`cli-workspace.open`; `index.js` `launchChangeSession`, `app:spawnCli`,
+`app:git:commit`; `platform-tg-session.launch`; `peer-remote-master.launch`,
+`peer-remote-host.launch`, `peer-remote-slave.launch`. The Bridge is the
+owner's (`app-bridge.js` stamps principal `owner`), so these pass there.
+Tests: `platform/test/ai-power.test.js` (a structural test lists every launch site).
+
 ## Mechanism
 
 1. `planReadScope` computes the effective grant and roots. Fail closed: if the
@@ -42,7 +90,9 @@ horst-artifacts `analyzeDocument` pass their one file.
    is refused, `/proc /sys /dev` and a `.secrets_key` file are refused even
    inside a root, Glob/Grep with no path use the cwd, absolute globs are
    checked by their literal prefix. Shell tools pass only for an app caller;
-   `mcp__*` are the broker's; WebFetch only http(s).
+   `mcp__*` are the broker's; WebFetch only http(s). A scope with
+   `writeRoots` holds Write / Edit / NotebookEdit to those; `denyPaths` are
+   refused for every tool.
 
 ## Residual risks / not built
 
@@ -54,6 +104,16 @@ horst-artifacts `analyzeDocument` pass their one file.
   call through (the self-test makes this unlikely, the script is a few lines).
 - **A shell is not scoped.** An app granted `Bash` can read anything its user
   can; do not grant it to a run that takes in outsider text (app-lint warns).
+  For external work it needs the owner's `external-shell` grant; the grant has
+  no dashboard toggle yet (set it in the admin spend policy file / API).
+- **`.data/` is writable for external work.** Anything the platform or the app
+  reads back from `.data/` as configuration (a workspace session's
+  `settings.json` under `.data/`) is reachable by an external run granted Write.
+- **Queued input.** Outsider input stored and processed later by cron, boot
+  code or a job the app restarts at mount runs at owner power unless the app
+  passes `audience`.
+- **Own-process apps** run the same code in their runner (`app-runner.js` sets
+  the owner check from `req._vcOwner`).
 - Glob can list file names through a symlinked directory inside a root; a
   symlink swapped between the check and the open needs a concurrent writer
   (a shell).

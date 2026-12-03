@@ -45,9 +45,25 @@ function init(options = {}) {
 // Run fn inside a (possibly nested) spend context. Nested runs inherit the
 // parent's fields and override the ones given — a job started from a route
 // keeps the route's principal but reports origin 'job'.
+//
+// Audience bookkeeping rides along: `entry` is the FIRST origin of the chain
+// (a job started from a route keeps entry 'route'), `parentStore` lets
+// audience() take the minimum over the chain, so a nested run can lower the
+// audience (fields.audienceCap) but never raise it — not even by naming
+// principal 'owner'.
 function run(fields, fn) {
-  const parent = als.getStore() || {};
+  const cur = als.getStore();
+  const parent = cur || {};
   const store = { ...parent, ...fields };
+  store.entry = parent.entry || (fields && fields.entry) || parent.origin || (fields && fields.origin) || null;
+  store.parentStore = cur || null;
+  if (fields && Object.prototype.hasOwnProperty.call(fields, 'principal') && !Object.prototype.hasOwnProperty.call(fields, 'resolveAudience')) {
+    store.resolveAudience = undefined;
+    // A run that names its principal decides its own audience from it; the
+    // parent's lazy route resolver must not answer for it (the chain min
+    // still applies through parentStore).
+    if (!Object.prototype.hasOwnProperty.call(fields, 'edgeAudience')) store.edgeAudience = undefined;
+  }
   return als.run(store, fn);
 }
 
@@ -121,6 +137,65 @@ function isUserFacing() {
   return typeof p === 'string' && /^(acct|user):/.test(p);
 }
 
+// --- audience: WHO the work runs for (docs/ai-read-scope.md "Audience") ----
+//
+// The ONE derivation of the audience behind the current work, read by
+// ai-power.js (the external ceiling):
+//   owner      the owner (dashboard cookie, Bridge, an owner app-auth account,
+//              the broker), Horst and platform internals (no app context at
+//              all), and an app's own background work: cron, boot, a job with
+//              no request behind it, a fleet call the owner made or approved.
+//   user       an identified app user: acct:/user: principals, an app bot's
+//              tg:/wa: sender, any other principal string.
+//   anonymous  an app context with no identity that is not app background
+//              (a cookieless /api/app/* or /api/app/pub/* request, …).
+// Fail closed: an app context with no provable owner identity is external
+// unless its entry is one of BACKGROUND_ENTRIES.
+const AUDIENCES = ['anonymous', 'user', 'owner'];
+const BACKGROUND_ENTRIES = new Set(['cron', 'boot', 'job']);
+const rankOf = (a) => AUDIENCES.indexOf(a);
+function lowerAudience(a, b) {
+  if (!AUDIENCES.includes(b)) return a;
+  if (!AUDIENCES.includes(a)) return b;
+  return rankOf(b) < rankOf(a) ? b : a;
+}
+
+function audienceOfStore(s) {
+  if (!s) return 'owner';
+  let a;
+  if (s.edgeAudience !== undefined && AUDIENCES.includes(s.edgeAudience)) a = s.edgeAudience;
+  else if (typeof s.resolveAudience === 'function') {
+    try { s.edgeAudience = s.resolveAudience(); } catch { s.edgeAudience = 'anonymous'; }
+    if (!AUDIENCES.includes(s.edgeAudience)) s.edgeAudience = 'anonymous';
+    a = s.edgeAudience;
+  } else {
+    let p = s.principal;
+    if (p === undefined && typeof s.resolvePrincipal === 'function') {
+      try { p = s.principal = s.resolvePrincipal() || null; } catch { p = s.principal = null; }
+    }
+    if (p === 'owner' || p === 'platform') a = 'owner';
+    else if (typeof p === 'string' && p) a = 'user';
+    else a = BACKGROUND_ENTRIES.has(s.entry || s.origin) ? 'owner' : 'anonymous';
+  }
+  if (s.audienceCap) a = lowerAudience(a, s.audienceCap);
+  if (s.parentStore && s.parentStore !== s) a = lowerAudience(a, audienceOfStore(s.parentStore));
+  return a;
+}
+
+function audience() {
+  return audienceOfStore(als.getStore());
+}
+
+// Owner app-auth account, the owner cookie → owner; any other identity →
+// user; none → anonymous. Never the bot or job rules: this is a request.
+function audienceFromRequest(appName, req) {
+  if (!req) return 'anonymous';
+  const acct = req.account || req.appUser;
+  if (acct && (acct.is_owner || acct.isOwner)) return 'owner';
+  try { if (ownerCheck(req)) return 'owner'; } catch {}
+  return principalFromRequest(appName, req) ? 'user' : 'anonymous';
+}
+
 // Principal of an HTTP request into an app: app-auth account, owner, a
 // platform identity session (Bearer / ?token=), or Telegram initData.
 function principalFromRequest(appName, req) {
@@ -163,6 +238,9 @@ function middleware(appName) {
       principal: undefined,
       resolvePrincipal: () => principalFromRequest(appName, req),
       resolveSubscribed: () => subscribedFromRequest(appName, req),
+      resolveAudience: () => audienceFromRequest(appName, req),
+      entry: 'route',
+      parentStore: null,
     };
     // Kept on the request too: body parsing (express.json) hands control back
     // from a socket read whose async context predates this run(), so the
@@ -199,6 +277,7 @@ function appFromInstanceId(instanceId) {
 }
 
 module.exports = {
+  audience, audienceFromRequest, lowerAudience, AUDIENCES, BACKGROUND_ENTRIES,
   init, run, current, principal, subscribed, origin, app, caller, isUserFacing,
   principalFromRequest, subscribedFromRequest, middleware, bind,
   registerInstance, instanceInfo, unregisterInstance, appFromInstanceId,

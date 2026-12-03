@@ -1371,6 +1371,9 @@ async function sendTurnReply(chatId, text, markup, deliveries) {
 // it shows up in the Horst tab's conversation list like any other, so the
 // owner can watch or take over.
 async function chatFromApp(appName, channel, text) {
+  // A full Horst turn runs with the owner's power: never for an app user's or
+  // a visitor's work (ai-power.js); the owner's own surfaces keep it.
+  require('./ai-power').assertMay('horst.chat', { app: appName });
   const id = `app-${String(appName).replace(/[^a-z0-9_-]/gi, '')}-${String(channel || 'default').replace(/[^a-z0-9_-]/gi, '')}`.slice(0, 60);
   let conv = loadConversation(id);
   if (!conv) conv = createConversation(`${appName} chat`, id);

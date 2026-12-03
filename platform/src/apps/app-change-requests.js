@@ -360,6 +360,8 @@ function broadcast(extra) {
 // --- request -------------------------------------------------------------
 
 function request({ instanceId, to, prompt, interface: iface, capability: wantedCapability, adds: rawAdds, reason, wait: willWait }) {
+  // Never from work done for an app user or a visitor (ai-power.js).
+  try { require('./ai-power').assertMay('changeRequest'); } catch (err) { return { error: err.message }; }
   const caller = callerApp(instanceId);
   if (!caller) return { error: callerError(instanceId) };
   const from = caller.app;
@@ -552,6 +554,7 @@ function injectedMessage(rec) {
 function launch(id) {
   const rec = byId(id);
   if (!rec) return { error: 'unknown request' };
+  try { require('./ai-power').assertMay('session', { app: rec.to }); } catch (err) { return { error: err.message }; }
   if (rec.state !== 'pending' && rec.state !== 'queued') return { error: `request is ${rec.state}` };
   let started;
   try {

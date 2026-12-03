@@ -234,6 +234,8 @@ async function openSdkSession({ what, ...launch }) {
 // nothing opened (the owner declined API costs). Throws if the CLI session
 // manager is unavailable.
 async function launchChangeSession(appName, params = {}) {
+  // The one session gate (ai-power.js): never from external work.
+  require('./ai-power').assertMay('session', { app: appName });
   if (!cliSessionManager) throw new Error('CLI session manager not available');
   const appDir = path.join(appManager.APPS_DIR, appName);
   const tabId = `app-${appName}`;
@@ -1780,6 +1782,10 @@ async function handleMessage(ws, msg, bc) {
           send({ type: 'app:error', error: 'CLI session manager not available' });
           break;
         }
+        try { require('./ai-power').assertMay('session', { app: msg.name }); } catch (err) {
+          send({ type: 'app:error', error: err.message });
+          break;
+        }
         const appName = msg.name;
         const appDir = path.join(appManager.APPS_DIR, appName);
         const existingFiles = appManager.listAppFiles(appName);
@@ -2065,6 +2071,10 @@ async function handleMessage(ws, msg, bc) {
           break;
         }
         const commitAppName = msg.name;
+        try { require('./ai-power').assertMay('session', { app: commitAppName }); } catch (err) {
+          send({ type: 'app:error', error: err.message });
+          break;
+        }
         const commitTabId = `app-${commitAppName}`;
         const commitAppDir = path.join(appManager.APPS_DIR, commitAppName);
 

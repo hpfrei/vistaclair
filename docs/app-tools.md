@@ -56,8 +56,13 @@ exactly once. `callAppToolHandler` covers aiPrompt sidecars, `ctx.tools.call`,
 cron, the GUI tester and the broker's plain calls; the broker's governed-kind
 branch calls it itself. It applies the expose levels, a holder caller's scope
 (a worker's grant; `null` is an orchestrator's full union) and, for an `app`
-caller on another app, the dependency edges ("Dependencies" below); a tool's
-side-effect policy would plug in here too. A `horst` caller (an owner chat
+caller on another app, the dependency edges ("Dependencies" below). For an
+external audience (`docs/ai-read-scope.md` "Audience": an app user's or a
+visitor's work, or an AI run made for one — `caller.audience` from the tool
+token, else the run's instance record, else the current context) a caller app
+may call another app's tool whose `sideEffects` is not `none` only when that
+tool is listed in its manifest `aiExternal.tools`
+(`mcp__app-tools__<app>__<tool>`, `ai-power.js` ask `tool`). A `horst` caller (an owner chat
 turn, `docs/tool-jobs-artifacts.md` "Horst route") is platform-class for the expose levels. The caller
 (`callerRecord`: `{ type, appName, runId?, address?, workerId?, orchestrator?,
 conversationId?, chatId?, surface? }`) is recorded in the audit ring
@@ -133,8 +138,8 @@ platform union and `tools_describe`.
   `jobs.start(` and names `jobId` (`startsJob`); checked in `routes.js` even
   when it looks vendored.
 
-Not built: enforcing `sideEffects` in `authorizeToolCall`; deep (nested)
-schema checks.
+Not built: enforcing `sideEffects` in `authorizeToolCall` for the owner's
+work (only the external ceiling reads it); deep (nested) schema checks.
 
 ## Dependencies (`src/apps/app-deps.js`)
 

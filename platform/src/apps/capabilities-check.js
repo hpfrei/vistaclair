@@ -391,6 +391,18 @@ const sectionRanges = [];
   }
 }
 
+// --- manifest-key-doc: a module-owned manifest key is documented in its block --
+// The module's `manifest` keys are what an app may write at the top level of
+// manifest.json for it; the app session learns them from the sidecar only.
+for (const cap of caps) {
+  for (const k of Object.keys(cap.manifest || {})) {
+    const own = sectionRanges.filter((r) => r.key === cap.key);
+    if (!own.some((r) => r.body.includes('`' + k + '`') || r.body.includes('"' + k + '"'))) {
+      fail('manifest-key-doc', `capability "${cap.key}" owns the manifest key "${k}", but its <!-- API:SECTION key=${cap.key} --> block in prompts/_api-reference.md does not document it`);
+    }
+  }
+}
+
 // What a prompt pays for an API:DETAIL block: app-builder-prompt's detailStub
 // (the block's first heading plus a ~180-char pointer), mirrored here so the
 // size rules measure the sliced text without requiring the prompt builder.
