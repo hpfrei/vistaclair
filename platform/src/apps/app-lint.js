@@ -927,6 +927,23 @@ function lint(appDir) {
       for (const e of r.errors) add('error', 'sites', mf, 0, e);
       for (const w of r.warnings) add('warn', 'sites', mf, 0, w);
     }
+    // Outside users come through a site with the gate (docs/sites.md "Gate and
+    // pages"): a sign-in channel or a public surface without one still uses the
+    // dashboard origin's doors.
+    if (manifest && typeof manifest === 'object') {
+      const auth = manifest.auth && typeof manifest.auth === 'object' ? manifest.auth : {};
+      const channels = ['telegram', 'whatsapp', 'email'].filter((k) => auth[k]);
+      const pub = manifest.surfaces && manifest.surfaces.public;
+      const hasPublic = !!(pub && typeof pub === 'object' && Object.keys(pub).length);
+      let gated = false;
+      try { gated = Object.values(require('./sites-manifest').validateSites(manifest.sites).sites).some((x) => x.gate); } catch { /* reported above */ }
+      if ((channels.length || hasPublic) && !gated) {
+        const why = [channels.length ? `sign-in by ${channels.join(', ')} ("auth")` : null, hasPublic ? '"surfaces.public"' : null].filter(Boolean).join(' and ');
+        add('warn', 'gate-site', path.join(appDir, 'manifest.json'), 0,
+          `this app has ${why} but no site with "gate": true — outside users should come through a site on its own port: ` +
+          'add "sites": { "app": { "pages": ["app.html", "app/**"], "gate": true, "defaultPort": <port>, "access": "public", "platform": "controlled" } } (the API reference: Sites, "pages" + "gate")');
+      }
+    }
   }
 
   // ---- Access level (docs/apps.md "Access levels") ----------------

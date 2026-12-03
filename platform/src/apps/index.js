@@ -470,6 +470,7 @@ function init(options) {
     dashboardPort: require('./core-services').core.dashboardPort,
     proxyPort: require('./core-services').core.proxyPort,
     isEnabled: (n) => hostConfig.isEnabled(n),
+    authToken: options.authToken,
   });
   // Site analytics (docs/analytics.md): ingests the sites' spools, answers query/live/csv.
   require('./analytics').init({ broadcast: (m) => broadcaster.broadcast(m) });

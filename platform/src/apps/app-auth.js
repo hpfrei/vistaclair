@@ -174,7 +174,9 @@ async function accountFromIdentity(ctx, resolved) {
 
 async function mount(appRouter, ctx, manifest) {
   const auth = (manifest && manifest.auth) || {};
-  const base = ctx.basePath || `/apps/${ctx.appName}`;
+  const dashBase = ctx.basePath || `/apps/${ctx.appName}`;
+  // Through a site's gate (sites-gate.js) the app is served at the site's root.
+  const baseOf = (req) => (req && req._vcGate ? '' : dashBase);
   const sender = auth.sender || null;
   // Guard exemptions come from the manifest's surfaces declaration
   // (surfaces.public.api; legacy auth.publicRoutes is normalized in there).
@@ -224,7 +226,7 @@ async function mount(appRouter, ctx, manifest) {
     await ctx.dbQuery('INSERT INTO accounts (email, password_hash, display_name) VALUES (?,?,?)',
       [email, hash, email.split('@')[0]]);
     const acct = await findAccountByEmail(ctx, email);
-    await sendVerification(ctx, acct, sender, base, req);
+    await sendVerification(ctx, acct, sender, baseOf(req), req);
     const out = { ok: true, message: 'check_email' };
     res.json(out);
   });
@@ -239,7 +241,7 @@ async function mount(appRouter, ctx, manifest) {
     }
     await ctx.dbQuery('UPDATE accounts SET email_verified=1 WHERE id=?', [rec.account_id]);
     await ctx.dbQuery('DELETE FROM email_verifications WHERE account_id=?', [rec.account_id]);
-    res.redirect(`${base}/?verified=1`);
+    res.redirect(`${baseOf(req)}/?verified=1`);
   });
 
   // POST /api/auth/login {email,password}
@@ -315,7 +317,7 @@ async function mount(appRouter, ctx, manifest) {
     await ctx.dbQuery('UPDATE accounts SET email=?, password_hash=?, email_verified=0 WHERE id=?',
       [email, hash, acct.id]);
     const fresh = await findAccountById(ctx, acct.id);
-    await sendVerification(ctx, fresh, sender, base, req);
+    await sendVerification(ctx, fresh, sender, baseOf(req), req);
     res.json({ ok: true, message: 'check_email', account: publicAccount(fresh) });
   });
 

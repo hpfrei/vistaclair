@@ -23,8 +23,16 @@ function cspReadyEnabled(env = process.env) {
 
 function proxyToApp(req, res, port, targetPath) {
   const fwd = { ...req.headers, host: `localhost:${port}` };
-  delete fwd.cookie;
-  delete fwd.authorization;
+  // A request through a site's gate (sites-gate.js) keeps the visitor's own
+  // Authorization / cookies: the gate already removed every owner credential.
+  // The child marks such a request as an outsider's (app-runner.js); the
+  // header can only LOWER a request's power, so the child may trust it.
+  delete fwd['x-vc-gate-site'];
+  if (req._vcGate) fwd['x-vc-gate-site'] = req._vcGate.site;
+  else {
+    delete fwd.cookie;
+    delete fwd.authorization;
+  }
   // No platform credential header (x-vistaclair-internal, peer/poll secrets, ...)
   // reaches the app process. The owner decision was made by core's gate; an
   // app that must tell platform cron apart uses its own per-app cron signature

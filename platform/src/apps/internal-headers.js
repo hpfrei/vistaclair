@@ -23,9 +23,10 @@ function markOwner(req, isOwner) {
 }
 
 // Wrap core's isOwnerRequest so a request already resolved by markOwner stays
-// owner after its credential header is gone.
+// owner after its credential header is gone. A request that came through a
+// site's gate (sites-gate.js sets `_vcGate`) is never the owner.
 function ownerAware(isOwner) {
-  return (req) => (req && req._vcOwner === true) || isOwner(req);
+  return (req) => !(req && req._vcGate) && ((req && req._vcOwner === true) || isOwner(req));
 }
 
 function strip(req) {

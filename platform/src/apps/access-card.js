@@ -48,16 +48,25 @@ function protectionWhy(p) {
 }
 
 // manifest sites + the host record's port / domain (sites.js effective()).
+// A gate site (docs/sites-gate.md) also names its URL and the
+// sign-in methods (from `auth`) it offers.
 function sitesOf(manifest, effective) {
   const out = [];
+  const auth = (manifest && manifest.auth) || {};
+  const signIn = ['telegram', 'whatsapp', 'email'].filter((k) => auth[k]).map((k) => CHANNEL_WORDS[k]);
   for (const [site, def] of Object.entries((manifest && manifest.sites) || {})) {
     let eff = null;
     try { eff = effective ? effective(site) : null; } catch {}
+    const gate = eff ? !!eff.gate : !!(def && def.gate === true);
+    const domain = (eff && eff.domain) || null;
     out.push({
       site,
-      port: eff && eff.port != null ? eff.port : (def && def.port) || null,
-      domain: (eff && eff.domain) || null,
+      port: eff && eff.port != null ? eff.port : (def && (def.port || def.defaultPort)) || null,
+      domain,
       access: (def && def.access) || 'public',
+      gate,
+      url: domain ? `https://${domain}/` : null,
+      signIn: gate ? signIn : [],
     });
   }
   return out;
@@ -77,7 +86,9 @@ function waysIn({ level, channels, sites, own }) {
     ways.push({ kind: 'platform', text: 'Public pages, no login' });
   }
   for (const s of sites) {
-    ways.push({ kind: 'site', text: `Website ${s.site} on port ${s.port == null ? '?' : s.port} (${s.access || 'public'})`, domain: s.domain || null });
+    let text = `Website ${s.site} on port ${s.port == null ? '?' : s.port} (${s.access || 'public'})`;
+    if (s.gate) text += `, gate on: the app's pages and API for people who sign in${s.signIn.length ? ` (${s.signIn.join(', ')})` : ' (no sign-in method: public API only)'}`;
+    ways.push({ kind: 'site', text, domain: s.domain || null, url: s.url || null, gate: !!s.gate, signIn: s.signIn || [] });
   }
   const ports = (own && own.ports) || [];
   if (ports.length) {
@@ -190,7 +201,11 @@ function describe(key, v) {
     return w.text;
   }
   if (key === 'sites' && v && typeof v === 'object') {
-    return Object.entries(v).map(([n, d]) => `${n}${d && d.port ? ` (port ${d.port})` : ''}`).join(', ') || plain(v);
+    return Object.entries(v).map(([n, d]) => {
+      const port = d && (d.port || d.defaultPort);
+      const bits = [port ? `port ${port}` : null, d && d.gate === true ? 'gate on' : null, d && Array.isArray(d.pages) ? `pages ${d.pages.join(', ')}` : null].filter(Boolean);
+      return `${n}${bits.length ? ` (${bits.join('; ')})` : ''}`;
+    }).join(', ') || plain(v);
   }
   if (key === 'tools' && Array.isArray(v)) {
     return `${v.length} tool${v.length === 1 ? '' : 's'}: ${v.map((t) => (t && t.name) || '?').join(', ')}`;

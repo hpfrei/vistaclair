@@ -186,6 +186,7 @@ function audience() {
 function audienceFromRequest(appName, req) {
   if (!req) return 'anonymous';
   const acct = req.account || req.appUser;
+  if (req._vcGate) return principalFromRequest(appName, req) ? 'user' : 'anonymous'; // through a site's gate: never the owner
   if (acct && (acct.is_owner || acct.isOwner)) return 'owner';
   try { if (ownerCheck(req)) return 'owner'; } catch {}
   return principalFromRequest(appName, req) ? 'user' : 'anonymous';
@@ -197,7 +198,7 @@ function principalFromRequest(appName, req) {
   if (!req) return null;
   if (req.account && req.account.id != null) return `acct:${req.account.id}`;
   if (req.appUser && req.appUser.id != null) return `acct:${req.appUser.id}`;
-  try { if (ownerCheck(req)) return 'owner'; } catch {}
+  try { if (!req._vcGate && ownerCheck(req)) return 'owner'; } catch {}
   const h = String((req.headers && req.headers.authorization) || '');
   const bearer = h.startsWith('Bearer ') ? h.slice(7) : (req.query && req.query.token) || null;
   const initData = (req.headers && req.headers['x-telegram-init-data']) || (req.query && req.query.initData) || null;
@@ -215,7 +216,7 @@ function principalFromRequest(appName, req) {
 function subscribedFromRequest(appName, req) {
   if (!req) return false;
   const acct = req.account || req.appUser;
-  if (acct && (acct.is_owner || acct.isOwner)) return true;
+  if (acct && (acct.is_owner || acct.isOwner) && !req._vcGate) return true;
   return subscribedFromPrincipal(appName, principalFromRequest(appName, req));
 }
 
@@ -224,17 +225,21 @@ function subscribedFromRequest(appName, req) {
 // first spend.
 function middleware(appName) {
   return (req, res, next) => {
+    // A request through a site's gate (sites-gate.js) stays an outsider's:
+    // origin 'site' and the audience capped at 'user' (an is_owner account too).
+    const gate = req && req._vcGate ? req._vcGate : null;
     const ctx = {
       app: appName,
-      origin: 'route',
+      origin: gate ? 'site' : 'route',
       // `METHOD /path` (no query): the fleet remote origin names it.
       route: `${req.method} ${String(req.originalUrl || req.url || '').split('?')[0]}`.slice(0, 200),
       principal: undefined,
       resolvePrincipal: () => principalFromRequest(appName, req),
       resolveSubscribed: () => subscribedFromRequest(appName, req),
       resolveAudience: () => audienceFromRequest(appName, req),
-      entry: 'route',
+      entry: gate ? 'site' : 'route',
       parentStore: null,
+      ...(gate ? { site: gate.site, audienceCap: 'user' } : {}),
     };
     // Kept on the request too: body parsing (express.json) hands control back
     // from a socket read whose async context predates this run(), so the

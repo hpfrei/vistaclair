@@ -219,8 +219,16 @@ followed; `ok` means the platform's relative root 302 to the root target and a
 2xx after it, else `dns` / `unreachable` / `not-here` / `loop` (`reachable`
 for an open app, which has no redirect to recognise). On a master the pane
 lists each slave running the app with the domain it reports
-(`federation.md`). The mini-app URL never follows the domain. Tests:
+(`federation.md`). The mini-app URL never follows this domain. Tests:
 `test/access-info.test.js`.
+
+**Mini App URL.** `telegram.js` `entryUrl` / `webAppUrl` (`ctx.telegram.*`) name
+the app's **gate site** when it has one with a domain in this host's
+`.sites.json` (`gateSite`: the first site in manifest order with `gate: true`
+and a domain): `https://<domain>/<entry>` (`app.html`, else the first html of
+its `pages`) and `https://<domain>/`. Otherwise the platform public URL
+(`…/apps/<name>/app.html`), or null. A bot's menu button picks it up at the
+app's next start. Tests: `test/gate-site-surfaces.test.js`.
 
 ## Licences
 
@@ -290,5 +298,5 @@ the core dashboard page, under core's policy (`src/csp.js`): script only from
 
 ## Not built
 
-- A per-app origin for users-level apps: the Telegram Mini App URL
-  (`telegram.js` `webAppUrl` / `entryUrl`) would have to follow the app origin.
+- A per-app origin for users-level apps on the dashboard: a gate site
+  (`sites-gate.md`) is the app's own origin instead.

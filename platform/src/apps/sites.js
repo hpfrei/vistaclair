@@ -13,6 +13,7 @@ const cp = require('child_process');
 const net = require('net');
 const { validateSites, validPort, SITE_NAME_RE, BINDS, RESERVED_PORTS } = require('./sites-manifest');
 const ports = require('./sites-ports');
+const gate = require('./sites-gate');
 
 const RUNNER = path.join(__dirname, '..', '..', 'site-runner.js');
 const ANALYTICS_LIB = path.join(__dirname, '..', '..', 'site-analytics.js');
@@ -50,6 +51,8 @@ function init(o = {}) {
     // that exits takes every site with it, synchronously.
     process.on('exit', () => { for (const rt of runtimes.values()) { try { rt.child?.kill('SIGKILL'); } catch { /* gone */ } } });
   }
+  // The gate (sites-gate.js): one loopback listener for every gate site.
+  gate.start({ authToken: opts.authToken }).catch(() => { /* logged by the gate */ });
 }
 
 function broadcast(msg) { try { opts.broadcast?.(msg); } catch { /* no dashboard */ } }
@@ -184,6 +187,8 @@ function status(app, site) {
     analytics: eff ? !!eff.analytics : false,
     analyticsRawDays: eff ? eff.analyticsRawDays : null,
     analyticsMonths: eff ? eff.analyticsMonths : null,
+    gate: eff ? !!eff.gate : false,
+    pages: eff && eff.pages ? eff.pages.slice() : null,
     defaultPort: eff ? eff.defaultPort : null,
     startedAt: rt.readyAt,
     uptimeMs: rt.child && rt.readyAt ? Date.now() - rt.readyAt : 0,
@@ -264,7 +269,9 @@ function codeHash(app, site) {
   const eff = effective(app, site);
   const h = crypto.createHash('sha256');
   const dir = appDirOf(app);
-  hashDir(h, path.join(dir, path.dirname(eff.handler)));
+  if (eff.handler) hashDir(h, path.join(dir, path.dirname(eff.handler)));
+  // pages are read per request (no restart for a new app.html); the list and the gate are not
+  h.update('\0surface\0' + JSON.stringify({ gate: !!eff.gate, pages: eff.pages || null }));
   h.update('\0lock\0');
   try { h.update(fs.readFileSync(path.join(dir, 'package-lock.json'))); } catch { /* none */ }
   h.update('\0runner\0');
@@ -443,7 +450,13 @@ async function hostSettings(app, site, patch = {}) {
 }
 
 // ── start / stop ──────────────────────────────────────────────────────────
-function childEnv(app, site, eff) {
+function publicDir(app) {
+  const d = path.join(appDirOf(app), 'public');
+  try { return fs.realpathSync(d); } catch { return d; }
+}
+
+// gateKey / gateAddr: set when the site has `gate: true` (sites-gate.js).
+function childEnv(app, site, eff, { gateKey = null, gateAddr = null } = {}) {
   const env = {
     VC_SITE_APP: app,
     VC_SITE_NAME: site,
@@ -451,12 +464,20 @@ function childEnv(app, site, eff) {
     VC_SITE_OWNER: ownerId(),
     VC_SITE_PORT: String(eff.port),
     VC_SITE_BIND: eff.bind,
-    VC_SITE_HANDLER: path.join(appDirOf(app), eff.handler),
+    VC_SITE_HANDLER: eff.handler ? path.join(appDirOf(app), eff.handler) : '',
     VC_SITE_DATA: path.join(siteRoot(app, site), 'data'),
     VC_SITE_ID: idToken(app, site),
     VC_SITE_PLATFORM: eff.platform,
     NODE_ENV: 'production',
   };
+  if (eff.pages) {
+    env.VC_SITE_PAGES = JSON.stringify(eff.pages);
+    env.VC_SITE_PUBLIC = publicDir(app);
+  }
+  if (eff.gate && gateKey && gateAddr) {
+    env.VC_SITE_GATE = `${gateAddr.host}:${gateAddr.port}`;
+    env.VC_SITE_GATE_KEY = gateKey;
+  }
   if (eff.analytics) {
     env.VC_SITE_ANALYTICS = '1';
     env.VC_SITE_GEO = require('./analytics-geo').tableFile({ ensure: true });
@@ -473,7 +494,9 @@ function fenceArgs(app, site, eff) {
   return [
     '--permission',
     `--allow-fs-read=${RUNNER}`,
-    `--allow-fs-read=${path.join(dir, path.dirname(eff.handler))}`,
+    ...(eff.handler ? [`--allow-fs-read=${path.join(dir, path.dirname(eff.handler))}`] : []),
+    // pages: exactly the listed files / folders under public/, nothing else of it
+    ...(eff.pages || []).map(p => `--allow-fs-read=${path.join(publicDir(app), p.replace(/\/\*\*$/, ''))}`),
     `--allow-fs-read=${path.join(dir, 'node_modules')}`,
     `--allow-fs-read=${path.join(dir, 'package.json')}`,
     `--allow-fs-read=${root}`,
@@ -483,7 +506,7 @@ function fenceArgs(app, site, eff) {
   ];
 }
 
-function spawnRunner(rt, eff) {
+function spawnRunner(rt, eff, gateAddr) {
   const { app, site } = rt;
   fs.mkdirSync(path.join(siteRoot(app, site), 'data'), { recursive: true });
   fs.mkdirSync(snapshotsDir(app, site), { recursive: true });
@@ -491,7 +514,7 @@ function spawnRunner(rt, eff) {
   const child = cp.fork(RUNNER, [], {
     execPath: process.execPath,
     execArgv: fence || [],
-    env: childEnv(app, site, eff),
+    env: childEnv(app, site, eff, eff.gate && gateAddr ? { gateKey: gate.issue(app, site), gateAddr } : {}),
     cwd: '/',
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     serialization: 'json',
@@ -564,6 +587,7 @@ function onExit(rt, child, code, signal) {
   const wasReady = !!rt.readyAt;
   rt.child = null;
   rt.pid = null;
+  gate.revoke(rt.app, rt.site);
   clearTimeout(rt.stableTimer);
   for (const w of rt.contentWaiters.values()) w();
   rt.contentWaiters.clear();
@@ -619,7 +643,11 @@ function doStart(rt) {
     setState(rt, 'starting');
     const note = await ports.ensureFree(eff.port, { bind: eff.bind, key: rt.key, owner: ownerId(), runnerPath: RUNNER });
     if (note) pushLog(rt, 'warn', note);
-    const child = spawnRunner(rt, eff);
+    let gateAddr = null;
+    if (eff.gate) {
+      try { gateAddr = await gate.ready(); } catch (e) { pushLog(rt, 'error', `the gate is not listening (${e.message}) — /api/app answers 502`); }
+    }
+    const child = spawnRunner(rt, eff, gateAddr);
     await new Promise((resolve, reject) => {
       const t = setTimeout(() => {
         rt.onReady = rt.onStartFailed = null;

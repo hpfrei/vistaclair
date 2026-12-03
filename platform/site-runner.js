@@ -9,6 +9,12 @@
 //
 // Handler contract:  module.exports = function createSite(site) { return async (req, res) => {} }
 // (or return { request(req, res), upgrade(req, socket, head) } to take WebSocket upgrades).
+// Optional when the manifest lists `pages`.
+//
+// Order per request: /_vc/id, then (gate: true) /api/app/** and /api/auth/**
+// piped byte for byte to the dashboard's gate (sites-gate.js) with the
+// per-spawn key and the resolved client IP, then the `pages` (files under the
+// app's public/; `/` → the first html when there is no handler), then the handler.
 
 const http = require('http');
 const fs = require('fs');
@@ -29,7 +35,14 @@ const SITE = {
   analytics: E.VC_SITE_ANALYTICS === '1',   // manifest sites.<site>.analytics (docs/analytics.md)
   geo: E.VC_SITE_GEO || '',                 // the platform's country table (read-only, may not exist)
   domains: (E.VC_SITE_DOMAIN || '').split(',').filter(Boolean),
+  pages: (() => { try { const p = JSON.parse(E.VC_SITE_PAGES || 'null'); return Array.isArray(p) && p.length ? p.filter(x => typeof x === 'string') : null; } catch { return null; } })(),
+  publicDir: E.VC_SITE_PUBLIC || '',
+  gate: (() => {
+    const m = /^(127\.0\.0\.1):(\d{1,5})$/.exec(E.VC_SITE_GATE || '');
+    return m && /^[0-9a-f]{64}$/.test(E.VC_SITE_GATE_KEY || '') ? { host: m[1], port: Number(m[2]), key: E.VC_SITE_GATE_KEY } : null;
+  })(),
 };
+const GATE_RE = /^\/api\/(?:app|auth)\//;   // the same test as sites-gate.js ALLOW_RE
 const CALL_ARGS_MAX = 64 * 1024;
 const CALL_TIMEOUT_MS = 5000;
 const CALL_TIMEOUT_MAX = 30000;
@@ -137,7 +150,7 @@ function plain(res, status, text, extra) {
 // rollback switches without a restart). Refuses "..", backslashes, NUL and
 // any dot-segment (dotfiles); serves only what realpath() puts inside dir.
 // opts: { maxAge (s, default 0), immutable, cacheControl, index ('index.html' | false), fallthrough }
-function makeStatic(dirArg, opts = {}) {
+function makeStatic(dirArg, opts = {}, internal = {}) {
   const index = opts.index === undefined ? 'index.html' : opts.index;
   const cacheControl = opts.cacheControl
     || `public, max-age=${Math.max(0, Math.floor(Number(opts.maxAge) || 0))}${opts.immutable ? ', immutable' : ''}`;
@@ -155,7 +168,8 @@ function makeStatic(dirArg, opts = {}) {
     if (segs.some(s => s.startsWith('.'))) return miss(res); // dotfiles and dot-directories are never served
     let realRoot, real, st;
     try {
-      realRoot = await fs.promises.realpath(root);
+      // pages: the engine passes public/ already resolved (the fence grants only the listed files in it)
+      realRoot = internal.realRoot ? root : await fs.promises.realpath(root);
       real = await fs.promises.realpath(path.join(realRoot, rel));
     } catch { return miss(res); }
     if (real !== realRoot && !real.startsWith(realRoot + path.sep)) return plain(res, 403, 'Forbidden');
@@ -221,6 +235,71 @@ function makeStatic(dirArg, opts = {}) {
     });
     return true;
   };
+}
+
+// ── the gate (gate: true): byte for byte to the dashboard ─────────────────
+const GATE_DROP = new Set(['x-vc-gate-key', 'x-vc-client-ip', 'expect']);
+function gateHeaders(h, ip) {
+  const out = {};
+  for (const [k, v] of Object.entries(h)) if (!GATE_DROP.has(k)) out[k] = v;
+  out['x-vc-gate-key'] = SITE.gate.key;
+  if (ip) out['x-vc-client-ip'] = ip;
+  return out;
+}
+function toGate(req, res, ip) {
+  const up = http.request({ host: SITE.gate.host, port: SITE.gate.port, method: req.method, path: req.url, headers: gateHeaders(req.headers, ip) }, (pr) => {
+    res.writeHead(pr.statusCode, pr.statusMessage, pr.headers);
+    res.flushHeaders();            // an SSE stream's head goes out before its first event
+    pr.pipe(res);
+  });
+  up.on('error', () => { if (!res.headersSent) plain(res, 502, 'The app is not answering'); else res.destroy(); });
+  res.on('close', () => { if (!res.writableFinished) up.destroy(); });
+  req.pipe(up);
+}
+function upgradeToGate(req, socket, head, ip) {
+  const upstream = net.connect(SITE.gate.port, SITE.gate.host, () => {
+    let text = `${req.method} ${req.url} HTTP/1.1\r\n`;
+    for (const [k, v] of Object.entries(gateHeaders(req.headers, ip))) {
+      for (const one of Array.isArray(v) ? v : [v]) if (one !== undefined) text += `${k}: ${String(one).replace(/[\r\n]/g, ' ')}\r\n`;
+    }
+    upstream.write(text + '\r\n');
+    if (head && head.length) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  const done = () => { try { upstream.destroy(); } catch { /* */ } try { socket.destroy(); } catch { /* */ } };
+  upstream.on('error', () => { try { socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n'); } catch { /* */ } done(); });
+  socket.on('error', done);
+  upstream.on('close', done);
+  socket.on('close', done);
+}
+
+// ── pages: files under the app's public/ the manifest lists ───────────────
+function pageMatch(rel) {
+  for (const p of SITE.pages || []) {
+    if (p.endsWith('/**')) { const dir = p.slice(0, -3); if (rel === dir || rel.startsWith(dir + '/')) return p; }
+    else if (rel === p) return p;
+  }
+  return null;
+}
+const firstHtml = () => (SITE.pages || []).find(p => /\.html?$/i.test(p) && !p.endsWith('/**')) || null;
+const servePage = SITE.pages && SITE.publicDir ? makeStatic(SITE.publicDir, { cacheControl: 'no-cache' }, { realRoot: true }) : null;
+// → true when answered (a page or the `/` redirect)
+async function pages(req, res, p) {
+  if (!servePage) return false;
+  if (p === '/') {
+    if (SITE.handler) return false;          // a handler owns its own root (a landing page next to the app)
+    const first = firstHtml();
+    if (!first || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
+    const q = String(req.url || '').includes('?') ? '?' + String(req.url).split('?').slice(1).join('?') : '';
+    res.writeHead(302, { location: first + q, 'cache-control': 'no-store' });
+    res.end();
+    return true;
+  }
+  let rel;
+  try { rel = decodeURIComponent(p.slice(1)); } catch { return false; }
+  if (!pageMatch(rel)) return false;
+  return servePage(req, res);
 }
 
 // ── site.call (platform: "controlled") ──────────────────────────────────
@@ -289,7 +368,8 @@ const server = http.createServer((req, res) => {
   let facts = null;
   if (capture) { try { facts = capture.describe(req, ip); instrument(req, res, facts); } catch { facts = null; } }
   als.run({ ip, facts }, () => {
-    Promise.resolve().then(() => handler(req, res)).catch((e) => {
+    if (SITE.gate && GATE_RE.test(p)) return toGate(req, res, ip);
+    Promise.resolve().then(async () => { if (!(await pages(req, res, p))) await handler(req, res); }).catch((e) => {
       errTotal++;
       log.error(`handler error on ${req.method} ${p.slice(0, 200)}: ${e && e.message}`);
       if (!res.headersSent) plain(res, 500, 'Internal Server Error'); else res.destroy();
@@ -297,8 +377,9 @@ const server = http.createServer((req, res) => {
   });
 });
 server.on('upgrade', (req, socket, head) => {
-  if (!upgrade) { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
   const ip = clientIp(req.socket.remoteAddress, req.headers);
+  if (SITE.gate && GATE_RE.test(String(req.url || '/').split('?')[0])) return upgradeToGate(req, socket, head, ip);
+  if (!upgrade) { socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return; }
   als.run({ ip }, () => {
     Promise.resolve().then(() => upgrade(req, socket, head)).catch((e) => {
       log.error(`upgrade error on ${String(req.url || '').split('?')[0].slice(0, 200)}: ${e && e.message}`);
@@ -319,6 +400,11 @@ async function boot(init) {
   site.content = init.content || null;
   site.snapshot = init.snapshot || null;
   let created;
+  if (!SITE.handler) {
+    // a pages-only site: what is not a page (or the gate) is a 404
+    handler = async (req, res) => { plain(res, 404, 'Not found'); };
+    return listen();
+  }
   try {
     const mod = require(SITE.handler);
     const createSite = typeof mod === 'function' ? mod : (mod && typeof mod.default === 'function' ? mod.default : null);
@@ -332,6 +418,10 @@ async function boot(init) {
     handler = created.request.bind(created);
     if (typeof created.upgrade === 'function') upgrade = created.upgrade.bind(created);
   } else return fatal('handler', 'createSite(site) must return async (req, res) => {} or { request, upgrade }');
+  listen();
+}
+
+function listen() {
   server.once('error', (e) => fatal(e.code || 'listen', e.message));
   server.listen(SITE.port, SITE.bind, () => {
     send({ t: 'ready', port: server.address().port, pid: process.pid, fenced, node: process.version });

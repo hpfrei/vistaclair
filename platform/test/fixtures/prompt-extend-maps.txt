@@ -316,6 +316,29 @@ Declare it in `manifest.json`:
 
 `access` "users" / "vc" and `platform` "loose" are refused as not built yet (`npm run lint:app`).
 
+**Outside users of the app itself (a Telegram Mini App, a signed-in web app): `pages` + `gate`.**
+A site may serve the app's own front end and API instead of a handler of its own:
+
+```jsonc
+"sites": { "app": { "pages": ["app.html", "app/**"], "gate": true, "defaultPort": 8350,
+                    "access": "public", "platform": "controlled" } }
+```
+
+- `pages`: files under `public/` the site serves itself (`"app.html"`, or a folder `"app/**"`;
+  no `..`, no dotfiles, no other wildcards). With `pages`, `handler` is optional; without a
+  handler `/` redirects to the first html in `pages`. Only the listed files are readable.
+- `gate: true` (needs `"platform": "controlled"`): `/api/app/**` and `/api/auth/**` on the site
+  go, byte for byte (uploads, SSE), into your app's own routes — the same `routes.js`, the same
+  sign-in (`auth`, `ctx.identity`, app-auth's default-deny guard, `/api/app/pub/*` open). Such a
+  request is never the owner: no owner cookie or token reaches it, the owner fallback of
+  `ctx.identity.resolve` is off, its audience is at most `user`. Every other path (`/api/…`
+  owner routes included) is 404 there.
+- Front-end code uses **relative** URLs (`api/app/…`), so it works on the site's domain and in
+  the dashboard. Keep the session bearer in `localStorage` and send `Authorization: Bearer`
+  (or `X-Telegram-Init-Data`); cookies named `sid`/`token` never pass.
+- `ctx.telegram.entryUrl()` opens the gate site's domain once the owner set one in the Sites tab.
+  app-lint warns (`gate-site`) when `auth` or `surfaces.public` exist without a gate site.
+
 The handler runs in `platform/site-runner.js`, never in the dashboard, with no platform env
 (no `AUTH_TOKEN`, no provider keys). On Node ≥ 22.13 it is **fenced** (Node's permission
 model): it may read only its handler directory, the app's `node_modules`, `package.json` and

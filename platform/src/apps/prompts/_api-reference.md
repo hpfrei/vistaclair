@@ -2164,8 +2164,9 @@ runtime or theme** and has **no `Bridge`** — external CDNs (Telegram SDK, D3) 
 Keep `public/app.js` for the OWNER dashboard — it is not part of the entry surface.
 
 **2. The bot's WebApp button points at the entry page: `ctx.telegram.entryUrl()`** (returns
-`…/apps/<name>/app.html`, or `null` until a public HTTPS URL is configured in Setup — Telegram
-rejects `web_app` buttons on non-HTTPS). Never build the URL by hand and never emit a dead link:
+`https://<domain>/app.html` when the app has a site with `"gate": true` and the owner set its
+domain on this host (see Sites), else `…/apps/<name>/app.html`, or `null` until a public HTTPS
+URL is configured in Setup — Telegram rejects `web_app` buttons on non-HTTPS). Never build the URL by hand and never emit a dead link:
 ```js
 const url = ctx.telegram.entryUrl();
 await ctx.telegram.call('setChatMenuButton',
@@ -2554,6 +2555,29 @@ Declare it in `manifest.json`:
 
 `access` "users" / "vc" and `platform` "loose" are refused as not built yet (`npm run lint:app`).
 
+**Outside users of the app itself (a Telegram Mini App, a signed-in web app): `pages` + `gate`.**
+A site may serve the app's own front end and API instead of a handler of its own:
+
+```jsonc
+"sites": { "app": { "pages": ["app.html", "app/**"], "gate": true, "defaultPort": 8350,
+                    "access": "public", "platform": "controlled" } }
+```
+
+- `pages`: files under `public/` the site serves itself (`"app.html"`, or a folder `"app/**"`;
+  no `..`, no dotfiles, no other wildcards). With `pages`, `handler` is optional; without a
+  handler `/` redirects to the first html in `pages`. Only the listed files are readable.
+- `gate: true` (needs `"platform": "controlled"`): `/api/app/**` and `/api/auth/**` on the site
+  go, byte for byte (uploads, SSE), into your app's own routes — the same `routes.js`, the same
+  sign-in (`auth`, `ctx.identity`, app-auth's default-deny guard, `/api/app/pub/*` open). Such a
+  request is never the owner: no owner cookie or token reaches it, the owner fallback of
+  `ctx.identity.resolve` is off, its audience is at most `user`. Every other path (`/api/…`
+  owner routes included) is 404 there.
+- Front-end code uses **relative** URLs (`api/app/…`), so it works on the site's domain and in
+  the dashboard. Keep the session bearer in `localStorage` and send `Authorization: Bearer`
+  (or `X-Telegram-Init-Data`); cookies named `sid`/`token` never pass.
+- `ctx.telegram.entryUrl()` opens the gate site's domain once the owner set one in the Sites tab.
+  app-lint warns (`gate-site`) when `auth` or `surfaces.public` exist without a gate site.
+
 The handler runs in `platform/site-runner.js`, never in the dashboard, with no platform env
 (no `AUTH_TOKEN`, no provider keys). On Node ≥ 22.13 it is **fenced** (Node's permission
 model): it may read only its handler directory, the app's `node_modules`, `package.json` and
@@ -2741,7 +2765,7 @@ The `ctx` object provides:
 - `ctx.telegram.sendDocument({ chatId, document, filename?, contentType?, caption?, options? })` — send a file. `document` is a `Buffer` / base64 (uploaded), or an http(s) URL / `file_id` (by reference)
 - `ctx.telegram.call(method, params)` — call any Telegram Bot API method (JSON only — use `sendPhoto`/`sendDocument` to upload bytes)
 - `ctx.telegram.onUpdate(handler)` — subscribe to inbound Telegram updates (returns an unsubscribe fn)
-- `ctx.telegram.webAppUrl(opts?)` — this app's public root URL (null until a public URL is set); `ctx.telegram.entryUrl(opts?)` — the cookieless entry page (`…/app.html`) a WebApp button must open. `{ customDomain: true }` → the recorded custom domain's URL instead, when one is recorded
+- `ctx.telegram.webAppUrl(opts?)` — this app's public root URL (null until a public URL is set); `ctx.telegram.entryUrl(opts?)` — the cookieless entry page (`…/app.html`) a WebApp button must open. Both name the app's gate site (`sites.<s>.gate`) when it has a domain on this host. `{ customDomain: true }` → the recorded custom domain's URL instead, when one is recorded
 - `ctx.fleet.peers()` / `ctx.fleet.dataPublish(peer, { name, manifest, meta? })` (+ `.plan` / `.status` / `.cancel` / `.list`) / `ctx.fleet.onDataReceive(nameOrGlob, { have, receive })` — data publish of `.data/` blobs to this app on a linked slave; not in own-process apps (capability: `fleet`, flag `fleet.sync`, see Fleet)
 - `ctx.apps.access(appName)` — read-only lookup of **another** app's messaging front doors (Telegram bot + deep link, WhatsApp number + wa.me link, public URL); identity only, never tokens (capability: `apps`, see Cross-App Access Lookup)
 - `ctx.identity.resolve(req)` — authenticate a request from EITHER context → `{ userId, via, user? }` or null (see Identity & linking)
