@@ -305,6 +305,14 @@
   }
   // An inline feedback slot for a control inside markup that is re-rendered.
   function setupFbSpan(key) { return `<span class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="${escHtml(key)}"></span>`; }
+  // The block feedback slot of a re-rendered form: the shared position, above its Save row.
+  function setupFbSlot(key) { return `<div class="setup-status" data-fb-key="${escHtml(key)}"></div>`; }
+  // The one Save row of every Setup form that saves settings: right-aligned, the
+  // form's own secondary actions (Test, Remove…) on the left. The status slot
+  // (setupFbSlot or a `.setup-status` div) sits directly above it.
+  function setupSaveRow(saveHtml, leftHtml = '') {
+    return `<div class="setup-btn-row">${leftHtml}<div style="flex:1;"></div>${saveHtml}</div>`;
+  }
   function setupFbRestore(root) {
     for (const el of root.querySelectorAll('[data-fb-key]')) {
       const m = setupFbMemo.get(el.dataset.fbKey);
@@ -1735,10 +1743,9 @@
         <summary class="setup-hint" style="margin:0;cursor:pointer;">Unity Pro / Industry serial${l.serial ? ' (stored)' : ''}</summary>
         <div style="display:flex;gap:6px;margin-top:6px;align-items:center;">
           <input type="password" id="unitySerialInput" autocomplete="off" placeholder="${l.serial ? 'stored &mdash; type a new one to replace' : 'XX-XXXX-XXXX-XXXX-XXXX-XXXX'}" style="flex:1;min-width:0;">
-          <button class="setup-btn setup-btn-primary" id="unitySerialSave" disabled>Save</button>
-          ${l.serial ? '<button class="setup-btn" data-unity-licence="serialClear">Remove</button>' : ''}
-          <span id="unitySerialStatus" class="setup-status setup-fb-inline" data-fb-inline="1" data-fb-key="unitySerialStatus"></span>
         </div>
+        <div id="unitySerialStatus" class="setup-status" data-fb-key="unitySerialStatus"></div>
+        ${setupSaveRow('<button class="setup-btn setup-btn-primary" id="unitySerialSave" disabled>Save</button>', l.serial ? '<button class="setup-btn" data-unity-licence="serialClear">Remove</button>' : '')}
         <div class="setup-hint" style="margin:4px 0 0;">Kept encrypted on this server; activation uses it instead of Personal. Sign in first.</div>
       </details>`;
     return `<div class="unity-licence" style="margin-top:8px;">
@@ -2235,11 +2242,9 @@
               <textarea data-sig-html="${esc}" rows="4" style="width:100%;font-family:monospace;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px;">${escHtml(sigHtml)}</textarea>
             </label>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn setup-btn-primary" data-sig-save="${esc}" disabled>Save signature</button>
-            <span class="setup-status setup-fb-inline" data-fb-inline="1" data-sig-status="${esc}"></span>
-            <span data-sig-note="${esc}" style="font-size:11px;color:var(--text-muted);">Used on replies Horst composes for this account.</span>
-          </div>
+          <div data-sig-note="${esc}" style="font-size:11px;color:var(--text-muted);">Used on replies Horst composes for this account.</div>
+          <div class="setup-status" data-sig-status="${esc}"></div>
+          ${setupSaveRow(`<button class="setup-btn setup-btn-primary" data-sig-save="${esc}" disabled>Save signature</button>`)}
         </td></tr>
         <tr data-ai-row="${esc}" style="display:none;"><td colspan="8" style="background:var(--bg);">
           <div style="font-size:11px;color:var(--text-muted);padding:6px 0;">AI-managed: triage drafts a reply to every clean mail here that needs one and <b>sends it without your review</b> — in-thread, to the sender only, marked with the label, the footer and the headers <code>Auto-Submitted: auto-replied</code> / <code>X-AI-Generated: yes</code>. Never to your own addresses, no-reply senders, mailing lists or auto-replies. Anything outside the mode, the allowlist or the caps stays an approval card. Needs Horst's triage on.</div>
@@ -2267,11 +2272,9 @@
               <textarea data-ai-footer="${esc}" rows="4" style="width:100%;font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:4px;">${escHtml(ai.footer || '')}</textarea>
             </label>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;padding-bottom:6px;">
-            <button class="setup-btn setup-btn-primary" data-ai-save="${esc}" disabled>Save</button>
-            <span class="setup-status setup-fb-inline" data-fb-inline="1" data-ai-status="${esc}"></span>
-            <span data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</span>
-          </div>
+          <div data-ai-note="${esc}" style="font-size:11px;color:var(--text-muted);">Switching to Off stops autonomous sends at once.</div>
+          <div class="setup-status" data-ai-status="${esc}"></div>
+          ${setupSaveRow(`<button class="setup-btn setup-btn-primary" data-ai-save="${esc}" disabled>Save</button>`)}
         </td></tr>` : ''}`;
       }).join('')
       + '</tbody></table>';
@@ -2454,10 +2457,8 @@
         <span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${escHtml(c.color || '#3b82f6')};"></span>
         <span>${escHtml(c.name)}</span>${c.primary ? ' <span style="color:var(--text-muted);font-size:10px;">(primary)</span>' : ''}
       </label>`).join('')}
-      <div class="setup-btn-row" style="margin-top:6px;">
-        <button class="setup-btn setup-btn-primary" data-cal-save="${escHtml(msg.email)}" disabled>Save Selection</button>
-        <span class="setup-status setup-fb-inline" data-fb-inline="1" data-cal-status="${escHtml(msg.email)}"></span>
-      </div>
+      <div class="setup-status" data-cal-status="${escHtml(msg.email)}"></div>
+      ${setupSaveRow(`<button class="setup-btn setup-btn-primary" data-cal-save="${escHtml(msg.email)}" disabled>Save Selection</button>`)}
     </div>`;
     const mbtn = el.querySelector(`[data-cal-manage="${CSS.escape(msg.email)}"]`);
     if (mbtn) { mbtn.textContent = 'Manage'; mbtn.disabled = false; }
@@ -4027,12 +4028,8 @@
             <input type="number" id="printCap" min="0" max="1000" value="${Number(cfg.dailyPageCap) || 0}" style="display:block;margin-top:4px;padding:6px;width:120px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
           </label>
           <div class="setup-hint">Heute: ${usage || '—'}. Das Limit gilt ab Mitternacht neu.</div>
-          <div class="setup-btn-row" style="margin-top:10px;">
-            <button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Testseite drucken</button>
-            <div style="flex:1;"></div>
-            <button class="setup-btn setup-btn-primary" data-print="save" disabled>Speichern</button>
-          </div>
           <div class="setup-status" data-print-status="1"></div>
+          ${setupSaveRow('<button class="setup-btn setup-btn-primary" data-print="save" disabled>Speichern</button>', `<button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Testseite drucken</button>`)}
         </div>
         <div class="setup-section">
           <div class="setup-section-title">Letzte Druckaufträge</div>
@@ -4364,8 +4361,9 @@
             <div id="oauthSavedIndicator" style="display:none;font-size:12px;margin:-4px 0 8px;"></div>
             <div id="oauthStatus" class="setup-status"></div>
             <div class="setup-btn-row">
-              <button id="oauthSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Credentials</button>
               <button id="oauthTestBtn" class="setup-btn">Test Setup</button>
+              <div style="flex:1;"></div>
+              <button id="oauthSaveBtn" class="setup-btn setup-btn-primary" disabled>Save Credentials</button>
             </div>
             <div id="oauthTestResult"></div>
 
@@ -4657,11 +4655,14 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="translateKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Google Translate API key..." autocomplete="off">
               <button type="button" id="translateKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="translateKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
-              <button type="button" id="translateKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
             <div id="translateKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="translateKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="translateKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="translateKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="translateKeyTest" class="setup-btn">Test connection</button>
               <span class="setup-hint" style="margin:0;">Runs a live translation against Google and reports exactly what (if anything) needs fixing.</span>
@@ -4688,11 +4689,14 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="mapsKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Google Maps Platform API key..." autocomplete="off">
               <button type="button" id="mapsKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="mapsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
-              <button type="button" id="mapsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
             <div id="mapsKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="mapsKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="mapsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="mapsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="mapsKeyTest" class="setup-btn">Test connection</button>
               <span class="setup-hint" style="margin:0;">Probes the Routes, Geocoding, and Places APIs and reports per-API what (if anything) needs fixing.</span>
@@ -4727,11 +4731,14 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="braveKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Brave Search API key..." autocomplete="off">
               <button type="button" id="braveKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="braveKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
-              <button type="button" id="braveKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
             <div id="braveKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="braveKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="braveKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="braveKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="braveKeyTest" class="setup-btn">Test connection</button>
               <span class="setup-hint" style="margin:0;">Runs a live search against Brave and reports exactly what (if anything) needs fixing.</span>
@@ -4756,11 +4763,14 @@
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
               <input type="password" id="elevenlabsKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste ElevenLabs API key..." autocomplete="off">
               <button type="button" id="elevenlabsKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
-              <button type="button" id="elevenlabsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
-              <button type="button" id="elevenlabsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
             </div>
             <div id="elevenlabsKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
             <div id="elevenlabsKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="elevenlabsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="elevenlabsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
             <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="elevenlabsKeyTest" class="setup-btn">Test connection</button>
               <span class="setup-hint" style="margin:0;">Reads your ElevenLabs account (plan and character usage) and reports exactly what (if anything) needs fixing.</span>
@@ -6047,7 +6057,7 @@
         </div>
         ${facts ? `<div class="setup-hint" style="margin:4px 0 0;">${escHtml(facts)}${e?.shutdownDate ? ` · <strong>ends ${escHtml(e.shutdownDate)}</strong>` : ''}</div>` : ''}
         ${fields.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:flex-end;">${fields.join('')}</div>` : ''}
-        <div class="setup-btn-row" style="margin-top:8px;">${setupFbSpan('media:' + method)}<div style="flex:1;"></div><button type="button" class="setup-btn setup-btn-primary" data-act="save-typed" disabled>Save</button></div>
+        ${setupFbSlot('media:' + method)}${setupSaveRow('<button type="button" class="setup-btn setup-btn-primary" data-act="save-typed" disabled>Save</button>')}
         <audio data-role="sample" controls style="display:none;margin-top:8px;height:32px;"></audio>
         <div data-role="sample-status" class="setup-hint" style="margin:4px 0 0;"></div>
       </div>`;
@@ -6249,7 +6259,7 @@
     loadSessionsPane().then((sp) => {
       sp.render(body, sessionsAnswer, {
         sendWs, escHtml,
-        newReq: setupNewReq, feedback: setupFeedback, fbSpan: setupFbSpan, fbRestore: setupFbRestore,
+        newReq: setupNewReq, feedback: setupFeedback, fbSpan: setupFbSpan, fbSlot: setupFbSlot, saveRow: setupSaveRow, fbRestore: setupFbRestore,
         syncControl: setupSyncControl, revertControl: setupRevertControl, formGroup: setupFormGroup,
       });
     }, (err) => setupFeedback('sessionsPaneStatus', 'error', err.message));

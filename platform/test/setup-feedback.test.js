@@ -100,7 +100,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   const handlers = {};
   const views = {};
   const window = {
-    innerWidth: 1600, innerHeight: 900, addEventListener() {}, removeEventListener() {},
+    innerWidth: 1600, innerHeight: 900, addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
     localStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
     dashboard: {
       state: { ws: { readyState: 1 } },
@@ -113,7 +113,7 @@ function setup({ apps = [], desks = null, header = false } = {}) {
   };
   window.location = { origin: 'http://localhost:3456', search: '', href: 'http://localhost:3456/', reload() {} };
   const ctx = {
-    window, document: d, console, CSS: { escape: (s) => String(s) },
+    window, document: d, console, CSS: { escape: (s) => String(s) }, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init && init.detail; } },
     setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     requestAnimationFrame: () => 0, ResizeObserver: class { observe() {} disconnect() {} },
     location: window.location, navigator: {}, URLSearchParams,
@@ -443,4 +443,96 @@ test('shared guard: a removal with no reply turns into an error, an unanswered o
   assert.ok(/Removing/.test(text(slot)));
   t.runTimers(); // the 15 s timer
   assert.ok(/No confirmation/.test(text(slot)) && slot.classList.contains('error'));
+});
+
+// --- media defaults, Warn/Enforce, and the one Save placement ---
+const CATALOG = {
+  type: 'app:media:catalog',
+  models: [{ method: 'ai.tts', modelId: 'tts-1', label: 'TTS 1', providerLabel: 'P', usable: true, price: '', params: { params: ['speed'], speed: [0.5, 2] } }],
+  defaults: { 'ai.tts': { model: 'tts-1' } },
+  configured: {},
+};
+function openMedia() {
+  const t = openMemory();
+  t.mod.showSetup('ai-config');
+  t.send(CATALOG);
+  return t;
+}
+// The media rows use one delegated listener on #mediaDefaultsRows and the fake DOM does not bubble.
+const fire = (t, el, type, ev = {}) => t.d.getElementById('mediaDefaultsRows').dispatch(type, { ...ev, target: el });
+const mediaSet = (t) => t.sent.filter((m) => m.type === 'app:settings:set' && m.key === 'mediaDefaults').pop();
+
+test('media defaults: a typed field is dirty at once, Save / Enter sends the row, ✓ Saved after the ack', opts, () => {
+  const t = openMedia();
+  const speed = t.d.querySelector('input[data-field="speed"]');
+  const slot = t.d.querySelector('[data-fb-key="media:ai.tts"]');
+  const save = t.d.querySelector('[data-act="save-typed"]');
+  assert.ok(speed && slot && save, 'typed field, shared status slot and Save row drawn');
+  assert.notStrictEqual(save.attrs.disabled, undefined, 'clean: Save drawn disabled');
+  speed.value = '1.5';
+  fire(t, speed, 'input');
+  assert.ok(/Unsaved changes/.test(text(slot)), 'dirty mark');
+  assert.strictEqual(save.disabled, false);
+  assert.strictEqual(mediaSet(t), undefined, 'typing alone sends nothing');
+  fire(t, save, 'click');
+  const req = mediaSet(t);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(req.value)), { 'ai.tts': { speed: 1.5 } });
+  assert.ok(/Saving/.test(text(slot)));
+  t.send({ type: 'app:settings', settings: { ...SETTINGS, mediaDefaults: req.value }, ack: { reqId: req.reqId, key: req.key } });
+  assert.ok(/✓ Saved/.test(text(t.d.querySelector('[data-fb-key="media:ai.tts"]'))), 'Saved after the ack');
+});
+
+test('media defaults: a refused value shows the server text at the row and keeps the edit', opts, () => {
+  const t = openMedia();
+  const speed = t.d.querySelector('input[data-field="speed"]');
+  speed.value = '9';
+  fire(t, speed, 'input');
+  fire(t, speed, 'keydown', { key: 'Enter' }); // Enter saves
+  const req = mediaSet(t);
+  assert.ok(req, 'Enter sent it');
+  t.send({ type: 'app:settings:error', reqId: req.reqId, key: req.key, error: 'speed must be 0.5 to 2' });
+  const slot = t.d.querySelector('[data-fb-key="media:ai.tts"]');
+  assert.ok(/speed must be 0.5 to 2/.test(text(slot)) && slot.classList.contains('error'));
+  assert.strictEqual(t.d.querySelector('input[data-field="speed"]').value, '9', 'the refused value stays for correction');
+});
+
+test('Warn/Enforce: Saving… on a click, ✓ Saved when the new mode arrives, an error when nothing answers', opts, () => {
+  const t = setup({ apps: [], header: true });
+  t.mod.showSetup('tools-access');
+  t.send({ type: 'app:deps', mode: 'warn', edges: [], health: {}, agentGrants: [] });
+  const btn = t.d.querySelector('[data-dep-mode="enforce"]');
+  assert.ok(btn, 'the switch is drawn');
+  btn.click();
+  assert.ok(t.sent.some((m) => m.type === 'app:deps:setMode' && m.mode === 'enforce'));
+  assert.ok(/Saving/.test(text(t.d.querySelector('[data-fb-key="depMode"]'))));
+  t.send({ type: 'app:deps', mode: 'enforce', edges: [], health: {}, agentGrants: [] });
+  assert.ok(/✓ Saved/.test(text(t.d.querySelector('[data-fb-key="depMode"]'))));
+  // a second click that nobody answers
+  t.d.querySelector('[data-dep-mode="warn"]').click();
+  t.runTimers();
+  const slot = t.d.querySelector('[data-fb-key="depMode"]');
+  assert.ok(/No confirmation/.test(text(slot)) && slot.classList.contains('error'));
+});
+
+test('one placement: every saving form has its status slot directly above a right-aligned setup-btn-row with a setup-btn-primary Save', opts, async () => {
+  const t = openMedia();
+  t.send({ type: 'app:settings', settings: SETTINGS });
+  // Sessions
+  t.window.sessionsPane = require('../public/sessions-pane.js');
+  t.mod.showSetup('sessions');
+  t.handlers['prefs:sessions']({ type: 'prefs:sessions', ...SESSIONS });
+  await new Promise((r) => setImmediate(r));
+  const saves = t.d.body.querySelectorAll('button').filter((b) => b.classList.contains('setup-btn-primary')
+    && (/Save|Speichern/.test(String(b.textContent)) || b.dataset.spSave !== undefined));
+  assert.ok(saves.length >= 8, `found ${saves.length} Save buttons in Memory, AI config, Telegram, WhatsApp, System, Google, Sessions…`);
+  const bad = [];
+  for (const b of saves) {
+    const row = b.parentNode;
+    if (!row || !row.classList.contains('setup-btn-row')) { bad.push((b.id || b.textContent) + ': not in a setup-btn-row'); continue; }
+    const kids = row.children;
+    const spacer = kids.find((c) => c.style && c.style.flex === '1');
+    if (!spacer || kids.indexOf(spacer) > kids.indexOf(b)) bad.push((b.id || b.textContent) + ': not right-aligned (spacer before Save)');
+    if (kids[kids.length - 1] !== b) bad.push((b.id || b.textContent) + ': Save is not the last in its row');
+  }
+  assert.deepStrictEqual(bad, []);
 });
