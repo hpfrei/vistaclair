@@ -1240,6 +1240,17 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
+      // The Ports overview (docs/apps-view.md): every site port and detected own
+      // server on this host; edits go through app:site:settings above.
+      case 'app:ports:list': {
+        try {
+          send({ type: 'app:ports', ports: require('./ports-overview').overview() });
+        } catch (err) {
+          send({ type: 'app:ports', error: err.message });
+        }
+        break;
+      }
+
       // Analytics in the Sites tab: one engine, scoped to the named app; replies carry the caller's reqId.
       case 'app:analytics:call': {
         try {

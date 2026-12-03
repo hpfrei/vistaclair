@@ -184,7 +184,7 @@ const READONLY = new Set([
   'app:peer:slaveStatus', 'app:publish:preflight', 'app:publish:toolchains', 'app:publish:status',
   'app:publish:history', 'app:publish:rollbackStatus', 'app:fleet:state', 'app:fleet:data:list',
   // sites (docs/sites.md)
-  'app:sites:list', 'app:site:detail', 'app:site:checkDomain',
+  'app:sites:list', 'app:site:detail', 'app:site:checkDomain', 'app:ports:list',
   // site analytics (docs/analytics.md): reads only (query / live / csv / status); Horst has analytics_query
   'app:analytics:call',
 ]);

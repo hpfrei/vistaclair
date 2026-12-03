@@ -60,22 +60,27 @@ function belongs(pid, dir) {
   } catch { return false; }
 }
 
-// → { ports: [{ port, local }] } sorted by port; `exclude`: ports to leave out
-// (an app's declared sites are listed on their own).
-function scan(appDir, { exclude = [] } = {}) {
-  const dir = (() => { try { return fs.realpathSync(appDir); } catch { return path.resolve(appDir); } })();
-  const out = new Map();
-  if (process.platform !== 'linux') return { ports: [] };
+// One pass over /proc for several app directories at once.
+//   dirs     [appDir]; `exclude` { appDir: [ports] } leaves ports out per app
+//            (an app's declared sites are listed on their own)
+// → Map(appDir → { ports: [{ port, local }] }) sorted by port. A process whose
+// cwd or command line is inside two of the dirs counts for both.
+function scanAll(dirs, { exclude = {} } = {}) {
+  const real = new Map(dirs.map((d) => [d, (() => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } })()]));
+  const found = new Map(dirs.map((d) => [d, new Map()]));
+  const result = () => new Map(dirs.map((d) => [d, { ports: [...found.get(d).values()].sort((a, b) => a.port - b.port) }]));
+  if (process.platform !== 'linux' || !dirs.length) return result();
   const started = Date.now();
   let listening;
-  try { listening = listenSockets(); } catch { return { ports: [] }; }
-  if (!listening.size) return { ports: [] };
+  try { listening = listenSockets(); } catch { return result(); }
+  if (!listening.size) return result();
   let pids = [];
-  try { pids = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)); } catch { return { ports: [] }; }
+  try { pids = fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n)); } catch { return result(); }
   for (const pid of pids) {
     if (Number(pid) === process.pid) continue;
     if (Date.now() - started > BUDGET_MS) break;
-    if (!belongs(pid, dir)) continue;
+    const mine = dirs.filter((d) => belongs(pid, real.get(d)));
+    if (!mine.length) continue;
     let fds = [];
     try { fds = fs.readdirSync(`/proc/${pid}/fd`); } catch { continue; }
     for (const fd of fds) {
@@ -83,13 +88,20 @@ function scan(appDir, { exclude = [] } = {}) {
       try { link = fs.readlinkSync(`/proc/${pid}/fd/${fd}`); } catch { continue; }
       const m = /^socket:\[(\d+)\]$/.exec(link);
       const hit = m && listening.get(m[1]);
-      if (hit && !exclude.includes(hit.port)) {
-        const prev = out.get(hit.port);
-        out.set(hit.port, { port: hit.port, local: prev ? prev.local && hit.local : hit.local });
+      if (!hit) continue;
+      for (const d of mine) {
+        if ((exclude[d] || []).includes(hit.port)) continue;
+        const prev = found.get(d).get(hit.port);
+        found.get(d).set(hit.port, { port: hit.port, local: prev ? prev.local && hit.local : hit.local });
       }
     }
   }
-  return { ports: [...out.values()].sort((a, b) => a.port - b.port) };
+  return result();
+}
+
+// → { ports: [{ port, local }] } sorted by port; `exclude`: ports to leave out.
+function scan(appDir, { exclude = [] } = {}) {
+  return scanAll([appDir], { exclude: { [appDir]: exclude } }).get(appDir);
 }
 
 // Cached scan; never throws.
@@ -104,7 +116,18 @@ function forApp(appDir, opts = {}) {
   return value;
 }
 
-function invalidate() { cache.clear(); }
+// Cached scanAll for the whole host (the Ports overview); never throws.
+const allCache = { key: '', at: 0, value: new Map() };
+function forAll(dirs, opts = {}) {
+  const key = JSON.stringify([dirs, opts.exclude || {}]);
+  if (allCache.key === key && Date.now() - allCache.at < CACHE_MS) return allCache.value;
+  let value = new Map();
+  try { value = scanAll(dirs, opts); } catch {}
+  allCache.key = key; allCache.at = Date.now(); allCache.value = value;
+  return value;
+}
+
+function invalidate() { cache.clear(); allCache.key = ''; }
 
 // [8443, 8444, 8445, 8446, 8447, 9000] → "8443–8447, 9000"
 function portsText(ports) {
@@ -119,4 +142,4 @@ function portsText(ports) {
   return parts.join(', ');
 }
 
-module.exports = { forApp, scan, invalidate, portsText, listenSockets, parseAddr };
+module.exports = { forApp, forAll, scan, scanAll, invalidate, portsText, listenSockets, parseAddr };

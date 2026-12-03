@@ -922,7 +922,7 @@ async function ownerAction(action, app, site, args = {}) {
 }
 
 module.exports = {
-  ownerAction, autostartApp,
+  ownerAction, autostartApp, reservedPorts,
   init, onEvent,
   list, status, crashes, logs, effective, declared,
   start, stop, restart, autostartAll, stopApp, removeApp, stopAll, afterCodeSwap,

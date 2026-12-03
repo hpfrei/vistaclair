@@ -225,6 +225,7 @@
   }
 
   const apps = {
+    ports: null,   // app:ports (ports-overview.js): { rows, reserved, host, at }
     list: [],
     env: null,
     activeTab: 'grid',
@@ -926,6 +927,7 @@
       <i class="vc-strip-div"></i>
       <div class="vc-strip-actions">
         <button class="vc-btn" ${vcAct.attrs('click', 'appsModule.openToolsOverview', [])} title="Every tool the platform exposes, and who may call it">&#9874; Tools</button>
+        <button class="vc-btn" ${vcAct.attrs('click', 'appsModule.openPorts', [])} title="Every port the apps on this host use; website ports are editable">&#8646; Ports</button>
         <button class="vc-btn" ${vcAct.attrs('click', 'spendAdmin.showOverview', [])} title="Spend overview: limits, ledgers and unit prices of every app">&cent; Spend</button>
         <button class="vc-btn" ${vcAct.attrs('click', 'appsModule.openHelp', [])} title="Help">?</button>
         <button class="vc-btn primary" ${vcAct.attrs('click', 'appsModule.showCreate', [])}>+ New app</button>
@@ -1373,7 +1375,107 @@
     return showConfirm('Also stop its sites?', { confirmLabel: 'Stop sites too', cancelLabel: 'Keep sites running' });
   }
 
-  const APPS_COLS = 11;
+  const APPS_COLS = 12;
+
+  // --- Ports (docs/apps-view.md "Ports"): the column and the view, one data call (app:ports:list) ---
+  const portsLib = () => window.appsPorts;
+  const portAttrs = (app) => vcAct.attrs('click', 'appsModule.openPorts', [app], { stop: true });
+  function portsCell(name) {
+    const lib = portsLib();
+    if (!lib || !apps.ports) return '';
+    return lib.cellHtml(lib.byApp(apps.ports.rows).get(name), name, portAttrs);
+  }
+  let portsView = null;   // { overlay, close, focus }
+  let portsTimer = null;
+  function schedulePortsRefresh() {
+    if (portsTimer) return;
+    portsTimer = setTimeout(() => { portsTimer = null; sendWs({ type: 'app:ports:list' }); }, 600);
+  }
+  function onPorts(msg) {
+    if (msg.error || !msg.ports) return;
+    const same = apps.ports && JSON.stringify(apps.ports.rows) === JSON.stringify(msg.ports.rows);
+    apps.ports = msg.ports;
+    if (same) return;
+    if (document.querySelector('#view-apps .apps-table-wrap')) refreshTable();
+    if (portsView && !portsView.editing()) renderPortsView();
+  }
+  const portsAct = (app, kind) => vcAct.attrs('click', 'appsModule.openPortsApp', [app, kind], { stop: true });
+  function renderPortsView() {
+    const lib = portsLib();
+    if (!portsView || !lib) return;
+    const host = portsView.overlay.querySelector('[data-pv-body]');
+    const rows = apps.ports ? apps.ports.rows : null;
+    host.innerHTML = rows ? lib.viewHtml(rows, { act: portsAct, focus: portsView.focus }) : '<div class="vc-hint">Loading&hellip;</div>';
+    const sub = portsView.overlay.querySelector('[data-pv-sub]');
+    if (sub && apps.ports) sub.textContent = `${apps.ports.host} \u00b7 reserved: ${apps.ports.reserved.join(', ') || 'none'} \u00b7 website rows are editable, own servers belong to the app`;
+    for (const tr of host.querySelectorAll('tr.pv-row.site')) {
+      const note = portsView.notes.get(`${tr.dataset.pvApp}/${tr.dataset.pvSite}`);
+      const el = tr.nextElementSibling?.querySelector('[data-pv-msg]');
+      if (note && el) { el.textContent = note.text; el.classList.toggle('warn', !!note.bad); }
+    }
+    const f = host.querySelector('.is-focus');
+    if (f && portsView.scrolled !== portsView.focus) { f.scrollIntoView({ block: 'center' }); portsView.scrolled = portsView.focus; }
+  }
+  function openPorts(app) {
+    if (portsView) { portsView.focus = app || null; renderPortsView(); sendWs({ type: 'app:ports:list' }); return; }
+    const { overlay, close } = openConsole('app-ports-modal', `<div class="vc-console cfg ports"><i class="vc-tick"></i>
+      <div class="vc-chead">
+        <div><div class="vc-eyebrow">apps &middot; ports</div><h3>Ports on this host</h3><div class="vc-sub" data-pv-sub></div></div>
+        <button class="vc-close" aria-label="Close">${VC_X}</button>
+      </div>
+      <div class="vc-cbody"><div class="vc-main" data-pv-body></div></div>
+    </div>`, () => { portsView = null; });
+    portsView = {
+      overlay, close, focus: app || null, scrolled: null, notes: new Map(),
+      // a row whose input has focus or a pending message is not re-rendered under the owner's hands
+      editing: () => !!overlay.querySelector('.pv-row input:focus, .pv-row select:focus'),
+    };
+    overlay.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pv-act="save"]');
+      if (btn) savePortRow(btn.closest('tr.pv-row'));
+    });
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.closest('tr.pv-row.site') && e.target.matches('input')) savePortRow(e.target.closest('tr.pv-row'));
+    });
+    renderPortsView();
+    sendWs({ type: 'app:ports:list' });
+  }
+  function openPortsApp(app, kind) {
+    if (portsView) portsView.close();
+    openAppSettings(app, kind === 'settings' ? 'sites' : 'access');
+  }
+  const portsPending = new Map();   // reqId → { tr, btn }
+  let portsSeq = 0;
+  function savePortRow(tr) {
+    const lib = portsLib();
+    if (!tr || !apps.ports) return;
+    const app = tr.dataset.pvApp, site = tr.dataset.pvSite;
+    const row = apps.ports.rows.find((r) => r.kind === 'site' && r.app === app && r.site === site);
+    const msgEl = tr.nextElementSibling?.querySelector('[data-pv-msg]');
+    if (!row || !msgEl) return;
+    const val = (k) => tr.querySelector(`[data-pv-f="${k}"]`).value;
+    const patch = lib.patchOf(row, { port: val('port'), bind: val('bind'), domain: val('domain') });
+    if (!Object.keys(patch).length) { msgEl.textContent = 'No changes.'; return; }
+    const btn = tr.querySelector('[data-pv-act="save"]');
+    const reqId = 'pv' + (++portsSeq);
+    portsPending.set(reqId, { msgEl, btn, key: `${app}/${site}` });
+    btn.disabled = true;
+    msgEl.textContent = 'Saving\u2026';
+    sendWs({ type: 'app:site:settings', name: app, site, patch, reqId });
+  }
+  // The existing path's answer: its error text is shown as is.
+  function portsOnResult(msg) {
+    const p = portsPending.get(msg.reqId);
+    if (!p) return;
+    portsPending.delete(msg.reqId);
+    p.btn.disabled = false;
+    const note = msg.error ? { text: msg.error, bad: true } : { text: 'Saved.', bad: false };
+    if (portsView) portsView.notes.set(p.key, note);
+    p.msgEl.textContent = note.text;
+    p.msgEl.classList.toggle('warn', note.bad);
+    if (msg.error) return;
+    sendWs({ type: 'app:ports:list' });
+  }
 
   function renderAppRow(app) {
     const n = escHtml(app.name);
@@ -1389,6 +1491,7 @@
       <td class="c-rt"><span class="vc-rt${own ? ' own' : ''}" title="${own ? 'Runs in its own process (crash and blocking containment)' : 'Runs inside the dashboard process'}">${rtLabel}</span></td>
       <td class="c-status"><div class="apps-status-cell">${renderCardTele(app, sc)}${fix}</div></td>
       ${renderRowMetrics(app)}
+      <td class="c-ports">${portsCell(app.name)}</td>
       <td class="c-slaves">${renderSlaveCell(app.name)}</td>
       <td class="c-actions">${renderRowActions(app)}</td>
       <td class="c-gear"><button class="apps-gear" ${vcAct.attrs('click', 'appsModule.openAppSettings', [n], { stop: true })} title="Settings and more actions">&#9881;</button></td>
@@ -1406,6 +1509,7 @@
       <td class="c-rt"><span class="vc-rt">built-in</span></td>
       <td class="c-status"><div class="apps-status-cell"><div class="vc-tele" id="horstCardStatus">&hellip;</div></div></td>
       <td class="c-num is-empty"></td><td class="c-num is-empty"></td><td class="c-num is-empty"></td><td class="c-num is-empty"></td>
+      <td class="c-ports"></td>
       <td class="c-slaves"></td>
       <td class="c-actions"><div class="apps-acts">${ph}<button class="go" ${vcAct.attrs('click', 'horstModule.open', [], { stop: true })} title="Open Horst">Chat &#8599;</button>${ph}${ph}</div></td>
       <td class="c-gear"></td>
@@ -1451,6 +1555,7 @@
       ${sortTh('db', 'DB', 'c-num')}
       ${sortTh('spend', 'Spend', 'c-num', 'Sort by spend today')}
       ${sortTh('errors', 'Errors', 'c-num', 'Sort by runtime error count')}
+      <th class="c-ports" title="Ports this app uses on this host: websites (with the site name) and own servers. Click to open the Ports view">Ports</th>
       <th class="c-slaves" title="One dot per linked slave: green current · amber behind or unhealthy · hollow not published · dim offline">Slaves</th>
       <th class="c-actions">Actions</th>
       <th class="c-gear"></th>
@@ -6104,6 +6209,7 @@
         apps.list = msg.apps || [];
         refreshGrid();
         sendWs({ type: 'app:grid:meta' });
+        sendWs({ type: 'app:ports:list' });
         break;
       case 'app:grid:meta':
         apps.meta = {
@@ -6129,10 +6235,15 @@
       case 'app:domainCheck':
         if (apps._onDomainCheck) { apps._onDomainCheck(msg); }
         break;
+      case 'app:ports':
+        onPorts(msg);
+        break;
       case 'app:site:result':
       case 'app:site':
       case 'app:site:log':
         if (apps._onSiteMsg) { apps._onSiteMsg(msg); }
+        if (msg.type === 'app:site:result') portsOnResult(msg);
+        else if (msg.type === 'app:site') schedulePortsRefresh();
         break;
       case 'app:analytics:result':
       case 'app:analytics':
@@ -8799,6 +8910,8 @@
     toggleGroup,
     setSort,
     openAppSettings,
+    openPorts,
+    openPortsApp,
     stopAppConfirm,
     showSetup,
     ensureSetup,
