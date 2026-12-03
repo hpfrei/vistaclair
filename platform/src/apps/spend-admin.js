@@ -17,7 +17,18 @@ function appDir(name) { return path.join(appManager.APPS_DIR, name); }
 function modePayload() {
   const d = deploymentMode.detect();
   const host = spendPolicy.loadHost();
-  return { mode: d.mode, auto: d.auto, reason: d.reason, override: d.override, enforce: d.enforce, reviewNotice: !!host.reviewNotice };
+  // Apps that override the server default in their cogwheel (deployment-mode.appOverride).
+  const overrides = [];
+  for (const a of appManager.list()) {
+    const o = a && deploymentMode.appOverride(a.name);
+    if (o === 'local' || o === 'deployed') overrides.push({ app: a.name, mode: o });
+  }
+  return {
+    mode: d.mode, auto: d.auto, reason: d.reason, override: d.override, enforce: d.enforce,
+    // What the server default means for an app that has no override of its own.
+    hostProtected: d.mode === 'deployed' && d.enforce !== false,
+    overrides, reviewNotice: !!host.reviewNotice,
+  };
 }
 
 // The capability rows of the permissions grid: what the manifest ADVERTISES

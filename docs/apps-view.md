@@ -42,7 +42,8 @@ a reload loses nothing. Only collapse and sort are client-side, in
   - Tests: `platform/test/app-desk-pairing.test.js`.
 - **Strip** (`renderStrip`): fleet readout, search (`/`), the group filter
   (All · Attention · Running · Stopped · Standalone, with counts), Tools,
-  Spend, ?, + New app.
+  Spend, ?, + New app. The protection pill and its modal sit in the dashboard header
+  (`docs/spend.md` "Dashboard").
 - **Table** (`renderTable`): Horst pinned on top (`#horstCardStatus`, filled
   by `horstModule.fillCardStatus`), then groups by `groupOf(app)`:
 
