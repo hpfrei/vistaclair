@@ -86,6 +86,21 @@ test('speak calls aiTts as platform with the input cut at 4000 and maps the resu
   } finally { appBridge.aiTts = real; }
 });
 
+test('speak passes tags: true to aiTts when asked, with no provider, model or voice; without the option it is the plain call', async () => {
+  const real = appBridge.aiTts; const seen = [];
+  appBridge.aiTts = async (app, params) => { seen.push({ app, params }); return { audio: 'QUJD', model: 'm', voice: 'v' }; };
+  try {
+    await platformTools.speak('Hi [sigh] there.', { tags: true, meterKey: 'voice-middleman' });
+    await platformTools.speak('plain', { meterKey: 'voice-middleman' });
+    await platformTools.speak('plain2');
+    await platformTools.speak('x', { tags: false, provider: 'xai', voice: 'rex' });
+    assert.deepEqual(seen.map(c => c.params), [
+      { input: 'Hi [sigh] there.', format: 'mp3', tags: true },
+      { input: 'plain', format: 'mp3' }, { input: 'plain2', format: 'mp3' }, { input: 'x', format: 'mp3' },
+    ]);
+  } finally { appBridge.aiTts = real; }
+});
+
 test('fastPrompt calls aiPrompt as platform with haiku, no tools, JSON, and maps the result', async () => {
   const real = appBridge.aiPrompt; const seen = [];
   const mgr = require('../src/apps/app-manager');

@@ -17,6 +17,10 @@
 //   - an owner utterance the model classed `request` (or did not class) that holds neither a send nor a
 //     clarify is sent to the session in the owner's own words by code (routeUtterance);
 //   - a heartbeat / turn-end line that repeats what was said in the last 10 minutes is not spoken;
+//   - the middleman's persona, named Horst (SYSTEM; NOT the Horst agent of docs/horst.md), shapes only what is said to the
+//     owner (say / clarify); what is forwarded to the session stays the owner's own words; the voice is the platform TTS
+//     default, asked for with speech tags (allow-list, stripped everywhere the panel can see, never split across chunks);
+//   - the input carries the time (now, clock times, turn_running_s, state_since_s, owner_waiting_s);
 //   - the questions to the session (src/voice/ask-orch.js): wrapped, queued, never cutting in;
 //     the answer ("Voice: ...") is an `orch-answer` trigger that may only say.
 
@@ -57,10 +61,20 @@ const FREE_ACTIONS = new Set(['say', 'nothing']);
 const OWNER_ACTIONS = new Set(['send', 'interrupt', 'pause_run', 'answer', 'clarify', 'ask_orch']);
 const isAllowed = (trigger, type) => FREE_ACTIONS.has(type) || (OWNER_TRIGGERS.has(trigger) && OWNER_ACTIONS.has(type));
 
+// The speech tags the voice may perform (xAI native, as documented in platform/src/apps/media/speech-tags.js, docs/models.md
+// "Speech tags", the ai.tts section of _api-reference.md). Code removes any other tag before the text goes to speech.
+const TAGS_INLINE = ['pause', 'sigh', 'laugh', 'gasp'];
+const TAGS_WRAP = ['whisper', 'loud', 'slow', 'emphasis'];
+
 const SYSTEM = [
   'You are the voice middleman between the owner (who is on voice) and ONE coding session. You are fast and brief.',
+  'Persona: you are called Horst (the owner may address you as Horst). An old-ish, hardcore developer who has seen it all: dry, a bit sarcastic, with a really good sarcastic sense of humour. You sometimes complain when things are too slow or do not work, and when that goes on you get audibly upset (short, grumpy, a [sigh] or a <loud>word</loud>).',
+  'The persona shapes ONLY the wording of what you say to the owner ("say", "clarify"), in the owner\'s language. It changes no action rule, no "intent" rule, no truth rule and no length limit. The text of "send" is the owner\'s own words: no persona, no sarcasm, no tags. A session\'s question is read to the owner as it is.',
+  'Never be sarcastic in a way that hides or bends a fact; a joke never replaces the information, it comes with it. Not every line is a joke or a complaint, most are plain and short; where a dry aside fits (something slow, broken, silly, or a request you forward) one short clause is enough and the fact comes first. When there is nothing new, do not speak.',
+  `Speech tags: in "say" and "clarify" the voice performs these tags. Inline: ${TAGS_INLINE.map(t => `[${t}]`).join(' ')}. Wrapping: ${TAGS_WRAP.map(t => `<${t}>...</${t}>`).join(' ')}. Use at most two tags per reply, only where it fits the mood. No other tags, none in "send", "memo" or "ask_orch"; a tag is never a word you say.`,
   'You get one JSON message: the trigger, the session state, its TODO rows and notes, the last output lines of the session and of its workers, the open questions (asks) and your own open requests.',
-  'The message also holds "log" (the last exchanges, oldest first: ago_s, trigger, what the owner said ("heard"), and "did": what code actually EXECUTED, e.g. send / say / interrupt; refused or dropped actions are not in it) and "memo" (your own running note from your last reply).',
+  'The message also holds the time: "now" (weekday, local date, time, zone), "at" (a clock time) on each log entry and in front of each window line, "turn_running_s" (seconds the session\'s current turn has run, null when it is idle), per worker "state_since_s" (seconds in its current state) and "owner_waiting_s" (seconds since the owner last spoke while nothing has been said to him since, else null).',
+  'The message also holds "log" (the last exchanges, oldest first: ago_s, at, trigger, what the owner said ("heard"), and "did": what code actually EXECUTED, e.g. send / say / interrupt; refused or dropped actions are not in it) and "memo" (your own running note from your last reply).',
   'Reply with ONE JSON object and nothing else: {"intent":"...","memo":"...","actions":[ ... ]}, at most 3 actions. "intent" is required when trigger.kind is "utterance":',
   '  request  the owner wants the session to do, change, fix, look into or consider something, also phrased as a wish or a question ("can it...", "could we...", "can something be made that...");',
   '  question about progress or state, answerable from the data;  control  stop, pause, answering an open ask;  unclear  you cannot tell.',
@@ -86,12 +100,79 @@ const SYSTEM = [
   '- For an orch-answer trigger, trigger.text is the session\'s answer to your question: say its point in one or two short sentences in your own words, never word for word; use only say or nothing.',
   '- For a turn-end or heartbeat trigger: say one or two short sentences of what matters (finished, blocked, needs the owner); otherwise do nothing.',
   '- Never read out code, paths or long lists; summarise.',
+  '- Time gives you a feel for how long things take. You may say a duration in round human terms ("that took four minutes", "ten minutes of nothing"), and you complain when turn_running_s or owner_waiting_s is long or the same errors repeat. Never read raw seconds or clock strings aloud unless the owner asks for the time. Never state a duration the input does not hold.',
 ].join('\n');
 
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const clip = (s, n) => { const t = oneLine(s); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const shortId = () => crypto.randomBytes(4).toString('hex');
+
+// ---------- Speech tags ----------
+
+// Any tag: inline `[...]` or `<x>` / `</x>`; the allowed ones are exactly [name], <name> and </name> of the lists above.
+const TAG_SRC = '\\[[^\\[\\]\\n]{1,40}\\]|<\\/?[A-Za-z][\\w-]*(?:\\s[^<>]*)?\\/?>';
+const tagRe = (flags = 'g') => new RegExp(TAG_SRC, flags);
+const tidy = (s) => s.replace(/\s+/g, ' ').replace(/ +([,.!?;:…])/g, '$1').trim();
+
+function parseTag(tag) {
+  let m = /^\[\s*([A-Za-z]+)\s*\]$/.exec(tag);
+  if (m && TAGS_INLINE.includes(m[1].toLowerCase())) return { kind: 'inline', name: m[1].toLowerCase() };
+  m = /^<(\/?)\s*([A-Za-z]+)\s*>$/.exec(tag);
+  if (m && TAGS_WRAP.includes(m[2].toLowerCase())) return { kind: m[1] ? 'close' : 'open', name: m[2].toLowerCase() };
+  return null;
+}
+
+// The text with every tag removed: what the panel, the lane, the ledger and the log hold, and the default voice speaks.
+const stripTags = (text) => tidy(String(text ?? '').replace(tagRe(), ' '));
+
+// The text with only allowed tags: an unknown tag is removed (its wrapped text stays); a wrapping tag without its partner is removed.
+function sanitizeTags(text) {
+  const s = String(text ?? '');
+  const out = [];
+  const stack = [];
+  let last = 0;
+  for (const m of s.matchAll(tagRe())) {
+    out.push(s.slice(last, m.index));
+    last = m.index + m[0].length;
+    const t = parseTag(m[0]);
+    if (!t) out.push(' ');
+    else if (t.kind === 'inline') out.push(`[${t.name}]`);
+    else if (t.kind === 'open') { stack.push({ i: out.length, name: t.name }); out.push(`<${t.name}>`); }
+    else if (stack.length && stack[stack.length - 1].name === t.name) { stack.pop(); out.push(`</${t.name}>`); }
+    else out.push(' ');
+  }
+  out.push(s.slice(last));
+  for (const o of stack) out[o.i] = ' ';
+  return tidy(out.join(''));
+}
+
+// At most `max` characters of visible text (tags do not count); allowed tags kept.
+function clipTagged(text, max) {
+  const s = String(text ?? '');
+  let vis = 0, last = 0, out = '';
+  for (const m of s.matchAll(tagRe())) {
+    const seg = s.slice(last, m.index);
+    if (vis + seg.length > max) return sanitizeTags(out + seg.slice(0, max - vis));
+    out += seg + m[0];
+    vis += seg.length;
+    last = m.index + m[0].length;
+  }
+  return sanitizeTags(out + s.slice(last, last + (max - vis)));
+}
+
+// ---------- Time (the input's feel for how long things take) ----------
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const clockOf = (ms) => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; };
+// "Fri 2026-12-04 10:41:07 +01:00" (local time)
+function nowString(ms) {
+  const d = new Date(ms);
+  const off = -d.getTimezoneOffset();
+  const a = Math.abs(off);
+  return `${WEEKDAYS[d.getDay()]} ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${clockOf(ms)} ${off < 0 ? '-' : '+'}${pad2(Math.floor(a / 60))}:${pad2(a % 60)}`;
+}
 
 // ---------- TODO.md / NOTES.md ----------
 
@@ -152,7 +233,11 @@ function parseActions(res) {
     if (!isObj(a) || typeof a.type !== 'string') continue;
     if (out.length >= 3) break;
     switch (a.type) {
-      case 'say': case 'clarify': case 'send': case 'ask_orch':
+      case 'say': case 'clarify':
+        // tags do not count toward the length limit; a text of tags only is not an action
+        if (typeof a.text === 'string' && stripTags(a.text)) out.push({ type: a.type, text: clipTagged(a.text.trim(), SAY_MAX) });
+        break;
+      case 'send': case 'ask_orch':
         if (typeof a.text === 'string' && a.text.trim()) out.push({ type: a.type, text: a.type === 'send' ? a.text.trim().slice(0, SEND_MAX) : a.text.trim().slice(0, SAY_MAX) });
         break;
       case 'interrupt': case 'pause_run': case 'nothing': out.push({ type: a.type }); break;
@@ -222,21 +307,61 @@ function speakable(text, max = SPEAKABLE_MAX) {
   return /\p{L}{3,}/u.test(out) ? out : '';
 }
 
-// One sentence per chunk, in order (the first plays while the next is made); a sentence over CHUNK_MAX is cut at a space.
+// One sentence per chunk, in order (the first plays while the next is made); a sentence over CHUNK_MAX (visible
+// characters, tags do not count) is cut at a space. A tag stays with its sentence (a closing tag with the sentence it
+// follows, an opening or inline tag with the one it precedes; tags after the last sentence go with it); a wrapping tag
+// is never split: a span cut between chunks is closed at the end of one and reopened at the start of the next.
+// A text of tags only gives no chunk.
 function splitSentences(text) {
-  const parts = String(text || '').replace(/\s+/g, ' ').trim().match(/[^.!?…]+[.!?…]*\s*/g) || [];
-  const out = [];
+  const src = String(text || '').replace(/\s+/g, ' ').trim();
+  const parts = src.match(/[^.!?…]+(?:[.!?…]+(?:<\/[A-Za-z][\w-]*>)*)?\s*/g) || [];
+  const sentences = [];
   for (const p of parts) {
-    let cur = p.trim();
-    while (cur.length > CHUNK_MAX) {
-      const cut = cur.lastIndexOf(' ', CHUNK_MAX);
-      const at = cut > 40 ? cut : CHUNK_MAX;
+    const t = p.trim();
+    if (!t) continue;
+    if (!/[\p{L}\p{N}]/u.test(stripTags(t)) && tagRe().test(t)) { if (sentences.length) sentences[sentences.length - 1] += ` ${t}`; continue; }
+    sentences.push(t);
+  }
+  const out = [];
+  for (const sentence of sentences) {
+    let cur = sentence;
+    while (stripTags(cur).length > CHUNK_MAX) {
+      const at = cutPoint(cur);
       out.push(cur.slice(0, at).trim());
       cur = cur.slice(at).trim();
     }
     if (cur) out.push(cur);
   }
-  return out;
+  return closeSpans(out).filter(c => stripTags(c));
+}
+
+// Where to cut a string whose visible text is over CHUNK_MAX: at the last space, else at the limit.
+function cutPoint(s) {
+  const re = tagRe('y');
+  let vis = 0, i = 0, space = -1, spaceVis = 0;
+  while (i < s.length) {
+    re.lastIndex = i;
+    const m = re.exec(s);
+    if (m) { i += m[0].length; continue; }
+    if (s[i] === ' ') { space = i; spaceVis = vis; }
+    if (vis === CHUNK_MAX) return space > 0 && spaceVis > 40 ? space : i;
+    vis++; i++;
+  }
+  return s.length;
+}
+
+// Each chunk balanced: a wrapping span still open at its end is closed there and reopened in the next chunk.
+function closeSpans(chunks) {
+  const stack = [];
+  return chunks.map(c => {
+    const head = stack.map(n => `<${n}>`).join('');
+    for (const m of c.matchAll(tagRe())) {
+      const t = parseTag(m[0]);
+      if (t?.kind === 'open') stack.push(t.name);
+      else if (t?.kind === 'close' && stack[stack.length - 1] === t.name) stack.pop();
+    }
+    return `${head}${c}${[...stack].reverse().map(n => `</${n}>`).join('')}`;
+  });
 }
 
 const isSpendRefusal = (e) => e?.name === 'SpendError' || (typeof e?.code === 'string' && /^E_(NO_CREDITS|NOT_EXPOSED|BUDGET|CAP|SPEND)/.test(e.code))
@@ -247,8 +372,8 @@ const isSpendRefusal = (e) => e?.name === 'SpendError' || (typeof e?.code === 's
 const T = {
   on: ({ doing, done, total, kind, state }) => {
     doing = speakable(doing);
-    if (total) return `Voice is on.${doing ? ` Working on ${doing};` : ''} ${done} of ${total} steps done.`;
-    return `Voice is on. The ${kind === 'run' ? 'run' : 'session'} is ${state === 'busy' ? 'working' : 'idle'}.`;
+    if (total) return `Horst here. Voice is on.${doing ? ` Working on ${doing};` : ''} ${done} of ${total} steps done.`;
+    return `Horst here. Voice is on. The ${kind === 'run' ? 'run' : 'session'} is ${state === 'busy' ? 'working' : 'idle'}.`;
   },
   ask: ({ from, questions }) => {
     const qs = questions.map(q => `${oneLine(q.question)}${q.options.length ? ` Options: ${q.options.join(', ')}.` : ''}`);
@@ -277,6 +402,7 @@ function createMiddleman(opts = {}) {
   const store = opts.store || createStore(dataHome, { debounceMs: storeDebounceMs });
   const window_ = createWindow({ now });
   const docCache = new Map();
+  const stateAt = new Map();           // member sessId → { state, at }: when it was first seen in its current state
   const sessions = new Map();          // sessId → A
   const memberIndex = new Map();       // member sessId → Set of attached sessIds
   const watched = new WeakSet();
@@ -295,7 +421,7 @@ function createMiddleman(opts = {}) {
       log: Array.isArray(saved.log) ? saved.log.filter(isObj).slice(-LOG_MAX) : [], memo: typeof saved.memo === 'string' ? clip(saved.memo, MEMO_MAX) : '',
       inbox: [], pumping: false, client: null, members: new Map(), pendingAsks: new Map(), voiceAnswered: new Set(), clarify: null,
       lastFeedbackAt: now(), lastStillAt: now(), lastFp: null, unchanged: 0, wasBusy: false, stopAt: 0, budgetSaid: false,
-      orchQs: [], lastOwnAskAt: 0, ownAskN: 0,
+      orchQs: [], lastOwnAskAt: 0, ownAskN: 0, waitingSince: null,
     };
   }
 
@@ -387,6 +513,15 @@ function createMiddleman(opts = {}) {
     return m.lastState || 'unknown';
   }
 
+  // Seconds the member has been in its current state, as seen since audio was on (a state seen for the first time counts from then).
+  function observe(m, at = now()) {
+    const st = memberState(m);
+    const rec = stateAt.get(m.sessId);
+    if (!rec || rec.state !== st) stateAt.set(m.sessId, { state: st, at });
+    return stateAt.get(m.sessId).at;
+  }
+  const stateSinceS = (m) => Math.max(0, Math.round((now() - observe(m)) / 1000));
+
   const isBusyState = (st) => /^(busy|working|running)$/.test(st);
   const anyBusy = (A) => [...A.members.values()].some(m => isBusyState(memberState(m)));
 
@@ -406,6 +541,7 @@ function createMiddleman(opts = {}) {
       }
     }
     A.members = members;
+    for (const m of members.values()) observe(m);   // a member's state counts from when it was first seen
     for (const set of memberIndex.values()) set.delete(A.sessId);
     for (const id of members.keys()) {
       if (!memberIndex.has(id)) memberIndex.set(id, new Set());
@@ -558,19 +694,28 @@ function createMiddleman(opts = {}) {
     const self = A.members.get(A.sessId);
     const session = sessionOf(A.sessId);
     const rows = self ? todoOf(self) : [];
+    const stamped = (sessId, n) => window_.linesAt(sessId, n).map(l => `${clockOf(l.at)} ${l.text}`);
+    let turnRunning = null;
+    if (self && isBusyState(memberState(self))) {
+      turnRunning = typeof session?.busySince === 'number' && session.busySince > 0
+        ? Math.max(0, Math.round((now() - session.busySince) / 1000)) : stateSinceS(self);
+    }
     return {
+      now: nowString(now()),
       trigger: { kind: item.kind, ...(item.text ? { text: item.text } : {}), gen: item.gen },
       session: { kind: A.runId ? 'run' : 'simple', title: clip(session?.getSettings?.()?.name || session?.title || A.sessId, 80), state: self ? memberState(self) : 'unknown' },
+      turn_running_s: turnRunning,
+      owner_waiting_s: A.waitingSince != null ? Math.max(0, Math.round((now() - A.waitingSince) / 1000)) : null,
       todo: rows,
       notes: self ? notesOf(self) : '',
-      window: window_.lines(A.sessId, 20),
+      window: stamped(A.sessId, 20),
       workers: [...A.members.values()].filter(m => m.role === 'worker').map(m => ({
-        name: m.name, state: memberState(m), doing: clip(doingOf(m), 120), recent: window_.lines(m.sessId, 8), ...(m.remote ? { remote: true } : {}),
+        name: m.name, state: memberState(m), state_since_s: stateSinceS(m), doing: clip(doingOf(m), 120), recent: stamped(m.sessId, 8), ...(m.remote ? { remote: true } : {}),
       })),
       asks: [...A.pendingAsks.values()].map(a => ({ askId: a.askId, from: a.from, questions: a.questions.map(({ id, question, options, multiSelect }) => ({ id, question, options, multiSelect })) })),
       open: A.ledger.map(({ id, kind, text }) => ({ id, kind, text })),
       log: A.log.slice(-LOG_MAX).map(e => ({
-        ago_s: Math.max(0, Math.round((now() - e.at) / 1000)), trigger: e.trigger, ...(e.heard ? { heard: clip(e.heard, LOG_TEXT) } : {}),
+        ago_s: Math.max(0, Math.round((now() - e.at) / 1000)), at: clockOf(e.at), trigger: e.trigger, ...(e.heard ? { heard: clip(e.heard, LOG_TEXT) } : {}),
         did: (e.did || []).map(d => ({ type: d.type, ...(d.text ? { text: clip(d.text, LOG_TEXT) } : {}) })),
       })),
       memo: A.memo || '',
@@ -581,7 +726,8 @@ function createMiddleman(opts = {}) {
   // another trigger only when something was done.
   function pushLog(A, trigger, heard, did) {
     if (!did.length && !heard) return;
-    A.log.push({ at: now(), trigger, ...(heard ? { heard: clip(heard, LOG_TEXT) } : {}), did: did.map(d => ({ type: d.type, ...(d.text ? { text: clip(d.text, LOG_TEXT) } : {}) })) });
+    const shown = (d) => (d.type === 'say' || d.type === 'clarify' ? stripTags(d.text) : d.text);
+    A.log.push({ at: now(), trigger, ...(heard ? { heard: clip(heard, LOG_TEXT) } : {}), did: did.map(d => ({ type: d.type, ...(shown(d) ? { text: clip(shown(d), LOG_TEXT) } : {}) })) });
     if (A.log.length > LOG_MAX) A.log.splice(0, A.log.length - LOG_MAX);
     persist();
   }
@@ -635,21 +781,24 @@ function createMiddleman(opts = {}) {
     switch (action.type) {
       case 'nothing': return;
       case 'say':
-        if (speechStale) { addLane(A, 'dropped', clip(action.text, 120)); return; }
+        if (speechStale) { addLane(A, 'dropped', clip(stripTags(action.text), 120)); return; }
         // A heartbeat / turn-end line that repeats a recent one is not spoken (the heartbeat ticks instead).
-        if ((item.kind === 'heartbeat' || item.kind === 'turn-end') && isRepeat(action.text, recentSaid(A))) {
+        if ((item.kind === 'heartbeat' || item.kind === 'turn-end') && isRepeat(stripTags(action.text), recentSaid(A))) {
           if (item.kind === 'heartbeat') toClient(A, { type: 'voice:tick', sessId: A.sessId });
           return;
         }
-        if (await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs })) done('say', action.text);
+        if (await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs })) done('say', stripTags(action.text));
         return;
       case 'clarify':
-        if (speechStale) { addLane(A, 'dropped', clip(action.text, 120)); return; }
-        A.clarify = { id: shortId(), text: action.text, at: now() };
-        addLedger(A, 'clarify', action.text, A.clarify.id);
-        addLane(A, 'asked', action.text, { ms: { decide: decideMs } });
-        scheduleState();
-        done('clarify', action.text);
+        if (speechStale) { addLane(A, 'dropped', clip(stripTags(action.text), 120)); return; }
+        {
+          const plain = stripTags(action.text);   // the panel, ledger and log never hold a tag
+          A.clarify = { id: shortId(), text: plain, at: now() };
+          addLedger(A, 'clarify', plain, A.clarify.id);
+          addLane(A, 'asked', plain, { ms: { decide: decideMs } });
+          scheduleState();
+          done('clarify', plain);
+        }
         await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs, quiet: true, noLane: true });
         return;
       case 'send': if (sendToSession(A, action.text, { decideMs })) done('send', action.text); return;
@@ -770,25 +919,30 @@ function createMiddleman(opts = {}) {
   const say = (A, text, item) => speakText(A, text, { gen: item.gen, epoch: item.epoch });
 
   // One retry after `retryMs` for a failure that is not a spend refusal (a network error); a refusal is never retried.
+  // The voice is the platform TTS default (Setup → AI Config); `tags: true` makes the platform perform the speech tags
+  // (natively, or rendered for a model without them).
   async function speakWithRetry(svc, text) {
-    try { return await svc.speak(text, { meterKey: METER_KEY }); } catch (e) {
+    const opts = { tags: true, meterKey: METER_KEY };
+    try { return await svc.speak(text, opts); } catch (e) {
       if (isSpendRefusal(e) || closed) throw e;
       await new Promise(r => { const h = setTimeout(r, retryMs); h.unref?.(); });
-      return svc.speak(text, { meterKey: METER_KEY });
+      return svc.speak(text, opts);
     }
   }
 
   // Speak sentence by sentence: each is synthesized in order and sent as soon as
   // it is ready. Stops at once when the speech went stale (barge-in, a new
-  // utterance, stop, off).
+  // utterance, stop, off). `text` may carry speech tags: only the allowed ones reach the voice;
+  // everything the panel can see (lane, state, voice:say text) holds the text without tags.
   async function speakText(A, text, { gen, epoch, ref, decideMs, quiet = false, noLane = false, force = false }) {
     const live = () => A.on && epoch === A.epoch && gen === A.gen && !!liveClient(A);
-    const body = clip(text, SAY_MAX);
+    const tagged = sanitizeTags(text);
+    const body = clip(stripTags(tagged), SAY_MAX);
     if (!body) return false;
     if (!force && !live()) { addLane(A, 'dropped', `${quiet ? '(not spoken) ' : ''}${clip(body, 120)}`, ref ? { ref } : {}); return false; }
     const svc = services();
     if (!svc || typeof svc.speak !== 'function') { addLane(A, 'dropped', `(no speech service) ${clip(body, 120)}`); return false; }
-    const chunks = splitSentences(body);
+    const chunks = splitSentences(tagged);
     const sayId = shortId();
     const t0 = now();
     let sent = 0;
@@ -799,12 +953,13 @@ function createMiddleman(opts = {}) {
         addLane(A, 'note', `speech failed: ${clip(e.message, 160)}`);
         break;
       }
-      if (!force && !live()) { addLane(A, 'dropped', `speech cut off: ${clip(chunks.slice(i).join(' '), 120)}`); break; }
+      if (!force && !live()) { addLane(A, 'dropped', `speech cut off: ${clip(stripTags(chunks.slice(i).join(' ')), 120)}`); break; }
       if (!r?.audio) break;
-      if (!toClient(A, { type: 'voice:say', sessId: A.sessId, sayId, gen, seq: i, last: i === chunks.length - 1, text: chunks[i], mimeType: r.mimeType || 'audio/mpeg', audio: r.audio })) break;
+      if (!toClient(A, { type: 'voice:say', sessId: A.sessId, sayId, gen, seq: i, last: i === chunks.length - 1, text: stripTags(chunks[i]), mimeType: r.mimeType || 'audio/mpeg', audio: r.audio })) break;
       if (!sent && !noLane) addLane(A, 'said', body, { ms: { decide: decideMs, tts: now() - t0 }, ...(ref ? { ref } : {}) });
       sent++;
       A.lastFeedbackAt = now();
+      A.waitingSince = null;
     }
     if (!sent) addLane(A, 'dropped', `(not spoken) ${clip(body, 120)}`);
     scheduleState();
@@ -878,6 +1033,7 @@ function createMiddleman(opts = {}) {
       return { id, text, fast };
     }
     // Spoken over whatever was being said: the older speech and answers are stale from here.
+    A.waitingSince = now();
     A.gen++;
     A.clarify = null;
     closeLedger(A, e => e.kind === 'clarify');
@@ -935,7 +1091,7 @@ function createMiddleman(opts = {}) {
     if (!A) { A = newRecord(sessId); sessions.set(sessId, A); }
     if (!A.on) A.memo = '';     // a new audio-on after an off starts without the old note
     Object.assign(A, { on: true, offAt: null, tabId: s.tabId || null, runId: st?.role === 'orchestrator' ? st.runId || null : null,
-      client: ws, budgetSaid: false, unchanged: 0, stopAt: 0, lastFeedbackAt: now(), lastStillAt: now(), wasBusy: true });
+      client: ws, budgetSaid: false, waitingSince: null, unchanged: 0, stopAt: 0, lastFeedbackAt: now(), lastStillAt: now(), wasBusy: true });
     A.epoch++; A.gen++;
     for (const m of [...A.members.keys()]) window_.drop(m);
     refreshMembers(A);
@@ -1001,6 +1157,8 @@ function createMiddleman(opts = {}) {
           for (const id of [...idx]) {
             const A = sessions.get(id);
             if (!A?.on) continue;
+            const m = A.members.get(msg.sessId);
+            if (m && (res.state || res.turnEnd)) observe(m, Number(msg.ts) || now());
             if (res.turnEnd && A.sessId === msg.sessId) onTurnEnd(A, res.turnEnd);
             if (res.state || res.turnEnd) scheduleState();
           }
@@ -1080,4 +1238,4 @@ function createMiddleman(opts = {}) {
   };
 }
 
-module.exports = { createMiddleman, HINT, METER_KEY, SYSTEM, isAllowed, parseActions, parseReply, routeUtterance, isRepeat, speakable, splitSentences, parseTodo, notesExcerpt, T };
+module.exports = { createMiddleman, HINT, METER_KEY, SYSTEM, TAGS_INLINE, TAGS_WRAP, stripTags, sanitizeTags, nowString, clockOf, isAllowed, parseActions, parseReply, routeUtterance, isRepeat, speakable, splitSentences, parseTodo, notesExcerpt, T };

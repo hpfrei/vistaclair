@@ -123,14 +123,18 @@ Audio on: one line from the TODO by template ("Voice is on. Working on X; 1 of 3
 `voice:state.available = false` with a `reason`, never an error at boot.
 
 ```
-platformTools.speak(text, { meterKey: 'voice-middleman' })            → { audio: '<base64>', mimeType: 'audio/mpeg', model, voice }
+platformTools.speak(text, { tags: true, meterKey: 'voice-middleman' }) → { audio: '<base64>', mimeType: 'audio/mpeg', model, voice }
 platformTools.fastPrompt({ system, message, meterKey })               → { json, text, usage }     (haiku, no tools, expectJson)
 ```
 
 Transcription is core's `transcribe()` (`src/session-uploads.js`). A spend refusal from any of them: "Voice budget reached" once, a lane note, audio off.
-The decide message is one JSON object (trigger, session, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
+The decide message is one JSON object (`now`, trigger, session, the time fields below, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
 Each decide is one fresh `fastPrompt` call without memory of its own; the memory below is kept by code.
-A failed `speak` (a network error, not a spend refusal) is retried once after 500 ms; a spend refusal is never retried.
+The voice is the platform TTS default (Setup → AI Config → Speech); the engine always asks `tags: true`, so the platform performs
+the speech tags natively (a default model with `speechTags`, e.g. xAI) or renders them itself (`src/apps/media/speech-tags.js`: a
+model with instructions takes one haiku pass per sentence that carries a tag, the others a deterministic mapping; a sentence
+without a tag costs nothing extra). A failed `speak` (a network error, not a spend refusal) is retried once after 500 ms, then a lane
+note "speech failed"; a spend refusal is never retried.
 
 ## Memory, routing and repeats
 
@@ -152,9 +156,37 @@ A failed `speak` (a network error, not a spend refusal) is retried once after 50
 - **Repeats**: a `say` of a `heartbeat` or `turn-end` decide is not spoken when it repeats a line spoken in the last 10 minutes (the lane's `said`
   entries): at least 80 % of its distinct words (lower case letters / digits) are in one earlier line; lines under 4 words only when equal
   (`isRepeat`). The heartbeat sends `voice:tick` instead; the lane gets no entry. Speech answering an utterance is never dropped this way.
+- **Persona and tags** and **time**: the next two sections.
 - **Templates are made speakable** (`speakable`): "Still working on X." and the audio-on line drop parenthesised / bracketed parts and code-like words
   (underscores, brackets, slashes, file names, bare symbols), cut X at 60 characters on a word boundary; nothing readable left → "Still working." /
-  "Voice is on. N of M steps done.".
+  "Voice is on. N of M steps done."; the audio-on line starts "Horst here. ".
+
+## The middleman's persona, named Horst
+
+`SYSTEM` gives the model a persona: Horst, an old-ish hardcore developer, dry and sarcastic with a good sense of humour,
+who complains (and gets audibly upset) when things are slow or broken. It is the middleman's persona, named Horst; it is not
+the Horst agent of `docs/horst.md`. It shapes only the wording of `say` / `clarify` (in the owner's language). Unchanged: the action
+and `intent` rules, the truth rules, the length limits. Code keeps it out of the session: `send` and the auto-send are the
+owner's own words (no persona, no tags); a session's question is read as it is by template. A joke never replaces or bends a fact; nothing new → no speech.
+
+**Speech tags** in `say` / `clarify`: inline `[pause]` `[sigh]` `[laugh]` `[gasp]`, wrapping `<whisper>` `<loud>` `<slow>` `<emphasis>`
+(`TAGS_INLINE` / `TAGS_WRAP`, from `speech-tags.js` and the `ai.tts` docs); the prompt allows at most two per reply. Code enforces:
+
+- `sanitizeTags` (in `speakText`, so for every spoken text): a tag not on the list is removed (wrapped text stays), a wrapping tag without its partner too;
+- lane, ledger, `log`, the pending question of the state message and `voice:say.text` hold the text through `stripTags`: the panel never shows a tag;
+- `isRepeat` runs on stripped text;
+- `splitSentences`: a closing tag stays with the sentence it follows, an opening or inline tag with the one it precedes; a span cut between
+  chunks is closed at the end of one chunk and reopened in the next, so each chunk is balanced;
+- tags do not count toward `SAY_MAX` or `CHUNK_MAX` (`clipTagged`, `cutPoint`); a text of tags only is no action and no chunk.
+
+## Time in the input
+
+`buildInput` gives the model a feel for how long things take; no ISO strings, clock times are local `HH:MM:SS`:
+`now` ("Fri 2026-12-04 10:41:07 +01:00"); `at` on each `log` entry beside `ago_s`; each window line (also a worker's `recent`) starts with its clock time;
+`turn_running_s` (the attached session's current turn: `session.busySince`, else seconds since the engine first saw it busy; `null` when idle);
+per worker `state_since_s` (seconds in its current state as seen since audio was on); `owner_waiting_s` (seconds since the owner's last
+utterance while nothing has been spoken to him since, else `null`). `SYSTEM`: durations in round human terms, complain when
+`turn_running_s` / `owner_waiting_s` is long or errors repeat, never read seconds or clock strings aloud unless asked, never state a duration the input does not hold.
 
 ## Messages and route
 
@@ -211,7 +243,7 @@ and the platform services.
 ## Not built
 
 - Streaming speech, an open mic or voice activity detection (tap to talk only), a persistent model session.
-- Horst, Telegram, worker tabs, terminal tabs, a remote session as the target; starting a session by voice.
+- The Horst agent as a target, Telegram, worker tabs, terminal tabs, a remote session as the target; starting a session by voice.
 - Stop / pause phrases beyond English and German (the model path catches the rest).
-- A voice or model choice per session; persisting the live window across a server restart.
+- A voice, model or persona choice per session (the voice is the platform default); persisting the live window across a server restart.
 - Questions to a worker; an own-initiative question outside the three templates; a second open question to the session.
