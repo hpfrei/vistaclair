@@ -13,9 +13,8 @@ route: `src/api.js`; panel: `public/voice-panel.js` (below).
   standing instruction. Audio off is exactly today's behaviour.
 - The only mark: **code appends** `\n\n[voice] The owner is on voice: one question at a time, few short options,
   nothing that needs a screen.` to each text it forwards (`HINT`).
-- Sending goes the owner's own path, `ownerSend(bc, session, text)` (`src/ws/cli-handler.js`, the same code as `sdk:send`:
-  a run's orchestrator through `ownerSubmit`). In a run it sends only to the orchestrator; workers are read only.
-- Refused: a worker tab, an external (remote) session, a session that is not running, a non-SDK tab.
+- Sending goes the owner's own path, `ownerSend(bc, session, text)` (`src/ws/cli-handler.js`, as `sdk:send`; a run's orchestrator through `ownerSubmit`);
+  in a run only to the orchestrator, workers are read only. Refused: a worker tab, an external session, a session not running, a non-SDK tab.
 - Never read: `transcript.jsonl`, `sdk:history`, a remote history page. Sources: the live window and TODO.md / NOTES.md.
 
 ## Sources
@@ -51,22 +50,19 @@ Both bump `epoch` and `gen`, drop the queue and flush the client first.
 
 ## Order, `gen` and `epoch`
 
-One FIFO inbox per attached session, one item at a time. An utterance still being transcribed holds the items
-behind it (tickets, 30 s at most), so utterances run in the order spoken.
+One FIFO inbox per attached session, one item at a time. An utterance still being transcribed holds the items behind it (tickets, 30 s at most).
 
 | Counter | Bumped by | Drops |
 |---|---|---|
 | `gen` | audio on, an utterance, barge-in, stop, pause, off | speech (`say`, `clarify`, `answer`) of an older `gen`, queued and in-flight sentences; a queued non-owner item. An owner's `send` / `interrupt` / `pause_run` of an older `gen` still run, in order. |
 | `epoch` | audio on, stop, pause, off | everything queued or in flight: a late decide result is dropped whole, with a lane entry |
 
-A turn end within 10 s after a stop is not summarised. Speech is synthesized sentence by sentence (≤ 300
-characters each) and sent as it is ready; each sentence is re-checked against `gen` before it is sent.
+A turn end within 10 s after a stop is not summarised. Speech is synthesized sentence by sentence (≤ 300 characters each), each re-checked against `gen` before it is sent.
 
 ## Ledger and lane
 
 - **Lane**: the last 100 entries `{ id, at (epoch ms), kind: heard|said|sent|asked|answered|dropped|note, text, ms?: { stt, decide, tts }, ref? }`, broadcast as `voice:lane`.
-- **Ledger**: open requests `{ id, kind: send|decide|ask-orch|clarify, text, at, state: 'open' }`. A `send` closes at the next turn end,
-  a `clarify` at the owner's next utterance, all at stop and off; one hour at most.
+- **Ledger**: open requests `{ id, kind: send|decide|ask-orch|clarify, text, at, state: 'open' }`. A `send` closes at the next turn end, a `clarify` at the owner's next utterance, all at stop and off; one hour at most.
 - State file: `<dataHome>/data/voice-middleman.json` (on/off, lane, ledger per session; `store.js`, atomic). The window is not stored.
 
 ## Questions
@@ -164,15 +160,16 @@ note "speech failed"; a spend refusal is never retried.
 `SYSTEM` holds the persona as its own marked block ("=== YOUR VOICE: HORST ==="), a requirement for every `say` / `clarify`, in the owner's
 language: an old-ish hardcore developer (thirty years of outages, trusts nothing "almost done"), dry, deadpan, sarcastic, fond of the owner;
 he grumbles at machines, builds and waiting, never at the owner. It is the middleman's persona; not the Horst agent of `docs/horst.md`.
-- Most replies carry one short dry remark or grumble; plain fact is the exception (a session's question, a safety warning). Humour is dry
-  understatement, no exclamation marks, puns or emoji; a joke never replaces or bends a fact. A tag in roughly every second reply.
+- Most replies carry one short dry remark; plain fact is the exception (a session's question, a safety warning). Dry understatement, no exclamation marks,
+  puns or emoji; a joke never replaces or bends a fact.
 - Nine flat → Horst example pairs (send, good news, failure, long wait, nothing new, the truthful "no", furious, delighted, German) show the voice
   on other subjects than the usual facts; the prompt forbids reusing them.
-- Facts stay short: after a `send` "Sent." plus at most one remark about machines or the world (never the owner's request restated); a status is one
-  short sentence plus the remark, at most 20 words in all; a heartbeat with nothing new is nothing, or one short line about the wait with the durations
-  of the input; never the word "heartbeat", never a list of open points.
-- It shapes only `say` / `clarify`. Unchanged: the action and `intent` rules, the truth rules (a send is claimed only if `log` shows it), the length
-  limits. `send` and the auto-send are the owner's own words (no persona, no swearing, no tags); a session's question is read as it is by template.
+- Facts stay short, remark included (word limits in `SYSTEM`, no clipping in code beyond `SAY_MAX`): after a `send` "Sent." plus one remark of ≤ 6 words that does
+  not touch the request (≤ 60 characters); a status or turn end ≤ 25 words (160); furious / delighted ≤ 30 (200); a line with nothing new ≤ 14 (90),
+  or nothing, with the durations of the input; never the word "heartbeat", never a list of open points. The fact wins: the remark shrinks to a few words or a tag.
+  `[sigh]` belongs to annoyed / furious; a tag in roughly every second reply.
+- It shapes only `say` / `clarify`; the action, `intent` and truth rules (a send is claimed only if `log` shows it) are unchanged. `send` and the
+  auto-send are the owner's own words (no persona, swearing or tags); a session's question is read as it is by template.
 - **No self-introduction**: only the audio-on template says "Horst here."; `stripGreeting` removes a leading "Horst here" (any case, punctuation, a tag
   in front stays) from a model `say` / `clarify` in `parseActions`, so speech, lane, ledger and `log` never hold it. A greeting alone is no action.
 
@@ -181,10 +178,10 @@ he grumbles at machines, builds and waiting, never at the owner. It is the middl
 
 | mood | when (first match, top down) | sounds |
 |---|---|---|
-| `delighted` | `turn-end` trigger, the turn ended ok, and: 2+ errors in the window, the last ≤ 600 s before the turn end; or ≥ 3 TODO rows all done and no error | suspicious joy, `[laugh]` / `<emphasis>`, one swear word |
-| `furious` | T ≥ 3600, or W ≥ 1800, or the same error ≥ 5 times | exasperated, one swear word |
-| `annoyed` | T ≥ 1200, or W ≥ 600, or the same error ≥ 3, or ≥ 4 errors, or the turn ended `(error)` | irritated, short, `<loud>` / `[sigh]` |
-| `impatient` | T ≥ 300, or W ≥ 120, or any error | terse, a sigh, a grumble about the wait |
+| `delighted` | `turn-end`, ended ok, and: 2+ errors in the window, the last ≤ 600 s before; or ≥ 3 TODO rows all done, no error | suspicious joy, `[laugh]`, one swear word |
+| `furious` | T ≥ 3600, or W ≥ 1800, or the same error ≥ 5 times | exasperated, `<loud>`, one swear word |
+| `annoyed` | T ≥ 1200, or W ≥ 600, or the same error ≥ 3, or ≥ 4 errors, or the turn ended `(error)` | irritated, `[sigh]` / `<loud>` |
+| `impatient` | T ≥ 300, or W ≥ 120, or any error | terse, a grumble, `[pause]` |
 | `calm` | otherwise | dry, one light remark |
 
 Swearing ("damn", "hell", "bloody", "shit") belongs to `furious` and `delighted` only, never in `send`, never at the owner. The numbers are the `MOOD` constants.
@@ -205,8 +202,7 @@ Swearing ("damn", "hell", "bloody", "shit") belongs to `furious` and `delighted`
 `now` ("Fri 2026-12-04 10:41:07 +01:00"); `at` on each `log` entry beside `ago_s`; each window line (also a worker's `recent`) starts with its clock time;
 `turn_running_s` (the attached session's current turn: `session.busySince`, else seconds since the engine first saw it busy; `null` when idle);
 per worker `state_since_s` (seconds in its current state as seen since audio was on); `owner_waiting_s` (seconds since the owner's last
-utterance while nothing has been spoken to him since, else `null`). `SYSTEM`: durations in round human terms, complain when
-`turn_running_s` / `owner_waiting_s` is long or errors repeat, never read seconds or clock strings aloud unless asked, never state a duration the input does not hold.
+utterance while nothing has been spoken to him since, else `null`). `SYSTEM`: durations in round human terms, never seconds or clock strings aloud unless asked, never a duration the input does not hold.
 
 ## Messages and route
 
@@ -240,7 +236,7 @@ and the platform services.
 
 - **Toggle** "🎧 Voice" / "🎧 Voice on" in the SDK toolbar of a simple session or an orchestrator (not workers, not CLI tabs); hidden until the
   server answered `voice:get`, disabled with the server's `reason` when voice is not available.
-- **Layout**: desktop a 320 px column at the right; phone a bottom sheet (60 % high) folding to a 56 px strip (mic and heartbeat). Header "Voice · <name>" with Off.
+- **Layout**: desktop a 320 px right column; phone a 60 % bottom sheet folding to a 56 px strip (mic and heartbeat). Header "Voice · <name>" with Off.
 - **Modes** (`sessionMode`): `off`, `unavailable` (the reason), `resume` ("Tap to resume audio here" when `client` is `none` or the audio is locked;
   "Audio is on in another window — take over" when `other`; the button sends `voice:on`), `live` (this window is the voice client).
 - **Mic**: "Tap to talk" → "● 0:07 — tap to send" (✕ discards) → "Transcribing…"; "Paused — input mic in use" while the input-area mic records
@@ -249,15 +245,14 @@ and the platform services.
 - **Speaker**: "Speaking (n queued)" / "Not speaking" and Hush (barge-in). `createPlayQueue` plays the chunks of a `voice:say` in (`sayId`, `seq`) order,
   drops a chunk of an older `gen`, empties on `voice:flush` and barge-in; `voice:tick` is a 120 ms 660 Hz WebAudio tone. One `AudioContext` and one `<audio>`
   are unlocked by the toggle click.
-- **Heartbeat** line: "Next check in 42 s" (`heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks".
-- **Pending question** card: "Session asks" (the session or orchestrator), the worker's name, or "Middleman asks" (`clarify`), with the options and "answer by voice or in the form".
-- **Open requests**: the ledger, e.g. "sent · waiting for turn end", "asked the session · waiting", "asked you · …". **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
+- **Heartbeat** line: "Next check in 42 s" (`heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks". **Pending question** card: "Session asks", the worker's name or "Middleman asks" (`clarify`), with the options.
+- **Open requests**: the ledger ("sent · waiting for turn end", "asked the session · waiting", "asked you · …"). **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
 - **Lane**, newest first: 🎙 heard, 🔊 said, ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
 - One audio-on session per browser (turning on B sends `voice:off` for A first); a reload sends `voice:get`; off from any window is off everywhere.
 
 ## Not built
 
-- Streaming speech, an open mic or voice activity detection (tap to talk only), a persistent model session.
-- The Horst agent as a target, Telegram, worker tabs, terminal tabs, a remote session as the target; starting a session by voice.
+- Streaming speech, an open mic or voice activity detection (tap to talk only), a persistent model session; starting a session by voice.
+- The Horst agent as a target, Telegram, worker tabs, terminal tabs, a remote session as the target.
 - Stop / pause phrases beyond English and German (the model path catches the rest); a voice, model or persona choice per session; persisting the live window across a restart.
 - Questions to a worker; an own-initiative question outside the three templates; a second open question to the session.

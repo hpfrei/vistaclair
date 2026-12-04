@@ -986,6 +986,11 @@ test('F3.1 SYSTEM holds the persona block, the examples, the mood table, the "Se
   assert.match(SYSTEM, /never restates or summarises|never repeats, restates or summarises/);
   assert.match(SYSTEM, /Never the word "heartbeat"/);
   assert.match(SYSTEM, /never a list of open points/);
+  assert.match(SYSTEM, /send confirmation at most 10 words \(60 characters\)/);
+  assert.match(SYSTEM, /status or turn-end reply at most 25 words \(160 characters\)/);
+  assert.match(SYSTEM, /furious or delighted at most 30 words \(200 characters\)/);
+  assert.match(SYSTEM, /nothing is new at most 14 words \(90 characters\)/);
+  assert.match(SYSTEM, /The fact always wins/);
   // still: send is the owner's words, swearing never in send
   assert.match(SYSTEM, /"send" is the owner's exact words/);
   assert.match(SYSTEM, /never in "send"/);
