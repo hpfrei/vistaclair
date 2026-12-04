@@ -101,8 +101,7 @@ characters each) and sent as it is ready; each sentence is re-checked against `g
   - **Dropped**, not spoken (lane "dropped"): an answer after voice was turned off, after a stop, or of an older `gen` than the
     question was sent under (an utterance or barge-in since).
   - **No answer**: 5 minutes AND two turn ends, whichever is later → the ledger entry closes, a lane note, nothing is spoken.
-  - **Shown**: lane kind `asked`, text `middleman asks: <question>`; ledger kind `ask-orch` until answered or closed
-    (a stop or off closes it too; a restart forgets it).
+  - **Shown**: lane kind `asked`, text `middleman asks: <question>`; ledger kind `ask-orch` until answered or closed (stop, off; a restart forgets it).
 
 ## Heartbeat
 
@@ -113,8 +112,7 @@ code checks whether anything changed (window lines, member states, TODO / NOTES 
 - unchanged → `voice:tick` to the client and no model call; "Still working on X." by template every 180 s (X: the TODO row in `doing`, else the last tool line);
 - changed → one decide call (`heartbeat` trigger, say only).
 
-Constants in code: the 180 s, the 15 s floor, 3 unchanged checks before an own-initiative question (Questions above).
-`voiceQuestionGapMin` (default 5, 1 to 120) is the gap between the middleman's own questions to the session.
+Constants in code: the 180 s, the 15 s floor, 3 unchanged checks before an own-initiative question; `voiceQuestionGapMin` (default 5, 1 to 120) is the gap between them.
 Audio on: one line from the TODO by template ("Voice is on. Working on X; 1 of 3 steps done."), no model call, no question to the session.
 
 ## Services
@@ -128,7 +126,7 @@ platformTools.fastPrompt({ system, message, meterKey })               → { json
 ```
 
 Transcription is core's `transcribe()` (`src/session-uploads.js`). A spend refusal from any of them: "Voice budget reached" once, a lane note, audio off.
-The decide message is one JSON object (`now`, trigger, session, the time fields below, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
+The decide message is one JSON object (`now`, trigger, `mood`, session, the time fields below, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
 Each decide is one fresh `fastPrompt` call without memory of its own; the memory below is kept by code.
 The voice is the platform TTS default (Setup → AI Config → Speech); the engine always asks `tags: true`, so the platform performs
 the speech tags natively (a default model with `speechTags`, e.g. xAI: the text goes unchanged); any other default model gets
@@ -163,13 +161,33 @@ note "speech failed"; a spend refusal is never retried.
 
 ## The middleman's persona, named Horst
 
-`SYSTEM` gives the model a persona: Horst, an old-ish hardcore developer, dry and sarcastic with a good sense of humour,
-who complains (and gets audibly upset) when things are slow or broken. It is the middleman's persona, named Horst; it is not
-the Horst agent of `docs/horst.md`. It shapes only the wording of `say` / `clarify` (in the owner's language). Unchanged: the action
-and `intent` rules, the truth rules, the length limits. Code keeps it out of the session: `send` and the auto-send are the
-owner's own words (no persona, no swearing, no tags); a session's question is read as it is by template. A joke never replaces or bends a fact; nothing new → no speech.
-He may swear, rarely, when something is really over the top in either direction (badly wrong or absurdly slow, or astonishingly well): part of the
-character, never an insult aimed at the owner.
+`SYSTEM` holds the persona as its own marked block ("=== YOUR VOICE: HORST ==="), a requirement for every `say` / `clarify`, in the owner's
+language: an old-ish hardcore developer (thirty years of outages, trusts nothing "almost done"), dry, deadpan, sarcastic, fond of the owner;
+he grumbles at machines, builds and waiting, never at the owner. It is the middleman's persona; not the Horst agent of `docs/horst.md`.
+- Most replies carry one short dry remark or grumble; plain fact is the exception (a session's question, a safety warning). Humour is dry
+  understatement, no exclamation marks, puns or emoji; a joke never replaces or bends a fact. A tag in roughly every second reply.
+- Nine flat → Horst example pairs (send, good news, failure, long wait, nothing new, the truthful "no", furious, delighted, German) show the voice
+  on other subjects than the usual facts; the prompt forbids reusing them.
+- Facts stay short: after a `send` "Sent." plus at most one remark about machines or the world (never the owner's request restated); a status is one
+  short sentence plus the remark, at most 20 words in all; a heartbeat with nothing new is nothing, or one short line about the wait with the durations
+  of the input; never the word "heartbeat", never a list of open points.
+- It shapes only `say` / `clarify`. Unchanged: the action and `intent` rules, the truth rules (a send is claimed only if `log` shows it), the length
+  limits. `send` and the auto-send are the owner's own words (no persona, no swearing, no tags); a session's question is read as it is by template.
+- **No self-introduction**: only the audio-on template says "Horst here."; `stripGreeting` removes a leading "Horst here" (any case, punctuation, a tag
+  in front stays) from a model `say` / `clarify` in `parseActions`, so speech, lane, ledger and `log` never hold it. A greeting alone is no action.
+
+**Mood** (`moodOf(input)`, pure, deterministic; `buildInput` adds `mood` after `trigger`). From the facts of the input: `turn_running_s` (T),
+`owner_waiting_s` (W), the `tool error:` lines of the window and the workers' `recent` (the same error = same text, first 80 characters), the turn-end line, the TODO.
+
+| mood | when (first match, top down) | sounds |
+|---|---|---|
+| `delighted` | `turn-end` trigger, the turn ended ok, and: 2+ errors in the window, the last ≤ 600 s before the turn end; or ≥ 3 TODO rows all done and no error | suspicious joy, `[laugh]` / `<emphasis>`, one swear word |
+| `furious` | T ≥ 3600, or W ≥ 1800, or the same error ≥ 5 times | exasperated, one swear word |
+| `annoyed` | T ≥ 1200, or W ≥ 600, or the same error ≥ 3, or ≥ 4 errors, or the turn ended `(error)` | irritated, short, `<loud>` / `[sigh]` |
+| `impatient` | T ≥ 300, or W ≥ 120, or any error | terse, a sigh, a grumble about the wait |
+| `calm` | otherwise | dry, one light remark |
+
+Swearing ("damn", "hell", "bloody", "shit") belongs to `furious` and `delighted` only, never in `send`, never at the owner. The numbers are the `MOOD` constants.
 
 **Speech tags** in `say` / `clarify`: inline `[pause]` `[sigh]` `[laugh]` `[gasp]`, wrapping `<whisper>` `<loud>` `<slow>` `<emphasis>`
 (`TAGS_INLINE` / `TAGS_WRAP`, from `speech-tags.js` and the `ai.tts` docs); the prompt allows at most two per reply. Code enforces:
@@ -220,32 +238,26 @@ UMD: the pure parts are exported (`toggleVisible`, `applyState`, `applyLane`, `t
 attached by `sdk-panel.js`. `test/voice-panel.test.js` covers it, `test/voice-contract.test.js` checks it against the engine
 and the platform services.
 
-- **Toggle** "🎧 Voice" / "🎧 Voice on" in the SDK toolbar of a simple session or an orchestrator (not workers, not CLI tabs);
-  hidden until the server answered `voice:get`, disabled with the server's `reason` when voice is not available.
-- **Layout**: desktop a 320 px column at the right of the panel; phone a bottom sheet (60 % high) with a ▾ / ▴ fold to a 56 px strip
-  (mic and heartbeat). The header "Voice · <name>" has an Off button.
-- **Modes** (`sessionMode`): `off` (closed), `unavailable` (the reason), `resume` ("Tap to resume audio here" when `client` is
-  `none` or the audio is locked; "Audio is on in another window — take over" when `client` is `other`; the button sends `voice:on`),
-  `live` (this window is the voice client).
-- **Mic**: "Tap to talk" → "● 0:07 — tap to send" with ✕ to discard → "Transcribing…"; "Paused — input mic in use" while the
-  input-area mic records (`vcinput:recording { on }`); "Mic unavailable — <reason>". A result line shows "Stopped" / "Paused the run" /
-  the route's `error`. Starting the mic sends `voice:bargein`. One recording is posted to `POST /api/voice/utterance?sessId=&language=`.
-- **Speaker**: "Speaking (n queued)" / "Not speaking" and Hush (barge-in). `createPlayQueue` plays the chunks of a `voice:say` in
-  (arrival of `sayId`, `seq`) order, drops a chunk of an older `gen`, empties on `voice:flush` and barge-in; `voice:tick` is a
-  120 ms 660 Hz tone made by WebAudio. One `AudioContext` and one `<audio>` are unlocked by the toggle click.
-- **Heartbeat** line: "Next check in 42 s" (from `heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks".
-- **Pending question** card: "Session asks" (the session or orchestrator), the worker's name, or "Middleman asks" (`clarify`), with
-  the options and "answer by voice or in the form".
-- **Open requests**: the ledger with ids, e.g. "sent · waiting for turn end", "asked the session · waiting", "asked orchestrator · 3 min ago",
-  "asked you · …".
+- **Toggle** "🎧 Voice" / "🎧 Voice on" in the SDK toolbar of a simple session or an orchestrator (not workers, not CLI tabs); hidden until the
+  server answered `voice:get`, disabled with the server's `reason` when voice is not available.
+- **Layout**: desktop a 320 px column at the right; phone a bottom sheet (60 % high) folding to a 56 px strip (mic and heartbeat). Header "Voice · <name>" with Off.
+- **Modes** (`sessionMode`): `off`, `unavailable` (the reason), `resume` ("Tap to resume audio here" when `client` is `none` or the audio is locked;
+  "Audio is on in another window — take over" when `other`; the button sends `voice:on`), `live` (this window is the voice client).
+- **Mic**: "Tap to talk" → "● 0:07 — tap to send" (✕ discards) → "Transcribing…"; "Paused — input mic in use" while the input-area mic records
+  (`vcinput:recording { on }`); "Mic unavailable — <reason>". A result line shows "Stopped" / "Paused the run" / the route's `error`. Starting the mic sends
+  `voice:bargein`. One recording is posted to `POST /api/voice/utterance?sessId=&language=`.
+- **Speaker**: "Speaking (n queued)" / "Not speaking" and Hush (barge-in). `createPlayQueue` plays the chunks of a `voice:say` in (`sayId`, `seq`) order,
+  drops a chunk of an older `gen`, empties on `voice:flush` and barge-in; `voice:tick` is a 120 ms 660 Hz WebAudio tone. One `AudioContext` and one `<audio>`
+  are unlocked by the toggle click.
+- **Heartbeat** line: "Next check in 42 s" (`heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks".
+- **Pending question** card: "Session asks" (the session or orchestrator), the worker's name, or "Middleman asks" (`clarify`), with the options and "answer by voice or in the form".
+- **Open requests**: the ledger, e.g. "sent · waiting for turn end", "asked the session · waiting", "asked you · …". **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
 - **Lane**, newest first: 🎙 heard, 🔊 said, ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
-- **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
 - One audio-on session per browser (turning on B sends `voice:off` for A first); a reload sends `voice:get`; off from any window is off everywhere.
 
 ## Not built
 
 - Streaming speech, an open mic or voice activity detection (tap to talk only), a persistent model session.
 - The Horst agent as a target, Telegram, worker tabs, terminal tabs, a remote session as the target; starting a session by voice.
-- Stop / pause phrases beyond English and German (the model path catches the rest).
-- A voice, model or persona choice per session (the voice is the platform default); persisting the live window across a server restart.
+- Stop / pause phrases beyond English and German (the model path catches the rest); a voice, model or persona choice per session; persisting the live window across a restart.
 - Questions to a worker; an own-initiative question outside the three templates; a second open question to the session.

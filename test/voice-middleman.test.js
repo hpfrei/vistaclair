@@ -953,17 +953,114 @@ test('F2.5 the persona never reaches the session: the auto-send is the owner\'s 
   assert.equal(h.calls.submit[0], `Can something be made that if I get another IP again it just works automatically?${HINT}`);
   assert.ok(!hasTag(h.calls.submit[0].replace(HINT, '')) && !/Horst|joy/.test(h.calls.submit[0]));
   assert.ok(h.calls.speak.some(x => /<loud>another<\/loud>/.test(x)), 'the reply is spoken with its tag');
-  assert.match(SYSTEM, /called Horst/);
-  assert.match(SYSTEM, /old-ish, hardcore developer/);
-  assert.match(SYSTEM, /sarcastic sense of humour/);
-  assert.match(SYSTEM, /complain when things are too slow or do not work, and when that goes on you get audibly upset/);
+  assert.match(SYSTEM, /You are Horst/);
+  assert.match(SYSTEM, /old-ish hardcore developer/);
   for (const tg of TAGS_INLINE) assert.ok(SYSTEM.includes(`[${tg}]`), tg);
   for (const tg of TAGS_WRAP) assert.ok(SYSTEM.includes(`<${tg}>...</${tg}>`), tg);
-  assert.match(SYSTEM, /at most two tags per reply, only where it fits the mood/);
-  assert.match(SYSTEM, /The text of "send" is the owner's own words: no persona, no sarcasm, no tags/);
+  assert.match(SYSTEM, /at most two tags per reply, in roughly every second reply/);
+  assert.match(SYSTEM, /The text of "send" is the owner's exact words: no persona, no remark, no tags, never swearing/);
   assert.match(SYSTEM, /Never state a duration the input does not hold/);
   assert.match(SYSTEM, /Never read raw seconds or clock strings aloud/);
-  assert.match(SYSTEM, /never replaces the information/);
-  assert.match(SYSTEM, /You swear, rarely, when something is really over the top in either direction/);
-  assert.match(SYSTEM, /never an insult aimed at the owner, never in "send"/);
+  assert.match(SYSTEM, /A joke never replaces or bends a fact, and is never an insult aimed at the owner/);
+  assert.match(SYSTEM, /swear only in those two moods, never in another mood, never in "send"/);
 });
+
+// ---------- F3: the persona as a requirement, examples, mood, greeting, short facts ----------
+
+const { moodOf, MOOD, stripGreeting } = require('../src/voice/middleman');
+const E = (t) => `${t} tool error: build failed: missing module`;
+
+test('F3.1 SYSTEM holds the persona block, the examples, the mood table, the "Sent." rule and the no-"heartbeat" rule', () => {
+  assert.match(SYSTEM, /=== YOUR VOICE: HORST \(a requirement for every "say" and "clarify"\) ===/);
+  assert.match(SYSTEM, /thirty years of production outages/);
+  assert.match(SYSTEM, /trusts nothing that is "almost done"/);
+  assert.match(SYSTEM, /EVERY spoken reply is in his voice/);
+  assert.match(SYSTEM, /never introduce yourself and never say "Horst here"|never introduces yourself|You never introduce yourself and never say "Horst here"/);
+  const pairs = SYSTEM.split('\n').filter(l => /^ {2}.+: ".+" -> ".+"/.test(l));
+  assert.ok(pairs.length >= 8, `at least 8 flat -> Horst pairs, got ${pairs.length}`);
+  for (const k of ['after a send', 'good news', 'failure', 'long wait', 'nothing new', 'truthful no', 'furious', 'delighted', 'German']) assert.ok(SYSTEM.includes(k), k);
+  assert.match(SYSTEM, /never reuse them word for word/);
+  for (const m of ['calm', 'impatient', 'annoyed', 'furious', 'delighted']) assert.match(SYSTEM, new RegExp(`${m}: `), m);
+  assert.match(SYSTEM, /Swear only in furious and delighted|swear only in those two moods/);
+  assert.match(SYSTEM, /say "Sent\." plus at most one dry remark/);
+  assert.match(SYSTEM, /never restates or summarises|never repeats, restates or summarises/);
+  assert.match(SYSTEM, /Never the word "heartbeat"/);
+  assert.match(SYSTEM, /never a list of open points/);
+  // still: send is the owner's words, swearing never in send
+  assert.match(SYSTEM, /"send" is the owner's exact words/);
+  assert.match(SYSTEM, /never in "send"/);
+  assert.match(SYSTEM, /forward the owner's request to the session, in the owner's own words/);
+});
+
+test('F3.2 moodOf: each value, thresholds at their edges', () => {
+  const base = (o = {}) => ({ trigger: { kind: 'heartbeat' }, turn_running_s: null, owner_waiting_s: null, todo: [], window: [], workers: [], ...o });
+  assert.equal(moodOf(base()), 'calm');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.impatientTurn - 1 })), 'calm');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.impatientTurn })), 'impatient');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.impatientWait - 1 })), 'calm');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.impatientWait })), 'impatient');
+  assert.equal(moodOf(base({ window: [E('10:00:00')] })), 'impatient', 'one error');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.annoyedTurn - 1 })), 'impatient');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.annoyedTurn })), 'annoyed');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.annoyedWait - 1 })), 'impatient');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.annoyedWait })), 'annoyed');
+  assert.equal(moodOf(base({ window: [E('10:00:00'), E('10:01:00')] })), 'impatient', 'two the same');
+  assert.equal(moodOf(base({ window: [E('10:00:00'), E('10:01:00'), E('10:02:00')] })), 'annoyed', 'the same error 3 times');
+  const other = (n) => `10:0${n}:00 tool error: other thing ${n}`;
+  assert.equal(moodOf(base({ window: [other(1), other(2), other(3)] })), 'impatient', '3 different errors');
+  assert.equal(moodOf(base({ window: [other(1), other(2), other(3), other(4)] })), 'annoyed', '4 errors');
+  assert.equal(moodOf(base({ window: [E('10:00:00'), E('10:01:00'), E('10:02:00'), E('10:03:00')] })), 'annoyed', 'the same error 4 times');
+  assert.equal(moodOf(base({ window: Array.from({ length: 5 }, (_, i) => E(`10:0${i}:00`)) })), 'furious', 'the same error 5 times');
+  assert.equal(moodOf(base({ workers: [{ recent: Array.from({ length: 5 }, (_, i) => E(`10:0${i}:00`)) }] })), 'furious', 'errors in a worker count');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.furiousTurn - 1 })), 'annoyed');
+  assert.equal(moodOf(base({ turn_running_s: MOOD.furiousTurn })), 'furious');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.furiousWait - 1 })), 'annoyed');
+  assert.equal(moodOf(base({ owner_waiting_s: MOOD.furiousWait })), 'furious');
+  // a turn end: with an error → annoyed; ok after trouble (2+ errors, the last within 10 min) → delighted
+  const end = (o) => base({ trigger: { kind: 'turn-end' }, ...o });
+  assert.equal(moodOf(end({ window: ['10:00:00 turn end (error)'] })), 'annoyed');
+  assert.equal(moodOf(end({ window: ['10:00:00 turn end'] })), 'calm');
+  assert.equal(moodOf(end({ window: [E('09:50:00'), E('09:51:00'), '10:01:00 turn end'] })), 'delighted', 'last error 10 min before: the edge');
+  assert.equal(moodOf(end({ window: [E('09:50:00'), E('09:51:00'), '10:01:01 turn end'] })), 'impatient', 'one second later: no longer quick');
+  assert.equal(moodOf(end({ window: [E('09:55:00'), '10:00:00 turn end'] })), 'impatient', 'a single error is no trouble');
+  assert.equal(moodOf(end({ window: [E('23:59:00'), E('23:59:30'), '00:02:00 turn end'] })), 'delighted', 'across midnight');
+  const done = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, description: 'x', status: 'done' }));
+  assert.equal(moodOf(end({ todo: done(MOOD.delightedTodo), window: ['10:00:00 turn end'] })), 'delighted', 'everything passed at once');
+  assert.equal(moodOf(end({ todo: done(MOOD.delightedTodo - 1), window: ['10:00:00 turn end'] })), 'calm');
+  assert.equal(moodOf(end({ todo: [...done(3), { id: 'x', description: 'y', status: 'doing' }], window: ['10:00:00 turn end'] })), 'calm');
+  assert.equal(moodOf(base({ todo: done(3), window: ['10:00:00 turn end'] })), 'calm', 'delighted only on a turn-end trigger');
+  assert.equal(moodOf(null), 'calm');
+});
+
+test('F3.3 buildInput carries mood, from a fake clock: calm, impatient, annoyed, furious', async (t) => {
+  const h = harness(t, { fastPrompt: async () => reply('question', { type: 'nothing' }) });
+  await h.on();
+  const moodAfter = async (ms) => { h.advance(ms); await h.say('how is it going'); await settle(30); return JSON.parse(h.calls.fastPrompt.at(-1).message).mood; };
+  assert.equal(await moodAfter(1_000), 'calm');
+  assert.equal(await moodAfter((MOOD.impatientTurn - 1) * 1000), 'impatient');   // the turn has run 300 s with audio on
+  assert.equal(await moodAfter((MOOD.annoyedTurn - MOOD.impatientTurn) * 1000), 'annoyed');
+  assert.equal(await moodAfter((MOOD.furiousTurn - MOOD.annoyedTurn) * 1000), 'furious');
+  assert.ok(Object.keys(JSON.parse(h.calls.fastPrompt.at(-1).message)).includes('mood'));
+});
+
+test('F3.4 a leading "Horst here." of a model reply is removed before speech and lane; the audio-on template keeps it', async (t) => {
+  assert.equal(stripGreeting('Horst here. Right, done.'), 'Right, done.');
+  assert.equal(stripGreeting('  HORST HERE, all quiet.'), 'all quiet.');
+  assert.equal(stripGreeting('horst here! [sigh] Slow.'), '[sigh] Slow.');
+  assert.equal(stripGreeting('[sigh] Horst here: ugh.'), '[sigh] ugh.');
+  assert.equal(stripGreeting('Not Horst here, but there.'), 'Not Horst here, but there.');
+  assert.equal(stripGreeting('Horst here.'), '');
+  const h = harness(t, { fastPrompt: async () => reply('question', { type: 'say', text: 'Horst here. [sigh] Still compiling.' }, { type: 'clarify', text: 'HORST HERE - which map?' }) });
+  assert.equal(h.engine.turnOn('S1', h.ws), true);
+  await settle();
+  assert.deepEqual(h.sayings(), ['Horst here. Voice is on. Working on test the thing; 1 of 3 steps done.'], 'the template keeps it');
+  h.ws.sent.length = 0; h.calls.speak.length = 0;
+  await h.say('how is it going'); await settle(30);
+  assert.ok(h.calls.speak.length >= 1 && h.calls.speak.every(x => !/horst here/i.test(x)), h.calls.speak.join(' | '));
+  const st = h.engine.session('S1');
+  assert.ok(st.lane.filter(e => (e.kind === 'said' || e.kind === 'asked') && !/^Horst here\. Voice is on/.test(e.text)).every(e => !/horst here/i.test(e.text)));
+  assert.ok(st.lane.some(e => e.kind === 'said' && e.text === 'Still compiling.'));
+  assert.ok(st.log.every(e => e.did.every(d => !/horst here/i.test(d.text || '')) || e.trigger === 'audio-on'));
+  assert.deepEqual(parseActions({ json: { actions: [{ type: 'say', text: 'Horst here.' }] } }), [], 'a greeting alone is no action');
+});
+
