@@ -535,6 +535,9 @@ From routes.js: `ctx.settings.get(key?)`, `ctx.settings.all(defaults?)`, `ctx.se
 ### Encrypted Secrets
 - `secrets.get({ key? })` — get a secret value, or list all secret names if no key
 - `secrets.set({ key, value })` — store a secret (AES-256-GCM encrypted). Set value to null to delete.
+
+From routes.js (and anything it starts: jobs, cron handlers, child runs): `ctx.secrets.get(key)` → the value or `null`, `ctx.secrets.set(key, value)`, `ctx.secrets.delete(key)`, `ctx.secrets.has(key)`, `ctx.secrets.names()` → the stored names. Same encrypted store as the Bridge methods — a secret set from the iframe is readable in routes.js and the other way round. Only this app's own secrets; there is no way to name another app's. Values are never logged by the platform: keep them out of your own logs, errors and responses too. Not available to a site (`sites` runner): it faces outsiders and holds no secret.
+Hand-rolled key file (`.data/*.key` plus your own AES code)? Read the old store once, `ctx.secrets.set` each value, delete the key file.
 <!-- /API:SECTION -->
 
 <!-- API:SECTION key=files -->

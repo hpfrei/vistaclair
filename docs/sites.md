@@ -94,6 +94,7 @@ Per-site state lives in `<appDir>/.data/sites/<site>/`: `snapshots/<id>/`, `acti
   - Writes: `.data/sites/<site>/data/` only.
   - No child processes, workers, addons or WASI.
   - Without `--permission` the site runs unfenced, and status says `fence: 'unfenced'`.
+- **No `ctx.secrets`**: a site has no ctx and no path to `.secrets.enc`; it faces outsiders and holds no secret.
 - **Handler**: `module.exports = function createSite(site) { return async (req, res) => {} }`.
   It may also return `{ request, upgrade }`. A throw answers 500. The runner logs only method
   and path, never the query, bodies or headers.
