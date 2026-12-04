@@ -47,6 +47,7 @@ horst: {
 | `image_generate` | audio | `ai-media.aiImage` (`base` + `inputs` → `params.image`, base first) | image artifact(s) |
 | `speech_generate` | audio | `ai-media.aiTts` (mp3 unless `format`) | audio artifact |
 | `sound_generate` | audio | `ai-media.aiSfx` (platform default format; `loop` → wav) | audio artifact |
+| `music_generate` | music | `ai-music.prepare` / `execute`; no model → the music default if cloud, else `lyria-3.5`; a local model is refused | audio artifact + `licence` |
 | `audio_transcribe` | audio | `ai-media.aiTranscribe` | transcript text (data) |
 | `media_models` | audio | `media-catalog.list` | models + defaults, read-only |
 | `maps_route` / `maps_geocode` / `maps_places` | maps | `maps-service` | trimmed JSON |
@@ -90,7 +91,7 @@ Model, voice and size default to the configured media defaults
 | identity | identity → `identity_accounts` | — | — |
 | capabilities | capabilities.list → `capabilities_list` | — | — |
 | audio | ai.image → `image_generate`, ai.tts → `speech_generate`, ai.sfx → `sound_generate`, ai.transcribe → `audio_transcribe`, ai.mediaModels → `media_models`; ai.ttsRender, ai.translate, ai.detect (deferred) | — | ai.voiceSample |
-| music | generate, analyze, status (deferred) | — | — |
+| music | ai.music.generate → `music_generate` (cloud models only); analyze, status (deferred) | — | — |
 | maps | ai.route → `maps_route`, ai.geocode → `maps_geocode`, ai.places → `maps_places`; routeMatrix, placePhoto, streetview (deferred) | — | ai.tiles3d |
 | web-search | ai.webSearch (deferred) | — | — |
 | memory | memory.recall → `memory_search`; entities, history (deferred) | — | remember, rememberBatch, forget |
@@ -142,9 +143,9 @@ Model, voice and size default to the configured media defaults
 
 ## Not built
 
-- Deferred direct members: music (MusicGen takes minutes on CPU — a direct
-  tool would hold the chat turn; it needs a job route for facet tools),
-  ai.translate / ai.detect / ai.ttsRender, ai.webSearch (the chat has
+- Local MusicGen through `music_generate` (minutes on CPU would hold the
+  chat turn; it needs a job route for facet tools), ai.music.analyze /
+  status, ai.translate / ai.detect / ai.ttsRender, ai.webSearch (the chat has
   WebSearch), maps routeMatrix / placePhoto / streetview, artifacts.get /
   list, ai.models, apps.access, sysmon.processes, memory entities / history,
   and the email / calendar reads listed above.

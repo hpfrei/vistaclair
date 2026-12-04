@@ -31,7 +31,7 @@
 // Event: change — fired on user selection (detail: { value, model, kind }).
 //
 // Model types — `kind`: "text" (the default, ai.models, everything above) or a
-// media kind, "speech" | "transcription" | "image", listed from ai.mediaModels
+// media kind, "speech" | "transcription" | "image" | "sfx" | "music", listed from ai.mediaModels
 // (the app needs the `audio` capability). For a media kind an empty value means
 // "the platform default" (set in Setup → AI Config) and the placeholder defaults
 // to "Platform default (<model>)"; the "Latest — auto-updating" tier group is
@@ -64,7 +64,7 @@
   // file must never re-derive it from `disabled`/`lifecycle`/`hasApiKey`.
   const isUsable = (m) => !!m.usable;
 
-  const MEDIA_METHOD = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx' };
+  const MEDIA_METHOD = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx', music: 'ai.music.generate' };
 
   const TEMPLATE = `
     <style>

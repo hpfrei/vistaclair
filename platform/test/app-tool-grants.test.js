@@ -57,8 +57,8 @@ test.after(() => {
 
 const rpc = (method, params, id = 1) => ({ jsonrpc: '2.0', id, method, params });
 // A holder session's app tools (and catalog tools), without the platform
-// built-ins (tool_job_*, artifact_*, sound_generate) listed beside them.
-const BUILTIN = /^(tool_job_|artifact_|sound_generate$)/;
+// built-ins (tool_job_*, artifact_*, sound_generate, music_generate) listed beside them.
+const BUILTIN = /^(tool_job_|artifact_|(sound|music)_generate$)/;
 const listed = (r) => r.result.tools.filter((t) => !BUILTIN.test(t.name));
 const textOf = (r) => r.result.content.map((c) => c.text).join('\n');
 const worker = (instanceId, extra = {}) => ({ type: 'worker', runId: 'r1', address: 'orch-r1-w1', instanceId, workerId: 'w1', orchestrator: 'orch-r1', ...extra });

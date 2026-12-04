@@ -31,14 +31,15 @@ capability or service module (cycle).
   `'external'` (the app's own keys); `audiences` ⊆ `owner` / `user` /
   `anonymous` (default `['owner']`); a metered module declares `spend: {
   service, units: { method: unit } }` with units `tokens` | `audioMinute` | `second` |
-  `kChars` | `image` | `request` | `free` and a default price in
+  `kChars` | `image` | `song` | `request` | `free` and a default price in
   `spend-pricing.js`. `capabilities-check` rules 18–19 keep these honest.
   Most metered methods go through `spendGate.wrap`, which authorizes then
   settles one unit. A method whose provider bills only some of its operations
   (`ai.tiles3d` — only the root tileset; `ai.streetview` — only an image, its
-  metadata probe is free) is exported unwrapped and calls
-  `spendGate.authorize` / `settle` itself: a revoked app is still refused on
-  every op, but the ledger records only what Google actually charged.
+  metadata probe is free; `ai.music.generate` — only a cloud model, per song,
+  never local MusicGen) is exported unwrapped and calls `spendGate.authorize` /
+  `settle` itself: a revoked app is still refused on every op, but the ledger
+  records only what the provider actually charged.
 - **`buildCtx(app)`** — returns exactly the `ctx` members. `app` = `{ name,
   dir, manifest, broadcaster, profile, caps, legacy, resolvePath, ctx }`.
 - **`bridge`** — `{ '<method>': async (app, params, io) => result }`; throw for

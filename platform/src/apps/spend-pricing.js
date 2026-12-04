@@ -19,6 +19,7 @@ const UNITS = {
   kChars: 'per 1,000 characters',
   image: 'per image',
   second: 'per second of generated audio',
+  song: 'per song',
   request: 'per request',
 };
 
@@ -45,6 +46,12 @@ const DEFAULTS = {
   // (~$0.0002 on Creator/Pro, $0.000165 on Scale): 40 x 0.0002 = $0.008/s.
   // Both models are priced alike (no separate v3 price is published).
   'ai.sfx':         { unit: 'second', byModel: { 'eleven_text_to_sound_v3': 0.008, 'eleven_text_to_sound_v2': 0.008 }, price: 0.008 },
+  // Google bills Lyria per request (one song); local MusicGen costs nothing
+  // and is never gated. No flat price: an unknown model is metered unpriced.
+  'ai.music.generate': { unit: 'song', byModel: {
+    'lyria-3.5': 0.08, 'lyria-3-clip-preview': 0.04, 'lyria-3-pro-preview': 0.08,
+    'musicgen-small': 0, 'musicgen-medium': 0,
+  } },
   'ai.translate':   { unit: 'kChars', price: 0.02 },
   'ai.detect':      { unit: 'kChars', price: 0.02 },
   'ai.webSearch':   { unit: 'request', price: 0.005 },

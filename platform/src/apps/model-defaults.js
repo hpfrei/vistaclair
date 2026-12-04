@@ -6,7 +6,7 @@
 // module only names them, so no second writer of a setting exists.
 //
 //   text   platform.directModel / platform.memoryModel / horst.<role>Model
-//   media  media.ai.tts / media.ai.transcribe / media.ai.image / media.ai.sfx
+//   media  media.ai.tts / media.ai.transcribe / media.ai.image / media.ai.sfx / media.ai.music.generate
 //          (mediaDefaults[method]; unset = the built-in default)
 
 const TEXT_TARGETS = [
@@ -18,7 +18,7 @@ const TEXT_TARGETS = [
   { target: 'horst.triageModel', label: 'Horst triage model', store: 'horst', key: 'triageModel' },
   { target: 'horst.directiveModel', label: 'Horst directive model', store: 'horst', key: 'directiveModel' },
 ];
-const MEDIA_LABEL = { 'ai.tts': 'Default speech (TTS) model', 'ai.transcribe': 'Default transcription model', 'ai.image': 'Default image model', 'ai.sfx': 'Default sound-effect model' };
+const MEDIA_LABEL = { 'ai.tts': 'Default speech (TTS) model', 'ai.transcribe': 'Default transcription model', 'ai.image': 'Default image model', 'ai.sfx': 'Default sound-effect model', 'ai.music.generate': 'Default music model' };
 const MEDIA_TARGETS = Object.keys(MEDIA_LABEL).map((method) => ({ target: `media.${method}`, label: MEDIA_LABEL[method], store: 'media', method }));
 const TARGETS = [...TEXT_TARGETS, ...MEDIA_TARGETS];
 
