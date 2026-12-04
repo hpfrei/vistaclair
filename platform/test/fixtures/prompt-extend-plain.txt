@@ -175,7 +175,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `identity` — `ctx.identity` — one user across dashboard session and Telegram mini-app
 - `capabilities` — `ctx.capabilities.has/list` — feature-detect this platform
 - `audio` — `ai.transcribe/tts/image/sfx/translate/detect` — speech, sfx, images
-- `music` — `ai.music.generate/analyze/status` — local MusicGen (optional extra)
+- `music` — `ai.music.generate/analyze/status` — Lyria (cloud) or local MusicGen + licence
 - `maps` — `ai.route/geocode/places/streetview/tiles3d` — Google maps
 - `web-search` — `ai.webSearch` — live web/news/video search via Brave Search
 - `embeddings` — `embed` — local 384-dim vectors

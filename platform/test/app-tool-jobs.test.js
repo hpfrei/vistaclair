@@ -315,7 +315,7 @@ test('callAndWait resolves with the final result however long the job runs', asy
 
 test('built-in job tools: listed per `when`, and refused for another run\'s jobs', async () => {
   reset();
-  const names = async (s) => (await broker.handleMessage(s.id, rpc('tools/list'))).result.tools.map((t) => t.name).filter((n) => !n.startsWith('artifact_') && n !== 'sound_generate');
+  const names = async (s) => (await broker.handleMessage(s.id, rpc('tools/list'))).result.tools.map((t) => t.name).filter((n) => !n.startsWith('artifact_') && n !== 'sound_generate' && n !== 'music_generate');
   const quickOnly = grantSession('cli-q', ['render-app__status']);
   const withJob = grantSession('cli-j', ['render-app__render']);
   const cat = broker.createHolderSession({ holder: orchestrator('cli-c'), mode: 'catalog' });

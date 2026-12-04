@@ -17,7 +17,7 @@ seeds + live ids an adapter's `classify(id)` recognises (`discovered: true`).
 `list({ method?, kind? })` is the one payload (`ai.mediaModels`, Setup, the host
 picker, Horst): per model `exists` (true / false / null = never checked or no
 listing), `shutdownDate`, `usable` / `unusableReason` (`no-credential` |
-`missing`), `params` (the adapter's descriptor), `voices` + `defaultVoice` (TTS),
+`missing` | `not-installed` for a local adapter), `unitPrice` (`{ unit, usd }` from `spend-pricing`), `params` (the adapter's descriptor), `voices` + `defaultVoice` (TTS),
 `builtinDefault`, `providerDefault`, `isDefault`; plus `defaults` (effective per
 method: a configured model brings its own catalog-row provider and default voice, an unknown one no provider), `configured`, `refreshedAt`, `refreshing`. `refresh()` is shared by
 concurrent callers; a failed listing keeps the last known ids.
@@ -54,6 +54,8 @@ One file per (method, vendor) in `adapters/`; `index.js` lists them
 | ai.image | `image-openai` | `/v1/images/generations` · `/edits` | `/v1/models` |
 | ai.image | `image-xai` | `/v1/images/generations` · `/edits` (`b64_json`) | `/v1/image-generation-models` |
 | ai.sfx | `sfx-elevenlabs` | `POST /v1/sound-generation?output_format=…` (`xi-api-key`) | none (ElevenLabs lists no sound-effect models) — existence stays null; seeds carry the two ids |
+| ai.music.generate | `music-lyria` | Gemini `POST /v1beta/interactions` (`docs/music.md`) | `/v1beta/models` |
+| ai.music.generate | `music-local` | none: `music-ml.js` (MusicGen); `keyProvider: null`, `unavailable()` → `not-installed` | none |
 
 Adapter shape: `method`, `provider`, `label`, `keyProvider`, `defaultModel`,
 `seedModels`, `classify(id)`, `describe(model)` → `{ params[], formats, speed,
@@ -70,7 +72,7 @@ and comes back in `result.ignored`.
 
 1. `params.model` (also `provider/model`); 2. `params.provider` → that
 adapter's default; 3. the platform default `mediaDefaults[method].model`;
-4. the built-in default (`BUILTIN_PROVIDER`: tts/transcribe → openai, image → google, sfx → elevenlabs).
+4. the built-in default (`BUILTIN_PROVIDER`: tts/transcribe → openai, image → google, sfx → elevenlabs, music → local MusicGen).
 
 - Unknown model, wrong kind, or a provider contradicting the model → throws
   (lists the valid ids) and `notifyModelUnavailable`.
@@ -84,6 +86,8 @@ adapter's default; 3. the platform default `mediaDefaults[method].model`;
 - `result.model` is the resolved id, so `spend-pricing` byModel prices it;
   a byModel `null` is metered unpriced. A test fails when an adapter-served
   model has no byModel key (`test/media-resolve.test.js`).
+
+Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`.
 
 ## Sound effects (`ai.sfx`, `ai-media.aiSfx`)
 
@@ -151,7 +155,7 @@ mode follows the resolved model's descriptor (`modeFor`):
 |---|---|
 | `platform.directModel`, `platform.memoryModel` | `platform-settings` |
 | `horst.chatModel` (`''` = platform default, skipped), `horst.briefingModel`, `horst.triageModel`, `horst.directiveModel` | `agent/horst-settings` |
-| `media.ai.tts` (model, voice, format, speed, language, instructions), `media.ai.transcribe` (model, language), `media.ai.image` (model, aspectRatio, size, quality), `media.ai.sfx` (model, format, durationSeconds, promptInfluence) | `platform-settings` `mediaDefaults` |
+| `media.ai.tts` (model, voice, format, speed, language, instructions), `media.ai.transcribe` (model, language), `media.ai.image` (model, aspectRatio, size, quality), `media.ai.sfx` (model, format, durationSeconds, promptInfluence), `media.ai.music.generate` (model, format) | `platform-settings` `mediaDefaults` |
 
 `read(target)` / `write(target, { model, voice })` are the only writers the
 review's kind uses; Setup writes `mediaDefaults` through `app:settings:set`.
@@ -226,7 +230,7 @@ Caller controls (`runControls`, validated in `aiPrompt` before any side effect, 
 ## Not built
 
 - Model choice for `ai.translate` / `ai.detect` (Google Translate v2 has none).
-- Local MusicGen (`ai.music.*`) and local embeddings in the catalog or review.
+- Local embeddings in the catalog or review.
 - Per-app media defaults.
 - Vendor-hosted voice samples (no vendor offers them for built-in voices).
 - ElevenLabs text-to-speech voices (the `elevenlabs` key is shared, no TTS adapter).

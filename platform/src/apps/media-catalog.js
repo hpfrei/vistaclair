@@ -1,5 +1,5 @@
-// The media model catalog — what ai.tts / ai.transcribe / ai.image can be
-// asked for, joined from three sources:
+// The media model catalog — what ai.tts / ai.transcribe / ai.image / ai.sfx /
+// ai.music.generate can be asked for, joined from three sources:
 //   1. core's native-model list (core.listNativeModels — entries with usedBy),
 //   2. the adapters (src/apps/media) — which vendor/method pairs are wired,
 //   3. the live state the daily refresh writes (<APPS_DIR>/.media-catalog.json):
@@ -92,8 +92,24 @@ function voicesFor(row, state = loadState()) {
   return (Array.isArray(live) && live.length ? live : a.voices(row.modelId)).map((v) => ({ ...v }));
 }
 
+// A local adapter (keyProvider null) needs no key; its unavailable() says
+// whether it can run (e.g. MusicGen not installed).
 function hasKey(a) {
+  if (!a.keyProvider) return true;
   try { return !!core.resolveProviderKey(a.keyProvider); } catch { return false; }
+}
+function unusableOf(a, exists) {
+  if (!a.keyProvider) return (a.unavailable && a.unavailable()) || null;
+  return !hasKey(a) ? 'no-credential' : exists === false ? 'missing' : null;
+}
+
+// The metered unit price ({ unit, usd }) of a model, from spend-pricing (admin
+// overrides included); null when the call is metered unpriced.
+function unitPriceOf(row) {
+  try {
+    const r = require('./spend-pricing').rateFor(row.method, row.modelId);
+    return r.priced && r.rate != null && r.unit !== 'tokens' ? { unit: r.unit, usd: r.rate } : null;
+  } catch { return null; }
 }
 
 // The platform default per method: the configured values over the built-in
@@ -131,7 +147,7 @@ function entryShape(row, state, defaultsByMethod) {
   const a = media.adapter(row.method, row.provider);
   const exists = existsAt(row, state);
   const key = hasKey(a);
-  const unusableReason = !key ? 'no-credential' : exists === false ? 'missing' : null;
+  const unusableReason = unusableOf(a, exists);
   const d = defaultsByMethod[row.method];
   const out = {
     name: row.modelId,
@@ -142,7 +158,8 @@ function entryShape(row, state, defaultsByMethod) {
     kind: row.kind,
     provider: row.provider,
     providerLabel: a.label,
-    price: row.price,
+    price: row.price || (a.local ? 'free (local)' : null),
+    unitPrice: unitPriceOf(row),
     discovered: !!row.discovered,
     exists,
     shutdownDate: shutdownOf(row, state),
@@ -194,6 +211,7 @@ async function runRefresh() {
   const summary = {};
   for (const a of media.ADAPTERS) {
     const k = media.adapterKey(a);
+    if (!a.keyProvider) { summary[k] = { ok: true, unchecked: true, local: true }; continue; }
     if (!hasKey(a)) { summary[k] = { ok: false, skipped: 'no-credential' }; continue; }
     const key = core.resolveProviderKey(a.keyProvider);
     const prev = state.adapters[k] || {};
@@ -224,4 +242,4 @@ async function runRefresh() {
   return state.lastRefresh;
 }
 
-module.exports = { rows, find, existsAt, shutdownOf, voicesFor, list, refresh, refreshing, builtinDefault, configuredDefaults, loadState, statePath };
+module.exports = { hasKey, unusableOf, rows, find, existsAt, shutdownOf, voicesFor, list, refresh, refreshing, builtinDefault, configuredDefaults, loadState, statePath };

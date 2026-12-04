@@ -30,7 +30,8 @@ lists and serves beside its app tools while `when(session)` is true. They are
 not in the app tool union and need no grant; owner sessions never list them.
 Registered: the tool-job tools (`tool_job_status` / `_cancel` / `_reply`,
 `docs/tool-jobs-artifacts.md` "Job tools") and, behind a module probe,
-`artifact-tools.js`'s `builtinTools` and `sound-tools.js`'s `builtinTools`.
+`artifact-tools.js`'s `builtinTools` and `sound-tools.js`'s `builtinTools`
+(`sound_generate`, `music_generate`).
 
 `sound_generate({ prompt, dest?, durationSeconds?, loop?, promptInfluence?,
 format?, sampleRate?, model? })` (`sound-tools.js`) — a sound effect for a
@@ -47,6 +48,18 @@ result. Listed wherever a holder session exists: an orchestrator's `catalog`
 server (including an orchestrator build/change session) and a worker's `grant`
 server (a worker gets one only when its launch passed `tools`). Plain sessions
 (`build-tools`, resumes, hidden `cli.edit`) have no broker and no tool.
+
+`music_generate({ prompt, dest?, model?, provider?, duration?, instrumental?,
+lyrics?, negativePrompt?, format?, bpm?, key?, seed?, continueFrom? })`
+(`sound-tools.js`) — the same holders, `dest` and spend rules as
+`sound_generate`, on `ai-music.prepare` / `execute` (`docs/music.md`): `dest`
+and `continueFrom` (relative to `holder.cwd`, must exist) are checked and the
+model, values and spend gate resolved before anything is generated. Local
+MusicGen holds the call for minutes. Returns text JSON `{ uri, path?, mime,
+format, ext, sampleRate, channels, durationSeconds, bytes, model, provider,
+costUsd, licence, ignored?, lyrics? }` plus the `resource_link`; never base64.
+Horst's pack carries a cloud-only `music_generate` too (the music module's
+facet, `__platform____music_generate`, `docs/horst-lanes.md`).
 
 ### `authorizeToolCall` — the one choke point (`app-tools.js`)
 

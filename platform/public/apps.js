@@ -4641,7 +4641,7 @@
             <div id="directModelStatus" class="setup-status setup-fb-inline" data-fb-inline="1" style="margin-left:0;"></div>
           </div>
           <div class="setup-section">
-            <div class="setup-section-title">Media model defaults (<code>ai.tts</code>, <code>ai.transcribe</code>, <code>ai.image</code>, <code>ai.sfx</code>)</div>
+            <div class="setup-section-title">Media model defaults (<code>ai.tts</code>, <code>ai.transcribe</code>, <code>ai.image</code>, <code>ai.sfx</code>, <code>ai.music.generate</code>)</div>
             <div class="setup-hint">The model, voice and settings these calls use when an app passes none; an app's own <code>model</code> / <code>voice</code> / … always win. Horst re-reads every provider's model and voice lists daily and alerts you on Telegram when a default disappears (calls fall back to the built-in default meanwhile). The first &#9654; of a voice speaks a short sample through that model (metered); later plays are cached.</div>
             <div style="margin-top:8px;display:flex;gap:8px;align-items:center;">
               <button type="button" id="mediaRefreshBtn" class="setup-btn">Refresh model lists now</button>
@@ -5995,6 +5995,7 @@
     { method: 'ai.transcribe', kind: 'transcription', label: 'Transcription (ai.transcribe)' },
     { method: 'ai.image', kind: 'image', label: 'Image (ai.image)' },
     { method: 'ai.sfx', kind: 'sfx', label: 'Sound effects (ai.sfx)' },
+    { method: 'ai.music.generate', kind: 'music', label: 'Music (ai.music.generate)' },
   ];
   let mediaCat = null;
 
@@ -6024,7 +6025,7 @@
       const d = e?.params || {};
       const honours = new Set(d.params || []);
       const badge = !e ? '<span class="app-model-picker-tag warn">unknown</span>'
-        : !e.usable ? `<span class="app-model-picker-tag warn">${escHtml(e.unusableReason === 'missing' ? 'gone at provider' : 'no credential')}</span>`
+        : !e.usable ? `<span class="app-model-picker-tag warn">${escHtml(e.unusableReason === 'missing' ? 'gone at provider' : e.unusableReason === 'not-installed' ? 'not installed' : 'no credential')}</span>`
         : !conf.model ? '<span class="app-model-picker-tag ok">built-in default</span>' : '';
       const facts = e ? [e.price, window.appModelPicker?.mediaFacts(e)].filter(Boolean).join(' · ') : '';
       const fields = [];
@@ -6057,6 +6058,7 @@
         </div>
         ${facts ? `<div class="setup-hint" style="margin:4px 0 0;">${escHtml(facts)}${e?.shutdownDate ? ` · <strong>ends ${escHtml(e.shutdownDate)}</strong>` : ''}</div>` : ''}
         ${fields.length ? `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:flex-end;">${fields.join('')}</div>` : ''}
+        ${method === 'ai.music.generate' && e?.provider === 'google' ? '<div class="setup-hint" style="margin:4px 0 0;"><a href="https://aistudio.google.com/docs/google-ai-plans" target="_blank" rel="noopener noreferrer">Google AI Pro/Ultra credit is claimed in AI Studio and must be attached to the billing project of this key</a>.</div>' : ''}
         ${setupFbSlot('media:' + method)}${setupSaveRow('<button type="button" class="setup-btn setup-btn-primary" data-act="save-typed" disabled>Save</button>')}
         <audio data-role="sample" controls style="display:none;margin-top:8px;height:32px;"></audio>
         <div data-role="sample-status" class="setup-hint" style="margin:4px 0 0;"></div>

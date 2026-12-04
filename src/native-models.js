@@ -35,7 +35,9 @@ const NATIVE_MODELS = {
     { modelId: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast', kind: 'video' },
     { modelId: 'veo-3.1-lite-generate-preview', label: 'Veo 3.1 Lite', kind: 'video' },
     { modelId: 'gemini-3.1-flash-live-preview', label: 'Gemini 3.1 Flash Live', kind: 'realtime', price: 'audio $3 / $12 per MTok' },
-    { modelId: 'lyria-3-pro-preview', label: 'Lyria 3 Pro', kind: 'music' },
+    { modelId: 'lyria-3.5', label: 'Lyria 3.5', kind: 'music', usedBy: 'ai.music.generate', price: '$0.08 per song', description: "ai.music.generate with provider: 'google' — full songs (a couple of minutes, length steered by the prompt), vocals and lyrics, MP3 or WAV; paid tier only" },
+    { modelId: 'lyria-3-clip-preview', label: 'Lyria 3 Clip', kind: 'music', usedBy: 'ai.music.generate', price: '$0.04 per song', description: 'Legacy preview; fixed 30 s clips, MP3' },
+    { modelId: 'lyria-3-pro-preview', label: 'Lyria 3 Pro', kind: 'music', usedBy: 'ai.music.generate', price: '$0.08 per song', description: 'Legacy preview; full songs, MP3' },
     { modelId: 'gemini-embedding-2', label: 'Gemini Embedding 2', kind: 'embedding', price: '$0.20 / MTok' },
   ],
   xai: [

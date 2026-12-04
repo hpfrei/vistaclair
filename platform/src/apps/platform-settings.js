@@ -19,7 +19,8 @@ const DEFAULTS = {
   // Platform defaults for the media calls, set in Setup → AI Config:
   // { 'ai.tts': { model, voice, format, speed, language, instructions },
   //   'ai.transcribe': { model, language }, 'ai.image': { model, aspectRatio, size },
-  //   'ai.sfx': { model, format, durationSeconds, promptInfluence } }.
+  //   'ai.sfx': { model, format, durationSeconds, promptInfluence },
+  //   'ai.music.generate': { model, format, instrumental } }.
   // Empty = the built-in default per method (media/index.js BUILTIN_PROVIDER).
   // A call's own params always win; see ai-media.resolveMediaModel.
   mediaDefaults: {},

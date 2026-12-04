@@ -812,4 +812,6 @@ module.exports = {
   aiDetect: spendGate.wrap('ai.detect', aiDetect, (p) => _chars(p)),
   translateDiagnose,
   resolveMediaModel,
+  // The shared call-flow pieces other media engines reuse (ai-music.js).
+  withDefaults, requireKey, isModelNotFound, failModelGone,
 };

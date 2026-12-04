@@ -13,6 +13,7 @@
 //   buildRequest(generic, model, key)       — { url, init } for fetch
 //   parseResponse(res, generic, model)      — the method's generic result
 //   listModels(key) / listVoices(key)       — live listings for the daily refresh (null = cannot check)
+//   keyProvider: null + unavailable()       — a local adapter (no key): null when usable, else the reason
 
 const ADAPTERS = [
   require('./adapters/tts-openai'),
@@ -24,13 +25,15 @@ const ADAPTERS = [
   require('./adapters/image-openai'),
   require('./adapters/image-xai'),
   require('./adapters/sfx-elevenlabs'),
+  require('./adapters/music-local'),
+  require('./adapters/music-lyria'),
 ];
 
 // The catalog `kind` each method serves, and the vendor whose default model is
 // the platform's built-in default for it (what a call gets with nothing set).
-const METHOD_KIND = { 'ai.tts': 'speech', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sfx' };
-const BUILTIN_PROVIDER = { 'ai.tts': 'openai', 'ai.transcribe': 'openai', 'ai.image': 'google', 'ai.sfx': 'elevenlabs' };
-const METHOD_LABEL = { 'ai.tts': 'TTS', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sound effect' };
+const METHOD_KIND = { 'ai.tts': 'speech', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sfx', 'ai.music.generate': 'music' };
+const BUILTIN_PROVIDER = { 'ai.tts': 'openai', 'ai.transcribe': 'openai', 'ai.image': 'google', 'ai.sfx': 'elevenlabs', 'ai.music.generate': 'local' };
+const METHOD_LABEL = { 'ai.tts': 'TTS', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sound effect', 'ai.music.generate': 'music' };
 
 // Generic params per method, beyond the payload itself (input / audio / prompt).
 // A caller-supplied one the resolved model does not honour comes back in
@@ -40,6 +43,7 @@ const GENERIC_PARAMS = {
   'ai.transcribe': ['language', 'prompt', 'response_format', 'temperature', 'timestamp_granularities', 'diarize'],
   'ai.image': ['image', 'aspectRatio', 'size', 'quality'],
   'ai.sfx': ['durationSeconds', 'loop', 'promptInfluence', 'format', 'sampleRate'],
+  'ai.music.generate': ['duration', 'seed', 'continueFrom', 'instrumental', 'lyrics', 'negativePrompt', 'format', 'bpm', 'key'],
 };
 
 function adapter(method, provider) {

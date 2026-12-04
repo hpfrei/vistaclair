@@ -47,7 +47,7 @@
       sendWs({ type: 'app:media:catalog:get', kind, reqId });
     });
   }
-  const METHOD_OF_KIND = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx' };
+  const METHOD_OF_KIND = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx', music: 'ai.music.generate' };
 
   function respond(iframe, id, model) {
     if (iframe && iframe.contentWindow) {
@@ -68,6 +68,7 @@
     missing: 'The provider no longer lists this model',
     disabled: 'Enable this model on the Models page',
     'no-credential': 'Add an API key for this provider on the Models page',
+    'not-installed': 'Install "Local music generation" in Setup → Extras',
   };
 
   // One line of what a media model can do, from its capability descriptor.
@@ -84,6 +85,10 @@
     if (d.aspectRatios) out.push(`${d.aspectRatios.length} ratios`);
     if (d.sizes) out.push(d.sizes.join('/'));
     if (d.edit) out.push('edits');
+    if (d.fixedDurationSeconds) out.push(`${d.fixedDurationSeconds} s`);
+    else if (d.maxDurationSeconds) out.push(`≤${d.maxDurationSeconds} s`);
+    if (d.lyrics) out.push('vocals + lyrics');
+    if (d.licence) out.push(d.licence.commercialUse === false ? `${d.licence.licence} (non-commercial)` : d.licence.licence);
     return out.join(' · ');
   }
 
