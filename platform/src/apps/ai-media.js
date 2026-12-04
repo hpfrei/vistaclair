@@ -289,9 +289,12 @@ function notifyTts429(appName, level, title, message) {
   toast(level, title, `App "${appName}": ${message}`.trim());
 }
 
-async function aiTts(appName, params = {}) {
+// `meta` (the speech log's report, below): the resolved model / provider / voice, the text sent, the provider call's
+// time and the audio bytes, filled in as the call goes so a failure keeps what was known by then.
+async function aiTts(appName, params = {}, meta = {}) {
   const r = resolveMediaModel(appName, 'ai.tts', params);
   const { adapter: a, model } = r;
+  meta.model = model; meta.provider = a.provider;
   const label = a.label;
   const apiKey = requireKey(a);
   const desc = a.describe(model);
@@ -300,6 +303,7 @@ async function aiTts(appName, params = {}) {
   if (!input || typeof input !== 'string') throw new Error('input text is required');
   if (!params.tags && desc.maxChars && input.length > desc.maxChars) throw new Error(`input exceeds ${desc.maxChars}-character limit (${input.length})`);
   const g = { ...withDefaults('ai.tts', r, params), input };
+  meta.voice = g.voice;
   // `tags: true` — input carries speech tags; render them for this model.
   let rendered = null;
   if (params.tags) {
@@ -308,18 +312,22 @@ async function aiTts(appName, params = {}) {
     if (rendered.mode === 'instructions') g.instructions = rendered.instructions || undefined;
     if (desc.maxChars && g.input.length > desc.maxChars) throw new Error(`input exceeds ${desc.maxChars}-character limit (${g.input.length})`);
   }
+  meta.sentText = g.input;
   g.format = g.format || params.response_format || desc.defaultFormat;
   if (!desc.formats.includes(g.format)) throw new Error(`format "${g.format}" is not supported by ${label} TTS (${desc.formats.join(', ')})`);
   const ignored = media.ignoredParams('ai.tts', a, model, params);
   const req = a.buildRequest(g, model, apiKey);
 
   let res;
+  const tCall = Date.now();
   for (let attempt = 0; ; attempt++) {
     try {
       res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(params.timeout || 120000) });
     } catch (err) {
+      meta.requestMs = Date.now() - tCall;
       throw new Error(`TTS request failed: ${err.message}`);
     }
+    meta.requestMs = Date.now() - tCall;
     if (res.ok) break;
 
     const errText = await res.text().catch(() => '');
@@ -357,7 +365,9 @@ async function aiTts(appName, params = {}) {
   }
 
   const out = await a.parseResponse(res, g, model);
+  meta.requestMs = Date.now() - tCall;
   const mimeType = TTS_MIME[out.format] || 'audio/mpeg';
+  meta.format = out.format; meta.mimeType = mimeType; meta.buf = out.buf;
   const audio = out.buf.toString('base64');
   return {
     audio,
@@ -738,14 +748,60 @@ const _chars = (p) => {
   const arr = Array.isArray(t) ? t : [t];
   return arr.reduce((n, s) => n + (typeof s === 'string' ? s.length : 0), 0) / 1000;
 };
+
+// The Inspector's speech log (core src/inspector-tts.js): one report per ai.tts call, success or failure, through
+// the ctx member `recordTts` (core-services). Fire-and-forget: absent or throwing, the call is untouched.
+// A caller inside the platform marks itself with `params[TTS_SOURCE]` (a Symbol: an app's JSON cannot carry it).
+const TTS_SOURCE = Symbol('ai.tts source');
+const TTS_LOG_TEXT_MAX = 4000;
+function reportTts(appName, params, meta, result, err, startedAt) {
+  try {
+    const record = core.recordTts;
+    if (typeof record !== 'function') return;
+    const input = params && typeof params.input === 'string' ? params.input : '';
+    const ok = !err;
+    const chars = input.length;
+    let cost = null;
+    if (ok) {
+      try {
+        const p = require('./spend-pricing').price('ai.tts', meta.model, chars / 1000);
+        cost = p.priced ? p.costUsd : null;
+      } catch { /* an unpriced call shows no price */ }
+    }
+    const sent = typeof meta.sentText === 'string' && meta.sentText !== input ? meta.sentText : null;
+    const buf = ok && Buffer.isBuffer(meta.buf) ? meta.buf : null;
+    const out = record({
+      at: startedAt, app: appName, source: (params && params[TTS_SOURCE]) || null,
+      provider: meta.provider || null, model: meta.model || (params && params.model) || null, voice: meta.voice || null,
+      format: meta.format || null, mimeType: meta.mimeType || null,
+      text: input.slice(0, TTS_LOG_TEXT_MAX), sentText: sent ? sent.slice(0, TTS_LOG_TEXT_MAX) : null,
+      chars, requestMs: typeof meta.requestMs === 'number' ? meta.requestMs : null,
+      audioBytes: buf ? buf.length : null, cost, ok,
+      error: ok ? null : String((err && err.message) || err).slice(0, 1000),
+    }, buf);
+    if (out && typeof out.catch === 'function') out.catch(() => {});
+  } catch { /* the log never changes a call */ }
+}
+const meteredTts = spendGate.wrap('ai.tts', aiTts, (p) => _chars(p));
+// Outside the spend gate: a call the gate refuses is logged too.
+async function loggedTts(appName, params = {}) {
+  const startedAt = Date.now();
+  const meta = {};
+  let result;
+  try { result = await meteredTts(appName, params, meta); } catch (err) { reportTts(appName, params, meta, null, err, startedAt); throw err; }
+  reportTts(appName, params, meta, result, null, startedAt);
+  return result;
+}
+
 module.exports = {
+  TTS_SOURCE,
   aiTranscribe: spendGate.wrap('ai.transcribe', aiTranscribe, (p, r) => {
     if (r && r.silent) return 0;
     if (r && r.durationSec) return r.durationSec / 60;
     const bytes = r && r.rawBytes ? r.rawBytes : Math.floor(String((p && p.audio) || '').length * 0.75);
     return bytes / 120000; // ~16 kbps
   }),
-  aiTts: spendGate.wrap('ai.tts', aiTts, (p) => _chars(p)),
+  aiTts: loggedTts,
   aiTtsRender,
   // sfx: billed per generated second — the measured output length.
   aiSfx: spendGate.wrap('ai.sfx', aiSfx, (p, r) => (r && r.durationSeconds) || (p && Number(p.durationSeconds)) || 1),

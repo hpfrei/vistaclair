@@ -1,5 +1,5 @@
 // Session settings (restart point, orchestrator refresh level, context cap, depth guard, API timeout, effort, "done needs verified", Gemini workers, the second start, image/folder pruning,
-// agy limits). Stored under the key `sessions` of <dataHome>/data/app-prefs.json, only via
+// agy limits, the Inspector's speech log keep time). Stored under the key `sessions` of <dataHome>/data/app-prefs.json, only via
 // readAppPrefs / writeAppPrefs of capabilities.js. See docs/session-limits.md.
 
 const isBool = (v) => typeof v === 'boolean';
@@ -46,6 +46,9 @@ const SESSION_PREF_KEYS = {
     valid: (v) => isInt(v) && (v === 0 || (v >= 15 && v <= 3600)), rule: '0 (off) or an integer from 15 to 3600 (seconds)' },
   voiceQuestionGapMin: { type: 'number', default: 5,
     valid: (v) => isInt(v) && v >= 1 && v <= 120, rule: 'an integer from 1 to 120 (minutes)' },
+  // How long the Inspector keeps the log of speech (ai.tts) calls and their audio (src/inspector-tts.js, docs/inspector-tts.md).
+  inspectorTtsKeepHours: { type: 'number', default: 24,
+    valid: (v) => isInt(v) && v >= 0 && v <= 720, rule: '0 (log nothing, delete what exists) or an integer from 1 to 720 (hours)' },
 };
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

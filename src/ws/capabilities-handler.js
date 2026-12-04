@@ -165,6 +165,8 @@ function handleMessage(ws, msg, bc) {
         // A reqId (the Setup pane) is echoed as `ack`, like app:settings:set.
         const ack = msg.reqId ? { ack: { reqId: msg.reqId, key: msg.key } } : {};
         bc.broadcast({ type: 'prefs:sessions', ...prefs.all(), ...ack });
+        // The speech log prunes at once to a changed keep time (src/inspector-tts.js).
+        if (msg.key === 'inspectorTtsKeepHours') bc.inspectorTts?.changed();
       } catch (e) {
         if (msg.reqId) send({ type: 'prefs:sessions:error', reqId: msg.reqId, error: e.message });
         else send({ type: 'chat:error', text: e.message });

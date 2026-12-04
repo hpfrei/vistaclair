@@ -25,6 +25,7 @@ a missing or invalid stored value reads as the default.
 | `sessionEffort` | `sessions.sessionEffort` | `''` (the model's own) | effort of an Agent SDK session that names none: `low`, `medium`, `high`, `xhigh`, `max` |
 | `voiceHeartbeatSec` | `sessions.voiceHeartbeatSec` | `60` | seconds without feedback after which the voice middleman checks in (`docs/voice-middleman.md`); `0` = off, else 15 to 3600 |
 | `voiceQuestionGapMin` | `sessions.voiceQuestionGapMin` | `5` | minutes between the voice middleman's own questions to an orchestrator (integer 1 to 120) |
+| `inspectorTtsKeepHours` | `sessions.inspectorTtsKeepHours` | `24` | hours the Inspector keeps the speech (TTS) log and its audio (`docs/inspector-tts.md`); `0` = log nothing and delete what exists, else 1 to 720 (integer). A change prunes at once |
 
 `createSessionPrefs(dataHome)` → `get(key)`, `set(key, value)`, `all()`.
 `get` and `set` throw on an unknown key; `set` also on a value of the wrong type or range (no coercion).

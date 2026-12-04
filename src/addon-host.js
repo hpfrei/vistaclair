@@ -100,7 +100,7 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
 
   if (dashboard) {
     const toolPacks = require('./tool-packs');
-    const { broadcaster, store, cliSessionManager, openCli, sendToSession, scheduleRestart, pendingQuestions, clearPendingQuestionsForTab, isOwnerRequest, orchestration } = dashboard;
+    const { broadcaster, store, cliSessionManager, openCli, sendToSession, scheduleRestart, pendingQuestions, clearPendingQuestionsForTab, isOwnerRequest, orchestration, inspectorTts } = dashboard;
     // server.js resolves these itself (AUTH_TOKEN may be generated at boot
     // rather than read from env) — its values win over the raw environment.
     if (dashboard.authToken) shared.authToken = dashboard.authToken;
@@ -262,6 +262,12 @@ function createAddonCtx({ dataHome, loadEnv = false, dashboard = null } = {}) {
       // null), 'login-link', or the approver's via (code set only then);
       // external: not a truly-local caller. Listener errors are logged only.
       ...(dashboard.login ? { login: dashboard.login } : {}),
+      // The Inspector's speech log (src/inspector-tts.js): recordTts(entry, audioBuffer) is the platform's report
+      // of one ai.tts call, success or failure — the entry { at, app, source, provider, model, voice, format,
+      // mimeType, text, sentText, chars, requestMs, audioBytes, audioSec, cost, ok, error } and the audio bytes
+      // (a Buffer, or null). Fire-and-forget: it returns nothing and never throws; a keep time of 0 logs nothing.
+      // Dashboard profile only: ABSENT in the headless profile and under an older core (the caller then logs nothing).
+      ...(inspectorTts ? { recordTts: (entry, audio) => { try { inspectorTts.record(entry, audio); } catch { /* the log never fails a call */ } } } : {}),
       // Inspector session lifecycle for headless ai.prompt spawns: registering an
       // instanceId gives its interactions a persistent per-session timeline on
       // disk (data/interactions/<sessId>/), exactly like CLI tabs.

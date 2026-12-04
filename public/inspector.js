@@ -226,6 +226,8 @@
   let activeInstanceTab = SESSIONS_TAB;   // the strip's shown home tab
   const inspectorTabStrip = document.getElementById('inspectorTabStrip');
   const _sessionsGrid = document.getElementById('inspectorSessions');
+  // Where the session groups are drawn: a child, so the speech section (public/inspector-tts.js) beside it survives a redraw.
+  const _sessionsBody = document.getElementById('inspectorSessionsGrid') || _sessionsGrid;
   // The page's Inspector body is the template every view copies; the strip
   // places its views' roots where it was.
   const _bodyTemplate = document.querySelector('#view-dashboard .inspector-body');
@@ -471,7 +473,7 @@
     }
     if (html === _gridHtml) return;
     _gridHtml = html;
-    _sessionsGrid.innerHTML = html;
+    _sessionsBody.innerHTML = html;
   }
 
   if (_sessionsGrid) {
