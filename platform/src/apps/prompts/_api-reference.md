@@ -336,6 +336,7 @@ Text→music from a cloud model (**Google Lyria**, platform-managed Google key, 
 - `ai.music.analyze({ file, tightness? })` — beat/tempo analysis of any audio file (app-relative path). Fast, synchronous. Returns `{ bpm, beats: [s], downbeats: [s], onsets: [s], rms_peaks: [s], duration }` — use it to cut video on beats or sync animations to music.
 
 Models: `ai.mediaModels({ kind: 'music' })` (or `{ method: 'ai.music.generate' }`, the `audio` capability) lists `musicgen-small` (default), `musicgen-medium` (`model: 'small' | 'medium'` still work), `lyria-3.5`, `lyria-3-clip-preview`, `lyria-3-pro-preview`; `price` reads "$0.08 per song", `unitPrice` is `{ unit: 'song', usd }`, and `params` adds `formats`, `maxDurationSeconds` or `fixedDurationSeconds`, `sampleRate`, `channels`, `instrumentalControl` (`'prompt'` | `'always'`), `lyrics`, `licence`. Let the user choose with `<vc-model-picker kind="music">`.
+Feature names (as change requests cite them): `ai.mediaModels-music` = `ai.mediaModels({ kind: 'music' })`, `vc-model-picker-music` = `<vc-model-picker kind="music">`, `ai.music.status-providers` = `ai.music.status().providers`.
 
 ```js
 // Commercially safer: pick the model with the user, show the licence
