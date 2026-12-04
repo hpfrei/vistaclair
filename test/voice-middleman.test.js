@@ -957,7 +957,13 @@ test('F2.5 the persona never reaches the session: the auto-send is the owner\'s 
   assert.match(SYSTEM, /old-ish hardcore developer/);
   for (const tg of TAGS_INLINE) assert.ok(SYSTEM.includes(`[${tg}]`), tg);
   for (const tg of TAGS_WRAP) assert.ok(SYSTEM.includes(`<${tg}>...</${tg}>`), tg);
-  assert.match(SYSTEM, /at most two tags per reply, in roughly every second reply/);
+  assert.match(SYSTEM, /Put one tag in EVERY reply that carries a remark, a send confirmation too/);
+  assert.match(SYSTEM, /at most two per reply/);
+  assert.doesNotMatch(SYSTEM, /roughly every second reply|or none\./, 'tags are the default, not an option');
+  assert.ok(/after a send: "Sent\." -> "Sent\. \[\w+\]/.test(SYSTEM), 'the send example carries a tag');
+  // every flat -> Horst example that is a remark (not the plain "no") shows at least one tag
+  const exs = SYSTEM.split('\n').filter(l => /^  .+: ".+" -> ".+"/.test(l));
+  assert.ok(exs.length >= 9 && exs.filter(l => /->[^|]*(\[\w+\]|<\w+>)/.test(l)).length >= exs.length - 2, 'the examples carry tags');
   assert.match(SYSTEM, /The text of "send" is the owner's exact words: no persona, no remark, no tags, never swearing/);
   assert.match(SYSTEM, /Never state a duration the input does not hold/);
   assert.match(SYSTEM, /Never read raw seconds or clock strings aloud/);
