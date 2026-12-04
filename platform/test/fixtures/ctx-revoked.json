@@ -264,6 +264,16 @@
     "routeMatrix": {
       "kind": "function"
     },
+    "secrets": {
+      "kind": "object",
+      "keys": {
+        "delete": "function",
+        "get": "function",
+        "has": "function",
+        "names": "function",
+        "set": "function"
+      }
+    },
     "settings": {
       "kind": "object",
       "keys": {

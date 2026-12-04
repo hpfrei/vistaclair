@@ -6,6 +6,7 @@ Each one deletes app code rather than adding it:
 - **AI**: Custom AI retry/backoff loops → the built-in `retries: N` param. `exec` + `claude -p` → `ai.prompt`. Hand-rolled per-user op counters as spend proxies → `meterKey` on `ai.prompt` + `ai.usage` (real token/cost accounting).
 - **Database (Platform MariaDB)**: Growing data in `state.*` (arrays/collections) → DB tables via `ctx.dbQuery`. Never install `mariadb`/`mysql2`.
 - **App Settings**: Hand-rolled GET/POST `/api/config` routes backed by a config file or state keys → `settings.get/set/all` / `ctx.settings`.
+- **Encrypted Secrets**: A hand-rolled AES key file in `.data/` for tokens or API keys → `ctx.secrets.get/set` (read the old store once, `set` each value, delete the key file).
 - **Files & Uploads**: Base64-decode + `fs.write` upload handlers and manual Range-header streaming → `ctx.files.saveBase64()` / `ctx.files.serve()`.
 - **Notifications**: In-app toasts only visible inside the iframe → `showToast()` / `toast.show`. Replace legacy `notify` calls with `toast.show`.
 - **Dialogs & Modals**: Custom modal/backdrop markup and `window.confirm`/`window.prompt` → `showConfirm()`/`showModal()`, or `<vc-dialog>` when the dialog must host `vc-*` components or voice input.

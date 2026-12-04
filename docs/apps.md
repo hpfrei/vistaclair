@@ -20,6 +20,14 @@
   pm2-managed standalone apps (`"standalone": true`) are own-process too, just
   externally managed (`startApp` refuses them).
 
+**Secrets.** `ctx.secrets` (`get(key)` → value or `null`, `set`, `delete`, `has`,
+`names()`; `capabilities/secrets.js`) and the Bridge `secrets.get/set` are one store:
+`<appDir>/.secrets.enc` through core's `secretStore`, bound to the app's own dir when the
+ctx is built, so another app's secrets cannot be named. Present in routes.js of both runtimes
+and in every job, cron handler and child run routes.js starts; absent from a site runner
+(`sites.md`, "No secrets"). Horst has no facet: he never reads a secret. Values are never
+logged or put in an error message by the platform.
+
 **Stopping.** A dashboard tab is only a view: closing it ends nothing, the app
 may be open in another browser or doing its own work. An app stops through
 its row in the Apps table or its top bar (`app:stop` — also ends its `cli.edit` /
