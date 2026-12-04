@@ -100,9 +100,14 @@ a looping call that names no model runs on v2, and on v3 `loop` is reported in
 | `format` | Asked of ElevenLabs | Result | `mime` · `ext` |
 |---|---|---|---|
 | `mp3` (default) | `mp3_44100_128` | as served (CBR; duration from the bytes) | audio/mpeg · mp3 |
-| `wav` | `pcm_<rate>` | RIFF header added by `media/audio-container.js` (no ffmpeg) | audio/wav · wav |
+| `wav` | `pcm_<rate>` | RIFF header (2 channels) added by `media/audio-container.js` (no ffmpeg) | audio/wav · wav |
 | `ogg` | `opus_48000_128` | as served; refused when it is not an Ogg file | audio/ogg · ogg |
-| `pcm` | `pcm_<rate>` | raw s16le mono, `sampleRate` in the result | audio/L16 · pcm |
+| `pcm` | `pcm_<rate>` | raw s16le interleaved stereo, `sampleRate` + `channels` in the result | audio/L16 · pcm |
+
+`pcm_<rate>` is stereo: the vendor states no channel count (format string, headers and docs
+carry only the rate), so `PCM_CHANNELS = 2` in `sfx-elevenlabs.js` is a measured constant
+(18/18 clips). Header, byte rate, block align and `durationSeconds` (bytes / (rate × 2 ch × 2 B),
+the value the spend gate meters) all use it; no downmix.
 
 Format order: the call's `format`; else (`loop` honoured) `wav`; else the platform
 default; else `mp3`. A looping call defaults to wav because an mp3 encoder pads the
@@ -110,7 +115,7 @@ start and end with silence — a gap at the loop point; PCM/WAV has none. `sampl
 (8000–48000, default 44100) is for wav / pcm; 44.1 kHz PCM needs ElevenLabs' Pro tier,
 so a tier refusal is repeated once at 24 kHz when the rate was not chosen (the
 result's `sampleRate` says so). The result always states `{ model, provider, format,
-mime, ext, sampleRate, durationSeconds (measured from the output), bytes, loop?,
+mime, ext, sampleRate, channels (wav / pcm), durationSeconds (measured from the output), bytes, loop?,
 ignored? }` plus `audio` (base64), `mimeType` (= `mime`, as ai.tts) and `dataUri`.
 
 Key: provider `elevenlabs`, set in Setup → AI Config ("ElevenLabs" card; WS

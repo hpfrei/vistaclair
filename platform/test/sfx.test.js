@@ -45,7 +45,8 @@ test.after(() => {
 });
 
 // A stub reply: mp3 / ogg / pcm bodies a real clip would have.
-const pcm = (seconds, rate) => Buffer.alloc(Math.round(seconds * rate) * 2, 1);
+// ElevenLabs pcm_<rate> is interleaved s16le STEREO (bytes = seconds × rate × 2 ch × 2 B).
+const pcm = (seconds, rate) => Buffer.alloc(Math.round(seconds * rate) * 4, 1);
 const mp3 = (seconds) => Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]), Buffer.alloc(Math.round(seconds * 16000), 0xff)]); // empty ID3v2 tag + 128 kbps frames
 function ogg(seconds, preSkip = 312) {
   const head = Buffer.alloc(47); head.write('OggS', 0); head.write('OpusHead', 28); head.writeUInt16LE(preSkip, 38);
@@ -99,7 +100,7 @@ test('parseResponse: mime, ext, bytes, sample rate and measured duration per for
 });
 
 test('WAV wrapping writes a valid RIFF header with the right rate and length', () => {
-  const data = pcm(0.5, 22050);
+  const data = Buffer.alloc(Math.round(0.5 * 22050) * 2, 1); // mono: the helper's default
   const wav = container.wavFromPcm(data, 22050);
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
   assert.equal(wav.readUInt32LE(4), 36 + data.length);
@@ -268,4 +269,34 @@ test("Horst's sound_generate is the audio module's direct tool, on the same engi
   assert.equal(r.content[1].mimeType, 'audio/wav');
   assert.match(r.content[1].name, /^sound-.*\.wav$/);
   assert.equal(calls[0].body.text, 'thunder');
+});
+
+test('wav / pcm from a stereo body: header channels, byte rate, block align and durationSeconds follow the real frames', async () => {
+  for (const rate of [44100, 24000]) {
+    const raw = pcm(6, rate); // a 6 s request as ElevenLabs sends it: stereo frames
+    const wv = await adapter.parseResponse(res(raw), { format: 'wav', sampleRate: rate });
+    assert.equal(wv.buf.readUInt16LE(22), 2, 'RIFF channel count');
+    assert.equal(wv.buf.readUInt32LE(24), rate);
+    assert.equal(wv.buf.readUInt32LE(28), rate * 4, 'byte rate = rate × channels × 2');
+    assert.equal(wv.buf.readUInt16LE(32), 4, 'block align = channels × 2');
+    assert.equal(wv.buf.readUInt16LE(34), 16);
+    assert.equal(wv.buf.readUInt32LE(40), raw.length);
+    assert.equal(wv.durationSeconds, 6, 'not 12');
+    assert.equal(wv.channels, 2);
+    const pc = await adapter.parseResponse(res(raw), { format: 'pcm', sampleRate: rate });
+    assert.deepEqual([pc.durationSeconds, pc.channels, pc.buf.length], [6, 2, raw.length]);
+  }
+  // the engine result carries the corrected duration (what the spend gate meters) and the channels
+  const r = await ai.aiSfx('s-app', { prompt: 'click', format: 'wav', durationSeconds: 2, sampleRate: 16000 });
+  assert.equal(r.durationSeconds, 2);
+  assert.equal(r.channels, 2);
+  assert.equal(Buffer.from(r.audio, 'base64').readUInt16LE(22), 2);
+});
+
+test('container helpers: channels set the header and the duration', () => {
+  const data = Buffer.alloc(44100 * 4, 1);
+  const w = container.wavFromPcm(data, 44100, { channels: 2 });
+  assert.deepEqual([w.readUInt16LE(22), w.readUInt32LE(28), w.readUInt16LE(32)], [2, 176400, 4]);
+  assert.equal(container.pcmSeconds(data.length, 44100, 2), 1);
+  assert.equal(container.pcmSeconds(data.length, 44100), 2, 'default stays mono');
 });

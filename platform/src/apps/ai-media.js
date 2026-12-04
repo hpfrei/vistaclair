@@ -543,6 +543,7 @@ async function aiSfx(appName, params = {}) {
     format: out.format,
     ext: out.ext,
     sampleRate: out.sampleRate,
+    ...(out.channels ? { channels: out.channels } : {}),
     durationSeconds: out.durationSeconds != null ? Math.round(out.durationSeconds * 1000) / 1000 : (g.durationSeconds != null ? g.durationSeconds : null),
     bytes: out.buf.length,
     dataUri: `data:${out.mime};base64,${audio}`,

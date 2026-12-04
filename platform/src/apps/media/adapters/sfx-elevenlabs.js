@@ -4,8 +4,8 @@
 //
 // Generic formats and what ElevenLabs is asked for:
 //   mp3  → mp3_44100_128   (CBR; served as is)
-//   wav  → pcm_<rate>      (raw s16le mono; the RIFF header is added here, no ffmpeg)
-//   pcm  → pcm_<rate>      (served as is, rate in the result)
+//   wav  → pcm_<rate>      (raw s16le STEREO; the RIFF header is added here, no ffmpeg)
+//   pcm  → pcm_<rate>      (served as is, rate + channels in the result)
 //   ogg  → opus_48000_128  (an Ogg Opus file; anything else is refused)
 // ElevenLabs lists no sound-effect models (its /v1/models is TTS), so no listing.
 const { wavFromPcm, pcmSeconds, mp3Seconds, oggOpusSeconds, isOgg } = require('../audio-container');
@@ -17,6 +17,13 @@ const DEFAULT_RATE = 44100;
 // error and the call is repeated once at this rate (see `fallback`).
 const FALLBACK_RATE = 24000;
 const MP3_BITRATE = 128000;
+// Channels of the `pcm_<rate>` body. The format string, the response headers and
+// ElevenLabs' sound-generation docs say nothing about it (the format name only
+// carries the rate), so it cannot be read from the vendor. Measured: 18/18 clips
+// (vr-moritz, 2026-11-14) were interleaved s16le STEREO (lag-2 correlation 0.99
+// vs 0.32 at lag-1; bytes = 2 × rate × 2 × seconds). A mono header made every clip
+// play at half speed. If the vendor ever changes this, change it here only.
+const PCM_CHANNELS = 2;
 // `loop` is only offered by the v2 model (ElevenLabs docs); v3 ignores it, so
 // the engine picks v2 for a looping call that named no model.
 const V2 = 'eleven_text_to_sound_v2'; // deprecated by ElevenLabs, removal 2027-03-01
@@ -77,7 +84,7 @@ module.exports = {
     return { ...g, sampleRate: FALLBACK_RATE };
   },
 
-  // → { buf, format, mime, ext, sampleRate, durationSeconds }
+  // → { buf, format, mime, ext, sampleRate, durationSeconds, channels? (wav / pcm) }
   async parseResponse(res, g) {
     const raw = Buffer.from(await res.arrayBuffer());
     if (!raw.length) throw new Error('ElevenLabs returned no audio');
@@ -88,9 +95,10 @@ module.exports = {
       return { ...base, buf: raw, sampleRate: 48000, durationSeconds: oggOpusSeconds(raw) };
     }
     const rate = pcmRate(g);
-    const durationSeconds = pcmSeconds(raw.length, rate);
-    if (g.format === 'wav') return { ...base, buf: wavFromPcm(raw, rate), sampleRate: rate, durationSeconds };
-    return { ...base, buf: raw, sampleRate: rate, durationSeconds };
+    const durationSeconds = pcmSeconds(raw.length, rate, PCM_CHANNELS);
+    const channels = PCM_CHANNELS;
+    if (g.format === 'wav') return { ...base, buf: wavFromPcm(raw, rate, { channels }), sampleRate: rate, channels, durationSeconds };
+    return { ...base, buf: raw, sampleRate: rate, channels, durationSeconds };
   },
 
   listModels: null,
