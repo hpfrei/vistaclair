@@ -913,6 +913,15 @@ function declareManifestEvents(name) {
 }
 
 
+// An app start (also a restart) starts the app's autostart sites that the
+// owner has not stopped (docs/sites.md). Never awaited and never fatal: a site
+// that fails to start shows as the site's own error state.
+function startAutostartSites(name) {
+  try {
+    require('./sites').autostartApp(name).catch((e) => console.warn(`[app:${name}] autostart sites: ${e.message}`));
+  } catch (e) { console.warn(`[app:${name}] autostart sites: ${e.message}`); }
+}
+
 async function startApp(name, broadcaster) {
   if (readManifest(name)?.standalone === true) {
     throw new Error(`App "${name}" is standalone — it runs in its own app-runner process, not in the dashboard.`);
@@ -936,8 +945,9 @@ async function startApp(name, broadcaster) {
   declareManifestEvents(name);
   try {
     // runtime: "own-process": never require() this app's routes.js in-process.
-    if (isOwnProcess(name)) return await spawnOwnProcess(name, broadcaster);
-    return await mountRoutes(name, broadcaster);
+    const entry = isOwnProcess(name) ? await spawnOwnProcess(name, broadcaster) : await mountRoutes(name, broadcaster);
+    startAutostartSites(name);
+    return entry;
   } catch (err) {
     // Every caller's start failure (dashboard, autostart, cron, tools) is
     // logged and raises the header alert; an own-process child that dies while

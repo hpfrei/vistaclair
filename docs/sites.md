@@ -73,6 +73,15 @@ Per-site state lives in `<appDir>/.data/sites/<site>/`: `snapshots/<id>/`, `acti
   child on `process.on('exit')`. That covers the slave kill-switch (`peer-server.js` `/kill`:
   `pm2 stop` + `process.exit`) too. Boot autostarts every site whose host autostart is on
   (`index.js`, before `autostartApps`). Sites of apps disabled on a slave are skipped.
+- **Autostart** (`sites.autostartApp`) runs at boot, after a rename, after a deploy swap and on
+  every app start or restart (`app-manager.js` `startApp`, not awaited, a failure is logged and
+  never fails the app start). A site starts only when its host `autostart` is on and the owner
+  has not stopped it.
+- **Owner Stop** is persisted as `stopped: true` in the site's host record (`.sites.json`). The
+  exported `sites.stop` sets it (the Sites tab, `site.stop`, `ctx.sites.stop`); `sites.start` and
+  `restart` clear it. The engine's own stops (app stop with `stopSites`, uninstall, shutdown,
+  deploy) never set it. `status.ownerStopped` shows it. A stopped site stays stopped across app
+  starts, deploys and dashboard boots until someone presses Start.
 - **Env** is an explicit allowlist (`childEnv`): `VC_SITE_*` (with `pages`: `VC_SITE_PAGES`,
   `VC_SITE_PUBLIC`; with `gate`: `VC_SITE_GATE`, `VC_SITE_GATE_KEY`, `VC_SITE_DYNAMIC`), `NODE_ENV=production`, `TZ`,
   `LANG`, `LC_ALL`. It never includes `AUTH_TOKEN`, provider keys or a `process.env`
@@ -108,7 +117,8 @@ Per-site state lives in `<appDir>/.data/sites/<site>/`: `snapshots/<id>/`, `acti
 | crash while the dashboard is up | crash count + history (last 20, persisted), `site:crashed` and an owner toast (≤ 1/min/site), restart after 1, 2, 5, 10, 30, 60 s; 60 s of uptime resets the backoff |
 | start failure (handler throws, port held) | state `error` with `lastError`; no retry unless in a crash cycle |
 | stop | IPC `stop` (close the server), SIGKILL after 3 s |
-| app stop | sites keep running; `app:stop` with `stopSites: true` ("Stop sites too") stops them |
+| app stop | sites keep running; `app:stop` with `stopSites: true` ("Stop sites too") stops them (no owner Stop is recorded, so the next app start brings them back) |
+| app start / restart | `autostartApp`: autostart sites that are down and not owner-stopped start |
 | uninstall / rename | `removeApp` stops and forgets them; rename autostarts them under the new name |
 | shutdown | `apps.shutdown` → `sites.stopAll()` before `cleanupAll` |
 
@@ -181,7 +191,11 @@ edited only in the slave's own Sites tab.
 
 `/s/<app>/<site>/…` on the dashboard is the owner's preview, pass-through only.
 
-- **Who it serves.** Only `access: public` sites that are running. Anything else gets a 404.
+- **Who it serves.** Only `access: public` sites that are running. A declared `public` site
+  that is not running gets a 503 with a short HTML page (`sites-proxy.js` `siteDownPage`,
+  `sites.proxyState`): it names the site and points to the app's Sites tab → Start. The page has
+  no script and sends its own `Content-Security-Policy: default-src 'none'; style-src
+  'unsafe-inline'`. Anything else (unknown app or site, a non-public site) gets a plain 404.
   It sits behind core's owner gate like every dashboard path, for HTTP and for upgrades;
   outsiders use the site's own port or domain.
 - **Request.** The `sid`/`token` cookies are dropped, and so is an `Authorization: Bearer

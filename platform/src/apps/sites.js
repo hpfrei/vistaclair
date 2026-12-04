@@ -112,6 +112,22 @@ function declared(app) {
 }
 function hostRecord(app) { const r = readJson(path.join(appDirOf(app), HOST_FILE), {}); return r && typeof r === 'object' ? r : {}; }
 
+// The owner's explicit Stop of a site, persisted in the host record
+// (`stopped: true`) so an app start, a rename, a deploy and a dashboard boot
+// leave it stopped. Set by the exported stop(), cleared by start()/restart();
+// the engine's own stops (app stop with stopSites, uninstall, shutdown, deploy)
+// never set it.
+function ownerStopped(app, site) { return hostRecord(app)[site]?.stopped === true; }
+function setOwnerStopped(app, site, on) {
+  try {
+    const rec = hostRecord(app);
+    if ((rec[site]?.stopped === true) === on) return;
+    if (on) rec[site] = { ...(rec[site] || {}), stopped: true };
+    else if (rec[site]) { delete rec[site].stopped; if (!Object.keys(rec[site]).length) delete rec[site]; }
+    writeJsonAtomic(path.join(appDirOf(app), HOST_FILE), rec);
+  } catch (e) { console.warn(`[sites] ${app}/${site}: owner stop not saved: ${e.message}`); }
+}
+
 // Manifest defaults + this host's record.
 function effective(app, site) {
   const d = declared(app);
@@ -192,6 +208,7 @@ function status(app, site) {
     port: rt.child ? rt.port : (eff ? eff.port : null),
     bind: rt.child ? rt.bind : (eff ? eff.bind : null),
     autostart: eff ? eff.autostart : null,
+    ownerStopped: ownerStopped(app, site),
     access: eff ? eff.access : null,
     platform: eff ? eff.platform : null,
     keep: eff ? eff.keep : null,
@@ -457,7 +474,7 @@ async function hostSettings(app, site, patch = {}) {
   if (next.keep !== undefined) prune(app, site, after.keep);
   const rt = rtOf(app, site);
   // A failed restart (e.g. the new port is held) is the site's state, not a refused setting.
-  if (rt.child && (after.port !== before.port || after.bind !== before.bind)) await restart(app, site).catch(() => {});
+  if (rt.child && (after.port !== before.port || after.bind !== before.bind)) await stopSite(app, site).then(() => startSite(app, site)).catch(() => {});
   else emit(rt, 'site:status');
   return status(app, site);
 }
@@ -685,7 +702,7 @@ function doStart(rt) {
   return rt.startPromise;
 }
 
-async function start(app, site) {
+async function startSite(app, site) {
   effective(app, site);
   if (opts.isEnabled && !opts.isEnabled(app)) throw Object.assign(new Error(`app "${app}" is disabled on this host`), { code: 'disabled' });
   const rt = rtOf(app, site);
@@ -696,7 +713,7 @@ async function start(app, site) {
   return doStart(rt);
 }
 
-async function stop(app, site) {
+async function stopSite(app, site) {
   const rt = rtOf(app, site);
   rt.wanted = false;
   rt.inCrashCycle = false;
@@ -718,20 +735,33 @@ async function stop(app, site) {
   return status(app, site);
 }
 
+// The owner's / app's / Horst's Start and Stop: they record the owner's intent.
+async function start(app, site) {
+  effective(app, site);
+  setOwnerStopped(app, site, false);
+  return startSite(app, site);
+}
+async function stop(app, site) {
+  await stopSite(app, site);
+  // an unknown site has no record to write
+  try { effective(app, site); setOwnerStopped(app, site, true); } catch { /* removed */ }
+  return status(app, site);
+}
 async function restart(app, site) {
-  await stop(app, site);
+  await stopSite(app, site);
   return start(app, site);
 }
 
-// Boot: every declared site whose (host) autostart is on.
+// Boot, app start, rename: every declared site whose (host) autostart is on
+// and that the owner has not stopped.
 async function autostartApp(app) {
   if (opts.isEnabled && !opts.isEnabled(app)) return;
   const out = [];
   for (const site of Object.keys(declared(app).sites)) {
     let eff;
     try { eff = effective(app, site); } catch { continue; }
-    if (!eff.autostart) continue;
-    out.push(start(app, site).catch((e) => console.warn(`[sites] autostart ${app}/${site}: ${e.message}`)));
+    if (!eff.autostart || ownerStopped(app, site)) continue;
+    out.push(startSite(app, site).catch((e) => console.warn(`[sites] autostart ${app}/${site}: ${e.message}`)));
   }
   await Promise.allSettled(out);
 }
@@ -741,7 +771,7 @@ async function autostartAll() {
 
 async function stopApp(app) {
   const keys = [...runtimes.values()].filter(rt => rt.app === app);
-  await Promise.allSettled(keys.map(rt => stop(rt.app, rt.site)));
+  await Promise.allSettled(keys.map(rt => stopSite(rt.app, rt.site)));
 }
 
 // Uninstall: stop and forget.
@@ -752,7 +782,7 @@ async function removeApp(app) {
 }
 
 async function stopAll() {
-  await Promise.allSettled([...runtimes.values()].map(rt => stop(rt.app, rt.site)));
+  await Promise.allSettled([...runtimes.values()].map(rt => stopSite(rt.app, rt.site)));
 }
 
 // After a code deploy / rollback swapped the app dir: restart a site only when
@@ -763,7 +793,7 @@ async function afterCodeSwap(app) {
   const now = declared(app).sites;
   const out = { restarted: [], stopped: [], started: [], kept: [] };
   for (const rt of [...runtimes.values()].filter(r => r.app === app)) {
-    if (!now[rt.site]) { if (rt.child || rt.wanted) { await stop(app, rt.site); out.stopped.push(rt.site); } }
+    if (!now[rt.site]) { if (rt.child || rt.wanted) { await stopSite(app, rt.site); out.stopped.push(rt.site); } }
   }
   for (const site of Object.keys(now)) {
     const rt = rtOf(app, site);
@@ -772,9 +802,9 @@ async function afterCodeSwap(app) {
     if (rt.child) {
       let h = null;
       try { h = codeHash(app, site); } catch { /* invalid */ }
-      if (h !== rt.codeHash) { await restart(app, site).catch(() => {}); out.restarted.push(site); } else out.kept.push(site);
-    } else if (eff.autostart && rt.state !== 'error') {
-      await start(app, site).catch(() => {});
+      if (h !== rt.codeHash) { await stopSite(app, site).then(() => startSite(app, site)).catch(() => {}); out.restarted.push(site); } else out.kept.push(site);
+    } else if (eff.autostart && rt.state !== 'error' && !ownerStopped(app, site)) {
+      await startSite(app, site).catch(() => {});
       out.started.push(site);
     }
   }
@@ -802,6 +832,13 @@ function proxyTarget(app, site) {
   try { eff = effective(app, site); } catch { return null; }
   if (eff.access !== 'public') return null;
   return { port: rt.port };
+}
+
+// The byte-proxy's answer for a site with no running target: 'down' for a
+// declared public site (503 page), 'unknown' for anything else (404).
+function proxyState(app, site) {
+  if (!SITE_NAME_RE.test(String(site))) return 'unknown';
+  try { return effective(app, site).access === 'public' ? 'down' : 'unknown'; } catch { return 'unknown'; }
 }
 
 // ── site.call (platform: "controlled") ─────────────────────────────────────
@@ -940,7 +977,7 @@ module.exports = {
   start, stop, restart, autostartAll, stopApp, removeApp, stopAll, afterCodeSwap,
   hostSettings, getConfig, setConfig,
   publish, rollback, snapshots, activeSnapshot,
-  onCall, health, summary, proxyTarget,
+  onCall, health, summary, proxyTarget, proxyState,
   nginxSnippet, checkDomain, normalizeDomain, idToken,
   fenceAvailable, prefixOf,
   RUNNER, FENCE_MIN_NODE, HOST_FILE,
