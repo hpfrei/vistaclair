@@ -12,8 +12,10 @@
 // platform spend policy apply as for any tool call.
 // speak and fastPrompt are NOT broker tools (not in CALLABLE): they call the
 // app bridge as app 'platform', so the ai.tts / ai.prompt spend gate applies.
-// speak's one option, `tags: true`, is passed to ai.tts (the text carries speech tags; the platform performs them natively
-// or renders them for the default model, src/apps/media/speech-tags.js); without it the call is exactly the plain one.
+// speak's one option, `tags: true`: the text carries speech tags (written by the caller's own model call). Never an extra
+// model call: a default model with native tags (xAI) gets the text unchanged, any other the deterministic map of
+// src/apps/media/speech-tags.js (plain(): laughs written out, pauses as …, emphasis in capitals, other tags dropped), no
+// instructions pass. Without the option the call is exactly the plain one.
 // A spend refusal is not caught: the SpendError (name 'SpendError', `.code`)
 // rejects the promise, so the caller tells it from a failure by its code.
 
@@ -38,7 +40,16 @@ async function speak(text, { tags } = {}) {
   const appBridge = require('./app-bridge');
   // Model and voice are the platform TTS default (Setup → AI Config).
   const params = { input: String(text || '').slice(0, 4000), format: 'mp3' };
-  if (tags === true) params.tags = true;
+  if (tags === true) {
+    const speechTags = require('./media/speech-tags');
+    let native = false;
+    try {
+      const r = require('./ai-media').resolveMediaModel('platform', 'ai.tts', {});
+      native = speechTags.modeFor(r.adapter.describe(r.model)) === 'native';
+    } catch { /* an unresolvable default: aiTts raises its own error below */ }
+    if (native) params.tags = true;
+    else if (speechTags.hasTags(params.input)) params.input = speechTags.plain(params.input).input;
+  }
   const r = await appBridge.aiTts('platform', params);
   return { audio: r.audio, mimeType: r.mimeType || 'audio/mpeg', model: r.model, voice: r.voice };
 }

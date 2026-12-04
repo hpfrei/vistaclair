@@ -964,4 +964,6 @@ test('F2.5 the persona never reaches the session: the auto-send is the owner\'s 
   assert.match(SYSTEM, /Never state a duration the input does not hold/);
   assert.match(SYSTEM, /Never read raw seconds or clock strings aloud/);
   assert.match(SYSTEM, /never replaces the information/);
+  assert.match(SYSTEM, /You swear, rarely, when something is really over the top in either direction/);
+  assert.match(SYSTEM, /never an insult aimed at the owner, never in "send"/);
 });
