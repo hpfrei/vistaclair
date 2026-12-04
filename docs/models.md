@@ -207,6 +207,22 @@ voice; executes `model-defaults.write`.
   { models, kind, defaultName, onPick })` — also `pickModel({ kind })`.
 - `<vc-model-picker kind show-voices show-params>` (`public/vc-model-picker.js`).
 
+## The `ai.prompt` run: output and controls
+
+`ai-service.js` `aiPromptOnce` runs `claude -p --output-format stream-json`; `ai-run-output.js`
+`buildRunResult` builds the answer from the events (text format prints only the last turn, which after
+an output-token-limit continuation is the tail). Turns = events sharing a `message.id`; `text` = the last
+turn plus every directly preceding turn that ended at `max_tokens`.
+
+| Result field | When |
+|---|---|
+| `continued: n` | n ≥ 1 turns were stitched into `text` |
+| `truncated: true`, `stopReason: 'max_tokens'` | the last turn itself ended at the limit; with `expectJson`, `json: null` + `error`, no repair |
+
+Caller controls (`runControls`, validated in `aiPrompt` before any side effect, default off):
+`effort` → `claude --effort` (`low|medium|high|xhigh|max`), `maxOutputTokens` (1–128000) → env
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS`. Test: `platform/test/ai-continuation.test.js`.
+
 ## Not built
 
 - Model choice for `ai.translate` / `ai.detect` (Google Translate v2 has none).

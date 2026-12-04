@@ -17,6 +17,7 @@ const { killWithTimeout } = require('../utils');
 const { core } = require('./core-services');
 const readScopeLib = require('./ai-read-scope');
 const aiPower = require('./ai-power');
+const { buildRunResult, runControls } = require('./ai-run-output');
 
 const { getToolsForApp, getPlatformToolUnion, mintToolToken, revokeToolToken } = appTools;
 
@@ -503,6 +504,7 @@ async function aiPrompt(appName, appDir, params) {
   if (sessionTag !== undefined && (typeof sessionTag !== 'string' || !sessionTag || sessionTag.length > 200)) {
     throw new Error('sessionTag must be a non-empty string of at most 200 chars');
   }
+  runControls(params); // effort / maxOutputTokens: refused here, before any side effect
   const meterKey = params?.meterKey;
   if (meterKey !== undefined && (typeof meterKey !== 'string' || !meterKey || meterKey.length > 128 || meterKey.startsWith('_'))) {
     throw new Error('meterKey must be a non-empty string of at most 128 chars, not starting with "_"');
@@ -789,15 +791,22 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
     // Missing/null allowedTools = no tools (aiPrompt normalizes; direct callers too).
     const allowedTools = normalizeAllowedTools(params.allowedTools);
 
+    // The caller's controls (both optional, absent = the engine's own): thinking effort and the
+    // output-token cap. Validated here too, so a direct caller of aiPromptOnce is held to them.
+    const controls = runControls(params);
+
+    // stream-json, not text: text prints only the last turn, which after an output-token-limit
+    // continuation is the tail of the answer (ai-run-output.js stitches the turns).
     const aiArgs = core.buildClaudeArgs(
       {
         systemPrompt: fullSystemPrompt,
         model: cliModel,
+        ...(controls.effort ? { effort: controls.effort } : {}),
         // An empty array must NOT reach buildClaudeArgs as truthy — it means
         // "no tools", which is skipTools plus the ai-tool-gate proxy strip.
         allowedTools: allowedTools.length ? withToolSearch(allowedTools) : undefined,
       },
-      { skipTools: !allowedTools.length, outputFormat: 'text' }
+      { skipTools: !allowedTools.length, outputFormat: 'stream-json' }
     );
 
     aiArgs.push('--dangerously-skip-permissions');
@@ -827,7 +836,10 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
       instanceId,
       sourceContext: { appName, type: 'ai-prompt' },
       anthropicApiKey: core.resolveHeadlessAuth(params.authMode),
-      extraEnv: { ...CHILD_ENV_STRIP, ...iso.env },
+      extraEnv: {
+        ...CHILD_ENV_STRIP, ...iso.env,
+        ...(controls.maxOutputTokens ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(controls.maxOutputTokens) } : {}),
+      },
     });
 
     const sid = spawnManager.nextId();
@@ -861,30 +873,40 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
         reject(err);
         return;
       }
-      const text = stdout.trim();
+      const run = buildRunResult(stdout);
+      const text = run.text;
       // A scoped run reports what it was held to (and why tools were removed).
       const scope = readScope?.scoped ? { readScope: readScopeLib.publicScope(readScope) } : {};
       // An external-audience call reports the ceiling it ran under.
       const pw = readScope?.power;
       if (pw && pw.external) scope.power = { audience: pw.audience, tools: readScope.allowedTools, stripped: [...new Set([...pw.stripped, ...(readScope.stripped || [])])], reason: pw.reason };
+      // Output-token limit: `continued` = turns stitched into `text`; `truncated` = still cut off at the end.
+      const cont = {};
+      if (run.continued > 0) cont.continued = run.continued;
+      if (run.truncated) { cont.truncated = true; cont.stopReason = run.stopReason; }
       if (!params.expectJson) {
-        resolve({ text, instanceId, ...scope, ...usageFieldOf(instanceId) });
+        resolve({ text, instanceId, ...cont, ...scope, ...usageFieldOf(instanceId) });
+        return;
+      }
+      // A cut-off answer is never repaired: the repair would invent the missing part.
+      if (run.truncated) {
+        resolve({ text, json: null, error: 'The output was cut off at the output-token limit (stopReason max_tokens); raise maxOutputTokens, lower effort or ask for less.', instanceId, ...cont, ...scope, ...usageFieldOf(instanceId) });
         return;
       }
       const json = parseAIJson(text);
       if (json !== null) {
-        resolve({ text, json, instanceId, ...scope, ...usageFieldOf(instanceId) });
+        resolve({ text, json, instanceId, ...cont, ...scope, ...usageFieldOf(instanceId) });
         return;
       }
       try {
         const repaired = await aiRepairJson(appName, appDir, text, params.authMode, instanceId);
         if (repaired !== null) {
-          resolve({ text, json: repaired, instanceId, repaired: true, ...scope, ...usageFieldOf(instanceId) });
+          resolve({ text, json: repaired, instanceId, repaired: true, ...cont, ...scope, ...usageFieldOf(instanceId) });
         } else {
-          resolve({ text, json: null, instanceId, ...scope, ...usageFieldOf(instanceId) });
+          resolve({ text, json: null, instanceId, ...cont, ...scope, ...usageFieldOf(instanceId) });
         }
       } catch {
-        resolve({ text, json: null, instanceId, ...scope, ...usageFieldOf(instanceId) });
+        resolve({ text, json: null, instanceId, ...cont, ...scope, ...usageFieldOf(instanceId) });
       }
     });
 
