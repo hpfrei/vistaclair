@@ -84,8 +84,8 @@ dashboard voice input reads through `addons.platformTools()`:
 apply. Two more optional functions serve core's voice middleman; they are not
 broker tools (`call('platform__speech_generate')` stays refused):
 `speak(text, { tags, meterKey }) → { audio (base64), mimeType: 'audio/mpeg', model, voice }`
-(the platform TTS default, mp3, input cut at 4000 characters; `tags: true` is passed to `ai.tts`: the text carries
-speech tags, performed natively or rendered for the default model; `meterKey` is not passed, `ai.tts` has none) and
+(the platform TTS default, mp3, input cut at 4000 characters; `tags: true`: the text carries speech tags; a default
+model with native tags (xAI) gets them unchanged, any other the deterministic map of `speech-tags.js` (`plain()`), never an extra model call; `meterKey` is not passed, `ai.tts` has none) and
 `fastPrompt({ system, message, meterKey }) → { json, text, usage }` (one haiku
 turn, no tools, JSON expected; `json` is null when the reply did not parse).
 Both run as app `platform`, so the `ai.tts` / `ai.prompt` spend gate applies; a

@@ -131,9 +131,9 @@ Transcription is core's `transcribe()` (`src/session-uploads.js`). A spend refus
 The decide message is one JSON object (`now`, trigger, session, the time fields below, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
 Each decide is one fresh `fastPrompt` call without memory of its own; the memory below is kept by code.
 The voice is the platform TTS default (Setup → AI Config → Speech); the engine always asks `tags: true`, so the platform performs
-the speech tags natively (a default model with `speechTags`, e.g. xAI) or renders them itself (`src/apps/media/speech-tags.js`: a
-model with instructions takes one haiku pass per sentence that carries a tag, the others a deterministic mapping; a sentence
-without a tag costs nothing extra). A failed `speak` (a network error, not a spend refusal) is retried once after 500 ms, then a lane
+the speech tags natively (a default model with `speechTags`, e.g. xAI: the text goes unchanged); any other default model gets
+the deterministic map of `src/apps/media/speech-tags.js` (`plain()`: laughs written out, pauses as …, emphasis in capitals, other tags dropped),
+done in `platformTools.speak`: the tags come from the decide call itself, speaking never makes a second model call. A failed `speak` (a network error, not a spend refusal) is retried once after 500 ms, then a lane
 note "speech failed"; a spend refusal is never retried.
 
 ## Memory, routing and repeats
@@ -167,7 +167,9 @@ note "speech failed"; a spend refusal is never retried.
 who complains (and gets audibly upset) when things are slow or broken. It is the middleman's persona, named Horst; it is not
 the Horst agent of `docs/horst.md`. It shapes only the wording of `say` / `clarify` (in the owner's language). Unchanged: the action
 and `intent` rules, the truth rules, the length limits. Code keeps it out of the session: `send` and the auto-send are the
-owner's own words (no persona, no tags); a session's question is read as it is by template. A joke never replaces or bends a fact; nothing new → no speech.
+owner's own words (no persona, no swearing, no tags); a session's question is read as it is by template. A joke never replaces or bends a fact; nothing new → no speech.
+He may swear, rarely, when something is really over the top in either direction (badly wrong or absurdly slow, or astonishingly well): part of the
+character, never an insult aimed at the owner.
 
 **Speech tags** in `say` / `clarify`: inline `[pause]` `[sigh]` `[laugh]` `[gasp]`, wrapping `<whisper>` `<loud>` `<slow>` `<emphasis>`
 (`TAGS_INLINE` / `TAGS_WRAP`, from `speech-tags.js` and the `ai.tts` docs); the prompt allows at most two per reply. Code enforces:

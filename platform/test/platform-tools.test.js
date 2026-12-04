@@ -86,19 +86,34 @@ test('speak calls aiTts as platform with the input cut at 4000 and maps the resu
   } finally { appBridge.aiTts = real; }
 });
 
-test('speak passes tags: true to aiTts when asked, with no provider, model or voice; without the option it is the plain call', async () => {
-  const real = appBridge.aiTts; const seen = [];
+test('speak with tags: true: a native-tag default model gets the text unchanged, any other the deterministic map; never an aiPrompt call', async () => {
+  const aiMedia = require('../src/apps/ai-media');
+  const rt = appBridge.aiTts; const rp = appBridge.aiPrompt; const rm = aiMedia.resolveMediaModel;
+  const seen = []; let prompts = 0; let desc = { speechTags: true };
   appBridge.aiTts = async (app, params) => { seen.push({ app, params }); return { audio: 'QUJD', model: 'm', voice: 'v' }; };
+  appBridge.aiPrompt = async () => { prompts++; return { text: '', json: null }; };
+  aiMedia.resolveMediaModel = () => ({ adapter: { describe: () => desc }, model: 'x' });
+  const line = '[sigh] Fine. <whisper>again</whisper>';
   try {
-    await platformTools.speak('Hi [sigh] there.', { tags: true, meterKey: 'voice-middleman' });
-    await platformTools.speak('plain', { meterKey: 'voice-middleman' });
-    await platformTools.speak('plain2');
+    // native tags (xAI): unchanged, tags and all
+    await platformTools.speak(line, { tags: true, meterKey: 'voice-middleman' });
+    assert.deepEqual(seen.map(c => c.params), [{ input: line, format: 'mp3', tags: true }]);
+    // a model with instructions or none: the deterministic map, no tags left, no `tags` flag (so no LLM pass in ai.tts)
+    for (const d of [{ instructions: true }, {}]) {
+      seen.length = 0; desc = d;
+      await platformTools.speak(line, { tags: true });
+      assert.equal(seen.length, 1, 'exactly one aiTts call');
+      assert.deepEqual(Object.keys(seen[0].params).sort(), ['format', 'input']);
+      assert.ok(!/[\[\]<>]/.test(seen[0].params.input), seen[0].params.input);
+      assert.match(seen[0].params.input, /Fine\. again/);
+    }
+    // without the option: today's call, whatever the model
+    seen.length = 0; desc = { speechTags: true };
+    await platformTools.speak(line);
     await platformTools.speak('x', { tags: false, provider: 'xai', voice: 'rex' });
-    assert.deepEqual(seen.map(c => c.params), [
-      { input: 'Hi [sigh] there.', format: 'mp3', tags: true },
-      { input: 'plain', format: 'mp3' }, { input: 'plain2', format: 'mp3' }, { input: 'x', format: 'mp3' },
-    ]);
-  } finally { appBridge.aiTts = real; }
+    assert.deepEqual(seen.map(c => c.params), [{ input: line, format: 'mp3' }, { input: 'x', format: 'mp3' }]);
+    assert.equal(prompts, 0, 'no aiPrompt call, ever');
+  } finally { appBridge.aiTts = rt; appBridge.aiPrompt = rp; aiMedia.resolveMediaModel = rm; }
 });
 
 test('fastPrompt calls aiPrompt as platform with haiku, no tools, JSON, and maps the result', async () => {
