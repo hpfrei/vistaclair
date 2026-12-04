@@ -71,6 +71,24 @@ function match(url) {
   return { app: m[1], site: m[2], rest, prefix: `/s/${m[1]}/${m[2]}` };
 }
 
+function escHtml(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// A declared public site that is not running: 503 and a small page the owner
+// can act on. No script and no external load (its own CSP says so); the name
+// is the already-validated site name, escaped anyway.
+function siteDownPage(res, site) {
+  const name = escHtml(site);
+  res.statusCode = 503;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.setHeader('retry-after', '30');
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Site not running</title>`
+    + `<style>body{font:16px/1.5 system-ui,sans-serif;max-width:34em;margin:12vh auto;padding:0 1em;color:#222}code{background:#eee;padding:.1em .3em;border-radius:3px}</style></head>`
+    + `<body><h1>Site not running</h1><p>The site <code>${name}</code> is not running on this host.</p>`
+    + `<p>Owner: open the dashboard, go to the app's <strong>Sites</strong> tab and press <strong>Start</strong> on <code>${name}</code>.</p></body></html>`);
+}
+
 // Express-style middleware for the add-on router (mounted at the root).
 function middleware({ authToken } = {}) {
   return function sitesProxy(req, res, next) {
@@ -79,7 +97,10 @@ function middleware({ authToken } = {}) {
     const m = match(url);
     if (!m) return next();
     const target = sites.proxyTarget(m.app, m.site);
-    if (!target) { res.statusCode = 404; res.setHeader('content-type', 'text/plain; charset=utf-8'); return res.end('Not found'); }
+    if (!target) {
+      if (sites.proxyState(m.app, m.site) === 'down') return siteDownPage(res, m.site);
+      res.statusCode = 404; res.setHeader('content-type', 'text/plain; charset=utf-8'); return res.end('Not found');
+    }
     if (!m.rest) { res.statusCode = 301; res.setHeader('location', `${m.site}/`); return res.end(); }
     // Core's host-level json/urlencoded parsers may already have read the
     // body; their verify hook keeps the exact bytes on req.rawBody.
