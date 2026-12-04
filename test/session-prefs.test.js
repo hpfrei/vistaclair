@@ -24,7 +24,7 @@ test('defaults', (t) => {
   assert.strictEqual(p.get('pruneFolderDays'), 0);
   assert.strictEqual(p.get('agyWorkerContext'), 200000);
   assert.strictEqual(p.get('agyWorkerRestartTurns'), 30);
-  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 15);
+  assert.ok(Object.keys(SESSION_PREF_KEYS).length === 16);
   assert.strictEqual(p.get('orchRefreshAt'), 80);
   assert.strictEqual(p.get('contextWindowCap'), 0);
   assert.strictEqual(p.get('depthGuard'), true);
@@ -32,6 +32,7 @@ test('defaults', (t) => {
   assert.strictEqual(p.get('sessionEffort'), '');
   assert.strictEqual(p.get('voiceHeartbeatSec'), 60);
   assert.strictEqual(p.get('voiceQuestionGapMin'), 5);
+  assert.strictEqual(p.get('inspectorTtsKeepHours'), 24);
 });
 
 test('get: an unknown key throws', (t) => {
@@ -163,7 +164,7 @@ test('all() has the exact shape', (t) => {
       workerRestartAt: 0, doneNeedsVerified: false, geminiWorkers: true,
       secondStartAsk: true, pruneImagesDays: 0, pruneFolderDays: 0, agyWorkerContext: 200000, agyWorkerRestartTurns: 30, orchRefreshAt: 80,
       contextWindowCap: 0, depthGuard: true, apiTimeoutMs: 1800000, sessionEffort: '',
-      voiceHeartbeatSec: 60, voiceQuestionGapMin: 5,
+      voiceHeartbeatSec: 60, voiceQuestionGapMin: 5, inspectorTtsKeepHours: 24,
     },
   });
   p.set('doneNeedsVerified', true);
@@ -199,4 +200,11 @@ test('voiceQuestionGapMin: 1 to 120 is stored, the rest refused', (t) => {
   const p = createSessionPrefs(tmp(t));
   for (const v of [1, 5, 120]) { assert.strictEqual(p.set('voiceQuestionGapMin', v), v); assert.strictEqual(p.get('voiceQuestionGapMin'), v); }
   for (const v of [0, 121, -3, 2.5, '5', null]) assert.throws(() => p.set('voiceQuestionGapMin', v), /voiceQuestionGapMin: must be an integer from 1 to 120/, String(v));
+});
+
+test('inspectorTtsKeepHours: 0 to 720 is stored, the rest refused', (t) => {
+  const p = createSessionPrefs(tmp(t));
+  for (const v of [0, 1, 24, 720]) { assert.strictEqual(p.set('inspectorTtsKeepHours', v), v); assert.strictEqual(p.get('inspectorTtsKeepHours'), v); }
+  for (const v of [-1, 721, 1.5, '24', null, NaN]) assert.throws(() => p.set('inspectorTtsKeepHours', v), /inspectorTtsKeepHours: must be/, String(v));
+  assert.strictEqual(p.get('inspectorTtsKeepHours'), 720);
 });

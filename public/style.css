@@ -318,6 +318,34 @@ body.nav-loading .view-nav {
 }
 .insp-group-clear:disabled { opacity: 0.4; cursor: default; }
 .insp-empty { margin: 0; font-size: 12px; color: var(--text-dim); }
+/* Speech (TTS) log below the session groups (public/inspector-tts.js) */
+.insp-tts { margin-top: 22px; }
+.insp-tts[hidden] { display: none; }
+.insp-tts-keep { margin-left: auto; font-size: 11px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 4px; }
+.insp-tts-keep-input { width: 52px; font-size: 11px; padding: 1px 4px; }
+.insp-tts-clear { font-size: 11px; padding: 2px 10px; }
+.insp-tts-clear:disabled { opacity: 0.4; cursor: default; }
+.insp-tts-rows { display: flex; flex-direction: column; gap: 6px; }
+.insp-tts-row {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: start;
+  padding: 8px 10px; border: 1px solid var(--paper-border); border-radius: 6px; font-size: 12px;
+}
+.insp-tts-row.failed { border-color: rgb(255 127 127 / 45%); }
+.insp-tts-play {
+  width: 26px; height: 26px; padding: 0; border-radius: 50%; line-height: 1; text-align: center; font-size: 11px;
+  display: inline-flex; align-items: center; justify-content: center; color: inherit;
+}
+.insp-tts-play.playing { background: var(--accent, #4a90d9); color: #fff; }
+.insp-tts-play.none, .insp-tts-play.fail { border: 0; background: none; cursor: default; color: var(--text-dim); }
+.insp-tts-play.fail { color: rgb(255 127 127 / 98%); }
+.insp-tts-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text-dim); margin-bottom: 2px; }
+.insp-tts-who { font-weight: 600; color: var(--text); }
+.insp-tts-text, .insp-tts-sent { white-space: pre-wrap; overflow-wrap: anywhere; }
+.insp-tts-text.expandable, .insp-tts-sent { cursor: pointer; }
+.insp-tts-sent { margin-top: 2px; color: var(--text-dim); }
+.insp-tts-err { margin-top: 2px; color: rgb(255 127 127 / 98%); overflow-wrap: anywhere; }
+.insp-tts-note { margin-top: 2px; font-size: 11px; color: var(--text-dim); }
+.insp-tts-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: 11px; color: var(--text-dim); white-space: nowrap; }
 /* Inspector cards are sc-cards (below). A single session's card is one
    button; a run's header is the orchestrator's button, workers below. */
 .insp-card, .insp-run-head {

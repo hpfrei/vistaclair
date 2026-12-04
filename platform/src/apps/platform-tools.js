@@ -50,6 +50,9 @@ async function speak(text, { tags } = {}) {
     if (native) params.tags = true;
     else if (speechTags.hasTags(params.input)) params.input = speechTags.plain(params.input).input;
   }
+  // Marked for the Inspector's speech log: this is the voice middleman's call (ai-media.js TTS_SOURCE).
+  // Not enumerable: the params object looks as it always did to everything that only reads it.
+  Object.defineProperty(params, require('./ai-media').TTS_SOURCE, { value: 'voice middleman', enumerable: false });
   const r = await appBridge.aiTts('platform', params);
   return { audio: r.audio, mimeType: r.mimeType || 'audio/mpeg', model: r.model, voice: r.voice };
 }

@@ -185,7 +185,7 @@ function streamFile(req, res, file, mime) {
   pipeline(fs.createReadStream(file), res, () => {});
 }
 
-function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager, sessionPrune, voice = null }) {
+function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authToken, cliSessionManager, sessionPrune, voice = null, inspectorTts = null }) {
   const router = express.Router();
   // Files and recordings from the input lines: raw bodies, before the JSON parser.
   router.use(require('./session-uploads').createUploadRouter({ mgr: cliSessionManager, platform: () => require('./addons').platformTools() }));
@@ -208,6 +208,18 @@ function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authTok
 
   // ── GET /api/locks — holders and waiters of the machine-wide resource locks ──
   router.get('/locks', machineLocks.locksHandler(() => machineLocks.resolveLockDir()));
+
+  // ── GET /api/inspector/tts/:id/audio — the audio of one speech-log entry (docs/inspector-tts.md) ──
+  if (inspectorTts) {
+    router.get('/inspector/tts/:id/audio', async (req, res) => {
+      try {
+        const a = await inspectorTts.readAudio(req.params.id);
+        if (!a) return res.status(404).json({ error: 'not found (pruned, or never stored)' });
+        res.set({ 'Content-Type': a.mimeType, 'Content-Length': String(a.buffer.length), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(a.buffer);
+      } catch (e) { res.status(500).json({ error: e.message }); }
+    });
+  }
 
   // ── GET /api/sessions/prune-preview — what the age pruning would delete (nothing is deleted) ──
   router.get('/sessions/prune-preview', (req, res) => {

@@ -47,6 +47,9 @@ const core = {
   // adds no header.
   getProxySecret: null,
   proxySecretHeader: null,
+  // The Inspector's speech log (core src/inspector-tts.js): (entry, audioBuffer|null) → void, one report per
+  // ai.tts call. null in a runner process and under an older core: nothing is logged.
+  recordTts: null,
 };
 
 function configure(options = {}) {
@@ -68,6 +71,7 @@ function configure(options = {}) {
   if (options.dashboardPort) core.dashboardPort = options.dashboardPort;
   if (options.authToken) core.authToken = options.authToken;
   if (typeof options.getProxySecret === 'function') core.getProxySecret = options.getProxySecret;
+  if (typeof options.recordTts === 'function') core.recordTts = options.recordTts;
   if (typeof options.proxySecretHeader === 'string' && options.proxySecretHeader) core.proxySecretHeader = options.proxySecretHeader;
 }
 

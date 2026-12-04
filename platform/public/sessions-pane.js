@@ -17,6 +17,7 @@
     depthGuard: ['Spawn-depth guard', 'A subagent may not start further subagents (Agent, Task, Workflow); the main session delegates freely. Agent SDK sessions and app AI calls started afterwards.'],
     voiceHeartbeatSec: ['Voice heartbeat (s)', 'Seconds without feedback before the voice middleman reports progress. 0 = off, otherwise 15 to 3600.'],
     voiceQuestionGapMin: ['Voice question gap (min)', 'Minimum minutes between questions the voice middleman asks a session on its own: 1 to 120.'],
+    inspectorTtsKeepHours: ['Speech log keep (hours)', 'The Inspector keeps the speech (TTS) calls and their audio this many hours: 0 = log nothing and delete what exists, otherwise 1 to 720.'],
     apiTimeoutMs: ['API timeout (ms)', 'How long an Agent SDK session or app AI call waits for the API (API_TIMEOUT_MS). 0 = the Claude CLI\'s own timeout. Applies to sessions started afterwards.'],
     sessionEffort: ['Effort', 'Reasoning effort of Agent SDK sessions that name none of their own: low, medium, high, xhigh or max. Empty = the model\'s own default.'],
     agyWorkerRestartTurns: ['Agy worker restart (turns)', 'An agy worker is restarted after this many turns.'],

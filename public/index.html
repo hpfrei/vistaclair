@@ -107,7 +107,10 @@
       </div>
       <div class="inspector-tab-pinned" id="inspectorTabPinned"></div>
     </div>
-    <div class="inspector-sessions" id="inspectorSessions"></div>
+    <div class="inspector-sessions" id="inspectorSessions">
+      <div id="inspectorSessionsGrid"></div>
+      <section class="insp-group insp-tts" id="inspectorTts" hidden></section>
+    </div>
     <div class="inspector-body hidden">
       <aside class="insp-timeline">
         <div class="insp-timeline-header">
@@ -944,6 +947,7 @@ jq -r '.tool_input.command' |
   <script src="sdk-links.js"></script>
   <script src="owner-items.js"></script>
   <script src="inspector.js"></script>
+  <script src="inspector-tts.js"></script>
   <script src="attach-files.js"></script>
   <script src="input-io.js"></script>
   <script src="voice-panel.js"></script>

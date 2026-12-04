@@ -26,6 +26,7 @@ const { createOrchestration } = require('./src/orchestration');
 const { createSessionPrune, sessionRoots, createIsLive } = require('./src/session-prune');
 const { createSessionPrefs } = require('./src/session-prefs');
 const { createMiddleman } = require('./src/voice/middleman');
+const { createInspectorTts } = require('./src/inspector-tts');
 const { createAskLifecycle } = require('./src/ask-lifecycle');
 const { createSessionControl } = require('./src/session-control');
 const { createCliIsolation } = require('./src/cli-isolation');
@@ -398,6 +399,15 @@ mcp.init({ broadcaster, store, authToken: AUTH_TOKEN, dashboardPort: DASHBOARD_P
 // The ctx is built by the same factory the headless app-runner uses
 // (src/addon-host.js) — one definition, two profiles. Only the dashboard-process
 // services are supplied here.
+// The Inspector's speech log (src/inspector-tts.js, docs/inspector-tts.md): the platform reports each ai.tts call
+// through ctx.recordTts; the entries go to the browsers as inspector:tts (src/ws/inspector-tts-handler.js).
+const inspectorTts = createInspectorTts({
+  dir: path.join(DATA_HOME, 'data', 'inspector-tts'),
+  keepHours: () => createSessionPrefs(DATA_HOME).get('inspectorTtsKeepHours'),
+  onChange: () => broadcaster.broadcast(require('./src/ws/inspector-tts-handler').message(inspectorTts)),
+});
+broadcaster.inspectorTts = inspectorTts;
+inspectorTts.start();
 const addonCtx = createAddonCtx({
   dataHome: DATA_HOME,
   dashboard: {
@@ -405,7 +415,7 @@ const addonCtx = createAddonCtx({
     broadcaster, store, cliSessionManager,
     openCli: orchestration.openCli,
     sendToSession: orchestration.sendToSession,
-    orchestration,
+    orchestration, inspectorTts,
     scheduleRestart: () => scheduleRestart(),
     pendingQuestions,
     clearPendingQuestionsForTab: createProxyRouter.clearPendingQuestionsForTab,
@@ -471,7 +481,7 @@ const voice = createMiddleman({
 });
 broadcaster.voice = voice;   // src/ws/voice-handler.js
 
-dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune, voice }));
+dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune, voice, inspectorTts }));
 
 function scheduleRestart() {
   setTimeout(() => {
@@ -651,6 +661,7 @@ function gracefulShutdown() {
   cliSessionManager.saveAllToHistory();
   cliSessionManager.killAll();
   try { voice.close(); } catch {}
+  try { inspectorTts.stop(); } catch {}
   addons.shutdownAll();
   mcp.shutdown();
   process.exit(0);

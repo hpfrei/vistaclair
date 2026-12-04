@@ -231,6 +231,9 @@ class DashboardBroadcaster {
     // The voice middleman (src/voice/middleman.js): its engine is `this.voice`, set by server.js.
     const voiceHandler = require('./ws/voice-handler');
     this.registerHandler(voiceHandler.PREFIXES, voiceHandler);
+    // The Inspector's speech log (src/inspector-tts.js): its store is `this.inspectorTts`, set by server.js.
+    const inspectorTtsHandler = require('./ws/inspector-tts-handler');
+    this.registerHandler(inspectorTtsHandler.PREFIXES, inspectorTtsHandler.create(this));
 
     this.sessions = new InspectorSessions({
       store, broadcaster: this, getInstances, removeInstances,
