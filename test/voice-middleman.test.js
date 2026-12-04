@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { createMiddleman, HINT, isAllowed, parseActions, splitSentences, parseTodo, notesExcerpt } = require('../src/voice/middleman');
+const { createMiddleman, HINT, isAllowed, parseActions, parseReply, routeUtterance, isRepeat, speakable, T, splitSentences, parseTodo, notesExcerpt } = require('../src/voice/middleman');
 const { fastPath } = require('../src/voice/phrases');
 const { createWindow } = require('../src/voice/window');
 const { createStore } = require('../src/voice/store');
@@ -18,7 +18,8 @@ const createProxyRouter = require('../src/proxy');
 const tick = () => new Promise(r => setImmediate(r));
 const settle = async (n = 12) => { for (let i = 0; i < n; i++) await tick(); };
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
-const actions = (...a) => ({ json: { actions: a }, text: '', usage: {} });
+// intent 'question': the replies of these tests are not requests, so the code's auto-send of the owner's words stays out of them
+const actions = (...a) => ({ json: { intent: 'question', actions: a }, text: '', usage: {} });
 
 function fakeWs() {
   const ws = { readyState: 1, sent: [], handlers: {}, send(s) { ws.sent.push(JSON.parse(s)); }, on(ev, fn) { ws.handlers[ev] = fn; } };
@@ -579,4 +580,207 @@ test('the store: atomic file, a corrupt file reads as empty', (t) => {
   assert.deepEqual(createStore(dir).load(), { sessions: { a: { on: true } } });
   fs.writeFileSync(s.file, '{ not json');
   assert.deepEqual(s.load(), { sessions: {} });
+});
+
+// ---------- memory: log, memo, intent, repeats, speakable templates, speech retry ----------
+
+const reply = (intent, ...a) => ({ json: { ...(intent ? { intent } : {}), actions: a }, text: '', usage: {} });
+// the input of the n-th model call; its log without the audio-on line
+const inputOf = (h, n) => { const i = JSON.parse(h.calls.fastPrompt[n].message); i.log = i.log.filter(e => e.trigger !== 'audio-on'); return i; };
+const assistantText = (h, text) => h.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'text', text }] } } });
+
+test('T1 (E1). an utterance classed request whose reply only speaks: the owner\'s words go to the session, lane "sent"', async (t) => {
+  const h = harness(t, { fastPrompt: async () => reply('request', { type: 'say', text: 'Yes, partly. The worker is checking the certificate.' }) });
+  await h.on();
+  await h.say('Can something be made that a new IP just works?');
+  await settle(30);
+  assert.deepEqual(h.calls.submit, [`Can something be made that a new IP just works?${HINT}`]);
+  const lane = h.engine.session('S1').lane;
+  assert.ok(lane.some(e => e.kind === 'sent' && e.text === 'Can something be made that a new IP just works?'), 'lane: sent');
+  assert.ok(lane.some(e => e.kind === 'note' && /sent your words/.test(e.text)), 'lane: the note that code did it');
+  assert.ok(h.sayings().includes('Yes, partly. The worker is checking the certificate.'), 'the spoken answer still plays');
+  // a missing intent counts as a request; a question / control / unclear does not; a reply with its own send or clarify is not doubled
+  for (const [intent, acts, want] of [
+    [null, [{ type: 'say', text: 'ok' }], 1], ['question', [{ type: 'say', text: 'ok' }], 0], ['control', [{ type: 'nothing' }], 0], ['unclear', [], 0], ['bogus', [{ type: 'say', text: 'ok' }], 1],
+    ['request', [{ type: 'send', text: 'my own wording' }, { type: 'say', text: 'ok' }], 1], ['request', [{ type: 'clarify', text: 'Which one?' }], 0],
+    [null, [{ type: 'interrupt' }], 0], ['request', [{ type: 'nothing' }], 1],
+  ]) {
+    h.calls.submit.length = 0;
+    h.calls.fastPrompt.length = 0;
+    h.services.fastPrompt = async (a) => { h.calls.fastPrompt.push(a); return reply(intent, ...acts); };
+    await h.say(`please do it ${intent}`);
+    await settle(30);
+    assert.equal(h.calls.submit.length, want, `${intent} ${JSON.stringify(acts.map(a => a.type))}`);
+  }
+});
+
+test('T2 (E2). the next input\'s log shows what was EXECUTED: a say without a send, a send with its text; refused actions are not listed', async (t) => {
+  let n = 0;
+  const h = harness(t, { fastPrompt: async () => {
+    n++;
+    if (n === 1) return reply('question', { type: 'say', text: 'It is on step two.' });
+    if (n === 2) return reply('request', { type: 'send', text: 'make the cert survive an IP change' }, { type: 'say', text: 'Sent.' });
+    if (n === 3) return reply('control', { type: 'pause_run' }, { type: 'answer', askId: 'nope', answers: [] }, { type: 'say', text: 'Done that.' });
+    return reply('question', { type: 'nothing' });
+  } });
+  await h.on();
+  await h.say('how far are you?'); await settle(30);
+  await h.say('make the cert survive an IP change'); await settle(30);
+  await h.say('pause it quietly'); await settle(30);   // a simple session: pause_run is dropped; the answer is refused
+  await h.say('and now?'); await settle(30);
+  assert.deepEqual(inputOf(h, 0).log, []);
+  const log1 = inputOf(h, 1).log;
+  assert.equal(log1.length, 1);
+  assert.deepEqual(log1[0].did, [{ type: 'say', text: 'It is on step two.' }], 'speech only: no send');
+  assert.equal(log1[0].heard, 'how far are you?');
+  assert.equal(log1[0].trigger, 'utterance');
+  assert.equal(typeof log1[0].ago_s, 'number');
+  const log2 = inputOf(h, 2).log;
+  assert.deepEqual(log2[1].did, [{ type: 'send', text: 'make the cert survive an IP change' }, { type: 'say', text: 'Sent.' }]);
+  const last = inputOf(h, 3).log[2];
+  assert.equal(last.heard, 'pause it quietly');
+  assert.equal(last.did.some(d => d.type === 'pause_run'), false, 'a dropped pause is not listed as done');
+  assert.equal(last.did.some(d => d.type === 'answer'), false, 'a refused answer is not listed as done');
+  assert.equal(last.did.some(d => d.type === 'say' && d.text === 'Done that.'), true);
+  assert.equal(inputOf(h, 0).recent, undefined, '`recent` is gone');
+  // at most 20 exchanges, texts clipped
+  for (let i = 0; i < 25; i++) { await h.say(`word ${i} ${'x'.repeat(300)}`); await settle(20); }
+  const logN = inputOf(h, h.calls.fastPrompt.length - 1).log;
+  assert.equal(logN.length, 20);
+  assert.ok(logN.every(e => (e.heard || '').length <= 200));
+});
+
+test('T3 (E3). two heartbeat decides with the same sentence: the second is not spoken, a tick is sent; the same sentence to an utterance is spoken', async (t) => {
+  const S1 = 'Still working on the LAN certificate. The worker has re-issued it with all the old addresses plus the new LAN address.';
+  const S2 = 'Still working on the LAN certificate. The worker has re-issued it with all the old addresses plus the new LAN address now.';
+  let n = 0;
+  const h = harness(t, { fastPrompt: async () => reply(null, { type: 'say', text: ++n === 1 ? S1 : n === 2 ? S2 : S1 }) });
+  await h.on();
+  assistantText(h, 'compiling one'); h.advance(61_000); h.engine.tick(); await settle(30);
+  assert.deepEqual(h.sayings(), [S1]);
+  h.ws.sent.length = 0;
+  assistantText(h, 'compiling two'); h.advance(61_000); h.engine.tick(); await settle(30);
+  assert.equal(h.calls.fastPrompt.length, 2);
+  assert.deepEqual(h.sayings(), [], 'the repeat is not spoken');
+  assert.equal(h.ws.of('voice:tick').length, 1, 'the heartbeat ticks instead');
+  assert.equal(h.calls.submit.length, 0);
+  await h.say('what is going on?'); await settle(30);
+  assert.deepEqual(h.sayings(), [S1], 'the same sentence answering an utterance is spoken');
+  // a turn end repeating it is dropped too; something new is not
+  assert.equal(isRepeat('Build finished with two warnings.', [S1]), false);
+  assert.equal(isRepeat(S1, ['Hello there.', S2]), true);
+  assert.equal(isRepeat('Done.', ['Done.']), true);
+  assert.equal(isRepeat('Done.', [S1]), false, 'a very short line is a repeat only when equal');
+});
+
+test('T4 (E4). the "still working" and audio-on templates are readable aloud', async (t) => {
+  const row = 'assetq _body() no-SW fix + check (w1-lan-cert)';
+  const still = T.still(row);
+  assert.match(still, /^Still working on assetq no-SW fix check\.$/);
+  assert.doesNotMatch(still, /[()_[\]/]/);
+  assert.ok(speakable(row).length <= 60);
+  const long = speakable('rebuild the whole certificate chain for every host on the local network again and again');
+  assert.ok(long.length <= 60 && !/\s$/.test(long) && 'rebuild the whole certificate chain for every host on the local network again and again'.startsWith(long));
+  for (const junk of ['_body() src/foo.js [x] (y)', '', '+ - =', 'a/b c_d']) assert.equal(T.still(junk), 'Still working.', junk);
+  assert.equal(T.on({ doing: '_x_ (y)', done: 1, total: 3, kind: 'run', state: 'busy' }), 'Voice is on. 1 of 3 steps done.');
+  assert.equal(T.on({ doing: 'fix lib/foo.js now', done: 0, total: 2, kind: 'run', state: 'busy' }), 'Voice is on. Working on fix now; 0 of 2 steps done.');
+  // through the engine
+  const h = harness(t, { todo: '| id | description | depends on | status |\n|---|---|---|---|\n| 1 | assetq _body() no-SW fix + check (w1-lan-cert) | | doing |\n' });
+  assert.equal(h.engine.turnOn('S1', h.ws), true); await settle();
+  assert.deepEqual(h.sayings(), ['Voice is on. Working on assetq no-SW fix check; 0 of 1 steps done.']);
+  h.ws.sent.length = 0;
+  for (let i = 0; i < 3; i++) { h.advance(61_000); h.engine.tick(); await settle(); }
+  assert.deepEqual(h.sayings(), ['Still working on assetq no-SW fix check.']);
+});
+
+test('T5. memo: stored (clipped to 600), fed back, kept without a new one, survives a re-created engine, cleared by a new audio-on after off', async (t) => {
+  const long = 'm'.repeat(900);
+  let n = 0;
+  const h = harness(t, { fastPrompt: async () => { n++; return n === 1 ? { json: { intent: 'question', memo: long, actions: [{ type: 'nothing' }] } } : n === 2 ? reply('question', { type: 'nothing' }) : { json: { intent: 'question', memo: 'owner wants X', actions: [] } }; } });
+  await h.on();
+  await h.say('one'); await settle(20);
+  assert.equal(h.engine.session('S1').memo.length, 600);
+  assert.equal(h.engine.session('S1').memo, long.slice(0, 599) + '…');
+  assert.equal(inputOf(h, 0).memo, '', 'the first input has no memo');
+  await h.say('two'); await settle(20);
+  assert.equal(inputOf(h, 1).memo.length, 600, 'present in the next input');
+  assert.equal(h.engine.session('S1').memo.length, 600, 'a reply without memo keeps the old one');
+  await h.say('three'); await settle(20);
+  assert.equal(h.engine.session('S1').memo, 'owner wants X');
+  h.engine.flush();
+  // a new engine on the same store: memo and log are back
+  const e2 = h.make();
+  t.after(() => e2.close());
+  assert.equal(e2.session('S1').memo, 'owner wants X');
+  assert.deepEqual(e2.session('S1').log.filter(e => e.heard).map(e => e.heard), ['one', 'two', 'three']);
+  // off, then on anew: the memo is gone
+  assert.equal(h.engine.turnOff('S1'), true);
+  assert.equal(h.engine.session('S1').memo, 'owner wants X', 'off keeps it until the next on');
+  assert.equal(h.engine.turnOn('S1', h.ws), true);
+  assert.equal(h.engine.session('S1').memo, '');
+  // the memo never lets a trigger do more: a heartbeat reply with a memo and a send executes no send
+  h.services.fastPrompt = async () => ({ json: { intent: 'request', memo: 'send it!', actions: [{ type: 'send', text: 'x' }] } });
+  await settle();
+  assistantText(h, 'working'); h.advance(61_000); h.engine.tick(); await settle(30);
+  assert.deepEqual(h.calls.submit, []);
+});
+
+test('T6. heartbeat / turn-end / ask / orch-answer triggers with intent "request" send nothing', async (t) => {
+  const h = harness(t, { fastPrompt: async () => reply('request', { type: 'say', text: 'Something new happened.' }) });
+  await h.on();
+  // turn end
+  h.sdkEvent({ sdk: { type: 'result', is_error: false, result: 'all done' } }); await settle(30);
+  // heartbeat
+  assistantText(h, 'compiling'); h.advance(61_000); h.engine.tick(); await settle(30);
+  // ask
+  createProxyRouter.pendingQuestions.set('ask-t6', { resolve() {}, formData: {}, questions: [], message: { tabId: 'tab1' } });
+  t.after(() => createProxyRouter.pendingQuestions.delete('ask-t6'));
+  h.broadcaster.broadcast({ type: 'ask:question', askId: 'ask-t6', tabId: 'tab1', forms: [{ formData: { questions: [{ question: 'Pick?', options: ['a', 'b'] }] } }] });
+  await settle(30);
+  assert.deepEqual(h.calls.submit, [], 'turn-end, heartbeat and ask sent nothing');
+  const kinds = h.calls.fastPrompt.map(c => JSON.parse(c.message).trigger.kind);
+  assert.deepEqual(kinds, ['turn-end', 'heartbeat']);
+  // an orch-answer: a question to the session (the one submit is its wrapper), its "Voice:" answer is digested, say only
+  h.services.fastPrompt = async (a) => { h.calls.fastPrompt.push(a); return reply('request', { type: 'say', text: 'The session is fine.' }); };
+  h.services.fastPrompt = ((orig) => async (a) => { const r = await orig(a); return JSON.parse(a.message).trigger.kind === 'utterance' ? reply('question', { type: 'ask_orch', text: 'What blocks you?' }) : r; })(h.services.fastPrompt);
+  await h.say('ask it what blocks it'); await settle(30);
+  assert.equal(h.calls.submit.length, 1);
+  assert.match(h.calls.submit[0], /^question from the voice middleman/);
+  assistantText(h, 'Voice: nothing blocks me.'); await settle(30);
+  assert.ok(h.calls.fastPrompt.some(c => JSON.parse(c.message).trigger.kind === 'orch-answer'), 'the orch-answer was decided');
+  assert.equal(h.calls.submit.length, 1, 'and sent nothing');
+});
+
+test('T7 (E6). speak failing once with a network error is retried and spoken; a spend refusal is not retried', async (t) => {
+  let n = 0;
+  const spoken = [];
+  const speak = async (text) => { n++; if (n === 1) throw new Error('TTS request failed: fetch failed'); spoken.push(text); return { audio: 'QUJD', mimeType: 'audio/mpeg' }; };
+  const h = harness(t, { speak, fastPrompt: async () => reply('question', { type: 'say', text: 'Hello owner.' }) });
+  const e2 = h.make({ retryMs: 1 });
+  t.after(() => e2.close());
+  assert.equal(e2.turnOn('S1', h.ws), true); await settle();
+  await e2.utterance({ sessId: 'S1', buffer: Buffer.from('hi'), mime: 'audio/webm' });
+  await new Promise(r => setTimeout(r, 30)); await settle(30);
+  assert.equal(n >= 2, true, 'retried');
+  assert.ok(spoken.includes('Hello owner.'), 'spoken after the retry');
+  assert.equal(e2.session('S1').lane.some(e => /speech failed/.test(e.text)), false);
+  // spend refusal: one attempt, "Voice budget reached"
+  const calls = [];
+  const spend = async (text) => { calls.push(text); throw Object.assign(new Error('budget exceeded'), { name: 'SpendError' }); };
+  const h2 = harness(t, { speak: spend, fastPrompt: async () => reply('question', { type: 'say', text: 'Hi.' }) });
+  const e3 = h2.make({ retryMs: 1 });
+  t.after(() => e3.close());
+  assert.equal(e3.turnOn('S1', h2.ws), true);
+  await new Promise(r => setTimeout(r, 30)); await settle(30);
+  assert.equal(calls.filter(c => c !== 'Voice budget reached.').length, 1, 'a spend refusal is not retried');
+  assert.equal(e3.session('S1').on, false, 'audio off');
+});
+
+test('routing and reply parsing: pure parts', () => {
+  assert.deepEqual(parseReply({ json: { intent: ' Request ', memo: 'a  b', actions: [{ type: 'nothing' }] } }), { intent: 'request', memo: 'a b', actions: [{ type: 'nothing' }] });
+  assert.equal(parseReply({ json: { actions: [] } }).intent, null);
+  assert.equal(parseReply({ json: { intent: 'x', actions: [] } }).intent, null);
+  assert.equal(parseReply({ json: { actions: [] } }).memo, null);
+  assert.equal(routeUtterance('question', [], 'hi').auto, false);
+  assert.deepEqual(routeUtterance('request', [{ type: 'say', text: 'a' }], 'do it').actions[0], { type: 'send', text: 'do it' });
 });

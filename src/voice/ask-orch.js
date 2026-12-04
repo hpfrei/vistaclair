@@ -104,7 +104,7 @@ function createAskOrch(deps) {
 
   // The owner-triggered question (an `ask_orch` action out of an utterance): free wording, no gap.
   function run(A, item, action) {
-    ask(A, action.text);
+    return ask(A, action.text);
   }
 
   // The own-initiative question: called by the heartbeat on an unchanged check.

@@ -30,7 +30,7 @@ route: `src/api.js`; panel: `public/voice-panel.js` (below).
 
 | Trigger | When | Model call | Allowed actions |
 |---|---|---|---|
-| `utterance` | the owner's recording, transcribed | yes (not for a fast path) | all: `say`, `send`, `interrupt`, `pause_run`, `answer`, `clarify`, `ask_orch`, `nothing` |
+| `utterance` | the owner's recording, transcribed | yes (not for a fast path) | all (and the auto-send below): `say`, `send`, `interrupt`, `pause_run`, `answer`, `clarify`, `ask_orch`, `nothing` |
 | `turn-end` | the attached session's `result` | yes | `say`, `nothing` |
 | `heartbeat` | something changed since the last check (below) | yes | `say`, `nothing` |
 | `ask` | a question of the session or a worker arrives | no: a template | the template is spoken |
@@ -128,7 +128,33 @@ platformTools.fastPrompt({ system, message, meterKey })               → { json
 ```
 
 Transcription is core's `transcribe()` (`src/session-uploads.js`). A spend refusal from any of them: "Voice budget reached" once, a lane note, audio off.
-The decide message is one JSON object (trigger, session, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, last 6 lane entries); never a transcript.
+The decide message is one JSON object (trigger, session, todo ≤ 30 rows, notes, last 20 window lines, workers, asks, open ledger, `log`, `memo`); never a transcript.
+Each decide is one fresh `fastPrompt` call without memory of its own; the memory below is kept by code.
+A failed `speak` (a network error, not a spend refusal) is retried once after 500 ms; a spend refusal is never retried.
+
+## Memory, routing and repeats
+
+- **`log`**: the last 20 exchanges, built from what was **executed**, not proposed: `{ ago_s, trigger, heard?, did: [{ type, text? }] }`
+  (texts ≤ 200 characters). An utterance leading to a send shows `[{ send, text }, { say, text }]`; one that only spoke shows only the `say`.
+  A dropped, refused, stale or repeated action, a `pause_run` outside a run and a refused `answer` are not listed. Utterances are always
+  logged (with `heard`); a template line (audio on, a question, "still working") is logged as its trigger; other triggers only when they did something.
+  Saved with the session's state (`log`, like the lane); not cleared by off.
+- **`memo`**: an optional top-level string in the reply, the model's running note (what the owner wants, what was sent, what is still owed).
+  Stored per attached session, clipped to 600 characters, returned in the next input as `memo`, saved with the state; a reply without `memo`
+  keeps the old one; a reply dropped as stale does not set it; cleared when audio is turned on anew after an off. It is data from the model:
+  it never changes which actions a trigger may execute.
+- **`intent`** (required on an utterance reply): `request` (the owner wants the session to do, change, fix, look into or consider something, also as a
+  wish or question), `question` (progress or state, answerable from the data), `control` (stop, pause, answering an ask), `unclear`.
+  **Auto-send** (`routeUtterance`), utterance triggers only: intent `request`, or missing / unknown, and the reply holds no `send` and no `clarify`
+  → code sends `trigger.text` (the owner's own words) first, through the normal send path with the voice hint, and writes a lane note. No auto-send
+  when the reply holds an `answer`, `interrupt` or `pause_run` (the owner was controlling), or for `question` / `control` / `unclear`.
+  For every other trigger `intent` is ignored and nothing is ever auto-sent.
+- **Repeats**: a `say` of a `heartbeat` or `turn-end` decide is not spoken when it repeats a line spoken in the last 10 minutes (the lane's `said`
+  entries): at least 80 % of its distinct words (lower case letters / digits) are in one earlier line; lines under 4 words only when equal
+  (`isRepeat`). The heartbeat sends `voice:tick` instead; the lane gets no entry. Speech answering an utterance is never dropped this way.
+- **Templates are made speakable** (`speakable`): "Still working on X." and the audio-on line drop parenthesised / bracketed parts and code-like words
+  (underscores, brackets, slashes, file names, bare symbols), cut X at 60 characters on a word boundary; nothing readable left → "Still working." /
+  "Voice is on. N of M steps done.".
 
 ## Messages and route
 
