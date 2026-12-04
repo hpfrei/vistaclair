@@ -16,9 +16,11 @@ const deploymentMode = require('../src/apps/deployment-mode');
 const { core } = require('../src/apps/core-services');
 const media = require('../src/apps/ai-media');
 const platformTools = require('../src/apps/platform-tools');
+const platformSettings = require('../src/apps/platform-settings');
 
 const appsDir = makeAppsDir({ 'tts-app': { capabilities: { audio: true } }, platform: { capabilities: { audio: true } } });
 appManager.setAppsDir(appsDir);
+platformSettings.init(appsDir);
 const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-ttslog-'));
 spendPolicy.init({ dataHome });
 spendLedger.init({ dataHome });
@@ -158,4 +160,17 @@ test('a long text is clipped in the report only', async () => {
   assert.equal(reports[0].entry.text.length, 4000);
   assert.equal(reports[0].entry.chars, 4096);
   assert.ok(r.audio);
+});
+
+test('the middleman\'s tagged text reaches the log with its tags (native-tag model: nothing is rendered)', async (t) => {
+  const before = platformSettings.get('mediaDefaults') || '';
+  platformSettings.set('mediaDefaults', { 'ai.tts': { model: 'xai-tts', voice: 'rex' } });
+  t.after(() => platformSettings.set('mediaDefaults', before));
+  const text = '[sigh] Fine. <whisper>Sent.</whisper>';
+  await platformTools.speak(text, { tags: true });
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].entry.source, 'voice middleman');
+  assert.equal(reports[0].entry.model, 'xai-tts', 'the default model of this test is the native-tag one');
+  assert.equal(reports[0].entry.text, text, 'the log holds what the caller gave, tags included');
+  assert.equal(reports[0].entry.sentText, null);
 });

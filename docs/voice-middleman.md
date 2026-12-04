@@ -167,7 +167,8 @@ he grumbles at machines, builds and waiting, never at the owner. It is the middl
 - Facts stay short, remark included (word limits in `SYSTEM`, no clipping in code beyond `SAY_MAX`): after a `send` "Sent." plus one remark of ≤ 6 words that does
   not touch the request (≤ 60 characters); a status or turn end ≤ 25 words (160); furious / delighted ≤ 30 (200); a line with nothing new ≤ 14 (90),
   or nothing, with the durations of the input; never the word "heartbeat", never a list of open points. The fact wins: the remark shrinks to a few words or a tag.
-  `[sigh]` belongs to annoyed / furious; a tag in roughly every second reply.
+  `[sigh]` belongs to annoyed / furious; every reply with a remark carries one tag (a send confirmation too, "Sent. [pause] …"; the examples show it),
+  only a reply without a remark (safety warning, a session's question) none. Tags are model output: code never adds one.
 - It shapes only `say` / `clarify`; the action, `intent` and truth rules (a send is claimed only if `log` shows it) are unchanged. `send` and the
   auto-send are the owner's own words (no persona, swearing or tags); a session's question is read as it is by template.
 - **No self-introduction**: only the audio-on template says "Horst here."; `stripGreeting` removes a leading "Horst here" (any case, punctuation, a tag
@@ -187,7 +188,7 @@ he grumbles at machines, builds and waiting, never at the owner. It is the middl
 Swearing ("damn", "hell", "bloody", "shit") belongs to `furious` and `delighted` only, never in `send`, never at the owner. The numbers are the `MOOD` constants.
 
 **Speech tags** in `say` / `clarify`: inline `[pause]` `[sigh]` `[laugh]` `[gasp]`, wrapping `<whisper>` `<loud>` `<slow>` `<emphasis>`
-(`TAGS_INLINE` / `TAGS_WRAP`, from `speech-tags.js` and the `ai.tts` docs); the prompt allows at most two per reply. Code enforces:
+(`TAGS_INLINE` / `TAGS_WRAP`, from `speech-tags.js` and the `ai.tts` docs); the prompt asks for one in every reply with a remark, at most two per reply. Code enforces:
 
 - `sanitizeTags` (in `speakText`, so for every spoken text): a tag not on the list is removed (wrapped text stays), a wrapping tag without its partner too;
 - lane, ledger, `log`, the pending question of the state message and `voice:say.text` hold the text through `stripTags`: the panel never shows a tag;
