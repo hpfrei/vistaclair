@@ -1,4 +1,4 @@
-// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`), `ai.models`, `ai.usage`, `pickModel`, `askAI`, `parseAIResponse`
+// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`/`effort`/`maxOutputTokens`), `ai.models`, `ai.usage`, `pickModel`, `askAI`, `parseAIResponse`
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
@@ -17,6 +17,10 @@ module.exports = {
   methods: ['ai.prompt', 'ai.models', 'ai.usage'],
   runtime: ['askAI', 'getModels', 'pickModel', 'parseAIResponse'],
   ctx: ['aiPrompt', 'aiUsage'],
+  // ai.prompt params beyond message/model/…: `effort` ('low'|'medium'|'high'|'xhigh'|'max' → `claude --effort`)
+  // and `maxOutputTokens` (1–128000 → CLAUDE_CODE_MAX_OUTPUT_TOKENS), validated in ai-run-output.js
+  // `runControls`, both off by default. A result may carry `continued` / `truncated` / `stopReason`
+  // (the output-token limit; ai-run-output.js `buildRunResult`).
   keywords: /\b(ai|llm|prompt|claude|gpt|summari[sz]e|classify)\b/i,
   summary: '`ai.prompt`/`ai.models`/`ai.usage`, `pickModel`, `askAI`, `parseAIResponse`',
   // What the app's AI may use when the work is done for an app user or an
