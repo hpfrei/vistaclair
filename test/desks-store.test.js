@@ -35,13 +35,13 @@ test('create, rename, delete a desk', () => {
   assert.strictEqual(s.renameDesk({ id: 'nope', name: 'x' }).ok, false);
   const del = s.deleteDesk({ id: 'd1' });
   assert.ok(del.ok);
-  assert.strictEqual(del.desk.id, 'd1');
   assert.deepStrictEqual(s.get().desks.map(d => d.id), ['d2']);
 });
 
 test('move and return: a tab is on at most one desk (moving to B takes it off A)', () => {
   const s = createDesksStore({ file: tmpFile(), log: quiet });
   s.createDesk({ id: 'A' }); s.createDesk({ id: 'B' });
+  s.moveTab({ deskId: 'A', kind: 'cli', key: 'anchor' }); // keeps A from being auto-deleted when empty
   assert.ok(s.moveTab({ deskId: 'A', kind: 'cli', key: 'orch-1', title: 'one' }).ok);
   assert.deepStrictEqual(where(s, 'cli', 'orch-1'), ['A']);
   assert.ok(s.moveTab({ deskId: 'B', kind: 'cli', key: 'orch-1' }).ok);
@@ -76,20 +76,34 @@ test('window patch: geometry is kept as clamped fractions', () => {
   assert.strictEqual(s.setWindow({ deskId: 'A', kind: 'cli', key: 'none', patch: {} }).ok, false);
 });
 
-test('delete then restore (Undo): the desk comes back, minus tabs moved elsewhere meanwhile', () => {
+test('deleting a desk sends its tabs home', () => {
   const s = createDesksStore({ file: tmpFile(), log: quiet });
   s.createDesk({ id: 'A', name: 'Alpha' }); s.createDesk({ id: 'B' });
   s.moveTab({ deskId: 'A', kind: 'cli', key: 'one' });
   s.moveTab({ deskId: 'A', kind: 'cli', key: 'two' });
-  const { desk, index } = s.deleteDesk({ id: 'A' });
-  assert.deepStrictEqual(where(s, 'cli', 'one'), [], 'deleting a desk sends its tabs home');
+  assert.ok(s.deleteDesk({ id: 'A' }).ok);
+  assert.deepStrictEqual(where(s, 'cli', 'one'), []);
+  assert.deepStrictEqual(where(s, 'cli', 'two'), []);
+  assert.strictEqual(s.restoreDesk, undefined, 'no undo path');
+});
+
+test('a desk is deleted when its last window goes away (return or move); a new empty desk stays', () => {
+  const s = createDesksStore({ file: tmpFile(), log: quiet });
+  s.createDesk({ id: 'A' }); s.createDesk({ id: 'B' }); s.createDesk({ id: 'C' });
+  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['A', 'B', 'C'], 'new empty desks are not auto-deleted');
+  s.moveTab({ deskId: 'A', kind: 'cli', key: 'one' });
+  s.moveTab({ deskId: 'A', kind: 'cli', key: 'two' });
+  s.returnTab({ kind: 'cli', key: 'one' });
+  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['A', 'B', 'C'], 'still holds a window');
   s.moveTab({ deskId: 'B', kind: 'cli', key: 'two' });
-  assert.ok(s.restoreDesk({ desk, index }).ok);
-  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['A', 'B'], 'back at its place');
-  assert.strictEqual(s.get().desks[0].name, 'Alpha');
-  assert.deepStrictEqual(where(s, 'cli', 'one'), ['A']);
-  assert.deepStrictEqual(where(s, 'cli', 'two'), ['B'], 'restore never puts a tab on two desks');
-  assert.strictEqual(s.restoreDesk({ desk, index }).ok, false, 'not twice');
+  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['B', 'C'], 'A lost its last window by a move');
+  s.returnTab({ kind: 'cli', key: 'two' });
+  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['C'], 'B lost its last window by return');
+  // A placeholder window (a closed tab) is still a window: the desk stays until it is removed.
+  s.moveTab({ deskId: 'C', kind: 'cli', key: 'gone' });
+  assert.deepStrictEqual(s.get().desks.map(d => d.id), ['C']);
+  s.returnTab({ kind: 'cli', key: 'gone' });
+  assert.deepStrictEqual(s.get().desks, []);
 });
 
 test('rekey: the entry follows the tab to its new key', () => {

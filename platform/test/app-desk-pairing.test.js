@@ -133,7 +133,7 @@ test('after Return here, or a move to another desk, the pair is not pulled back'
   c2.openCli('app-shop', { changeApp: 'shop' });
   await settle();
   const st = stateOf(s);
-  assert.deepStrictEqual(st.desks.find((d) => d.name === 'shop').windows, [], 'nothing pulled back');
+  assert.strictEqual(st.desks.find((d) => d.name === 'shop'), undefined, 'its last window left, so the desk went; nothing pulled back');
   assert.deepStrictEqual(keys(st.desks.find((d) => d.id === 'other')), ['apps:shop']);
   assert.ok(!c2.sent.some((m) => m.type === 'desks:autoPlace'), 'no ask for a recorded pair');
   assert.strictEqual(st.placed.length, 1);

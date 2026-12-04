@@ -2,7 +2,7 @@
 // A dashboard gets desks:state on connect and after every change, from any
 // dashboard; it sends one message per change:
 //   desks:create  { id, name }              desks:rename { id, name }
-//   desks:delete  { id }                    desks:restore { desk, index }
+//   desks:delete  { id }
 //   desks:move    { deskId, kind, key, title?, geom? }
 //   desks:return  { kind, key }             desks:rekey { kind, from, to }
 //   desks:window  { deskId, kind, key, patch: { geom?, z?, minimized?, maximized?, title? } }
@@ -21,7 +21,6 @@ const OPS = {
   'desks:create': 'createDesk',
   'desks:rename': 'renameDesk',
   'desks:delete': 'deleteDesk',
-  'desks:restore': 'restoreDesk',
   'desks:move': 'moveTab',
   'desks:return': 'returnTab',
   'desks:window': 'setWindow',

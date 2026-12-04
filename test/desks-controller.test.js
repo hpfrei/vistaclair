@@ -99,7 +99,7 @@ test('Return here from the strip menu shows it in its home strip', () => {
   assert.deepStrictEqual(t.views, ['claude']);
 });
 
-test('deleting a desk sends every tab on it home, then offers Undo', () => {
+test('deleting a desk sends every tab on it home, and shows no toast or Undo', () => {
   const t = setup();
   const a = t.add('a'), b = t.add('b');
   const desk = { id: 'd1', name: 'Work', windows: [t.W('a'), t.W('b')] };
@@ -110,17 +110,8 @@ test('deleting a desk sends every tab on it home, then offers Undo', () => {
   assert.strictEqual(a.root.parentNode, t.content);
   assert.strictEqual(b.root.parentNode, t.content);
   assert.deepStrictEqual(t.closed, []);
-  assert.strictEqual(t.toasts.length, 1);
-  const undo = t.toasts[0].actions.find(x => x.label === 'Undo');
-  assert.ok(undo, 'an Undo action');
-  undo.onClick();
-  const restore = t.sent.find(m => m.type === 'desks:restore');
-  assert.strictEqual(restore.desk.id, 'd1');
-  assert.deepStrictEqual(restore.desk.windows.map(w => w.key), ['a', 'b']);
-  assert.strictEqual(restore.index, 0);
-  // The server's echo puts them back.
-  t.desks.applyState(t.state([desk, { id: 'd2', name: 'Other', windows: [] }]));
-  assert.strictEqual(a.root.parentNode, t.body('a'));
+  assert.deepStrictEqual(t.toasts, [], 'no toast, no Undo');
+  assert.strictEqual(t.sent.filter(m => m.type === 'desks:restore').length, 0);
 });
 
 test('a tab\'s own close leaves a placeholder; the entry stays', () => {

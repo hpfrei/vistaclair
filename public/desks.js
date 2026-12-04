@@ -16,7 +16,8 @@
 //     from desk); one whose kind has no TabHost here (an add-on not
 //     installed) shows a placeholder and its entry is kept;
 //   - closing a window (Return here) sends the tab home, it does not close
-//     the session; deleting a desk sends its tabs home and offers Undo;
+//     the session; deleting a desk sends its tabs home (no Undo), and the server deletes
+//     a desk when its last window goes away;
 //   - on a phone desk membership is ignored (every tab shows at home) and
 //     the desk state is left as it is.
 (function (root) {
@@ -163,19 +164,11 @@
     function deleteDesk(id) {
       const index = desks().findIndex(d => d.id === id);
       if (index < 0) return;
-      const copy = JSON.parse(JSON.stringify(desks()[index]));
       send({ type: 'desks:delete', id });
       // Its tabs go home now; the echo agrees.
       state.desks.splice(index, 1);
       if (activeDeskId === id) setActive(desks()[Math.min(index, desks().length - 1)]?.id || null, { quiet: true });
       render();
-      const n = copy.windows.length;
-      toast({
-        sender: 'Desks', level: 'info', duration: 12000,
-        title: `Desk "${copy.name}" deleted`,
-        message: n ? `${n} tab${n === 1 ? '' : 's'} went back to ${n === 1 ? 'its' : 'their'} strip${n === 1 ? '' : 's'}.` : 'It was empty.',
-        actions: [{ label: 'Undo', onClick: () => { send({ type: 'desks:restore', desk: copy, index }); setActive(copy.id, { quiet: true }); } }],
-      });
     }
 
     function renameDesk(id, name) {

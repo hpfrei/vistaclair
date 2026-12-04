@@ -176,29 +176,22 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
     return { ok: true };
   }
 
-  // Removes the desk; its tabs go home (their entries go with it). The
-  // removed desk is returned so the client can offer Undo (restoreDesk).
+  // Removes the desk; its tabs go home (their entries go with it).
   function deleteDesk({ id } = {}) {
     const i = state.desks.findIndex(d => d.id === id);
     if (i < 0) return { ok: false, error: 'no such desk' };
-    const [desk] = state.desks.splice(i, 1);
-    changed({ op: 'delete', deskId: id, desk });
-    return { ok: true, desk: JSON.parse(JSON.stringify(desk)), index: i };
+    state.desks.splice(i, 1);
+    changed({ op: 'delete', deskId: id });
+    return { ok: true };
   }
 
-  // Undo of a delete: the desk comes back at its place, with every window
-  // whose tab has not since been put on another desk.
-  function restoreDesk({ desk, index } = {}) {
-    const n = normalize({ desks: [desk] });
-    const d = n?.desks[0];
-    if (!d) return { ok: false, error: 'bad desk' };
-    if (deskById(d.id)) return { ok: false, error: 'desk exists' };
-    if (state.desks.length >= MAX_DESKS) return { ok: false, error: 'too many desks' };
-    d.windows = d.windows.filter(w => !locate(w.kind, w.key));
-    const at = Number.isInteger(index) ? Math.min(Math.max(0, index), state.desks.length) : state.desks.length;
-    state.desks.splice(at, 0, d);
-    changed({ op: 'restore', deskId: d.id });
-    return { ok: true };
+  // A desk that held windows and lost its last one is deleted (its tabs are
+  // already home). A desk that never had a window (a new one) stays. `before`
+  // is the ids of the desks that held a window before the change. A
+  // placeholder is a window, so a desk holding only one is not empty.
+  const holding = () => new Set(state.desks.filter(d => d.windows.length).map(d => d.id));
+  function dropEmptied(before) {
+    state.desks = state.desks.filter(d => d.windows.length || !before.has(d.id));
   }
 
   // Puts a tab on a desk. It leaves whatever desk it was on (the one-desk
@@ -215,7 +208,9 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
       return { ok: true };
     }
     if (d.windows.length >= MAX_WINDOWS) return { ok: false, error: 'desk full' };
+    const before = holding();
     for (const other of state.desks) other.windows = other.windows.filter(w => !sameTab(w, kind, key));
+    dropEmptied(before);
     const z = d.windows.reduce((m, w) => Math.max(m, w.z), 0) + 1;
     const w = cleanWindow({ kind, key, title, geom, z }, d.windows.length);
     d.windows.push(w);
@@ -226,7 +221,9 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
   // The tab goes home: its entry leaves every desk.
   function returnTab({ kind, key } = {}) {
     if (!locate(kind, key)) return { ok: false, error: 'not on a desk' };
+    const before = holding();
     for (const d of state.desks) d.windows = d.windows.filter(w => !sameTab(w, kind, key));
+    dropEmptied(before);
     changed({ op: 'return', kind, key });
     return { ok: true };
   }
@@ -274,7 +271,9 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
     const at = locate(kind, from);
     if (!at) { if (touched) changed({ op: 'rekey', kind, from, to }); return { ok: true }; }
     if (locate(kind, to)) {
+      const before = holding();
       for (const d of state.desks) d.windows = d.windows.filter(w => !sameTab(w, kind, from));
+      dropEmptied(before);
     } else {
       at.window.key = to;
     }
@@ -303,6 +302,7 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
       state.desks.push(desk);
       created = true;
     }
+    const before = holding();
     for (const t of list) {
       const at = locate(t.kind, t.key);
       if (at && at.deskId === desk.id) continue;
@@ -311,6 +311,7 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
       const z = desk.windows.reduce((m, w) => Math.max(m, w.z), 0) + 1;
       desk.windows.push(cleanWindow({ kind: t.kind, key: t.key, title: t.title, z }, desk.windows.length));
     }
+    dropEmptied(before);
     if (tile && desk.windows.length) {
       const ordered = desk.windows.slice().sort((a, b) => a.z - b.z);
       const rects = layout.tile(ordered.length);
@@ -325,7 +326,7 @@ function createDesksStore({ file, onChange, now = Date.now, log = console } = {}
   function onChangeListener(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
   load();
-  return { get, locate, createDesk, renameDesk, deleteDesk, restoreDesk, moveTab, returnTab, setWindow, setWindows, rekey, autoPlace, onChange: onChangeListener, file };
+  return { get, locate, createDesk, renameDesk, deleteDesk, moveTab, returnTab, setWindow, setWindows, rekey, autoPlace, onChange: onChangeListener, file };
 }
 
 module.exports = { createDesksStore, normalize, placedId };

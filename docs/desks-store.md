@@ -22,7 +22,11 @@ Each guarantee has a unit test.
      `test/desks-controller.test.js`.
 4. **Closing a window** (Return here) sends the tab home and does not close
    it.
-   - Deleting a desk sends its tabs home and shows an Undo toast.
+   - Deleting a desk sends its tabs home. There is no Undo and no toast.
+   - A desk that loses its last window (Return here, Remove from desk, a move
+     to another desk, `autoPlace`, a rekey merge) is deleted by the store, and
+     its tabs are already home. A new desk that never held a window stays. A
+     placeholder is a window, so a desk holding one is not empty.
    - Only a tab's own close closes it, and its window then becomes a
      placeholder.
    - Tests: `test/desks-controller.test.js`, `test/desks-cli.test.js`.
@@ -49,7 +53,6 @@ The client sends:
 | `desks:create` | `{ id, name }` — the client mints `id` (`[A-Za-z0-9_-]{1,64}`), so create + move can go back to back |
 | `desks:rename` | `{ id, name }` |
 | `desks:delete` | `{ id }` |
-| `desks:restore` | `{ desk, index }` — Undo of a delete. Windows whose tab is on another desk by now are skipped |
 | `desks:move` | `{ deskId, kind, key, title?, geom? }` |
 | `desks:return` | `{ kind, key }` |
 | `desks:rekey` | `{ kind, from, to }` |
