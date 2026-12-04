@@ -19,7 +19,8 @@ const createProxyRouter = require('../src/proxy');
 const WRAPPER = (q) => `question from the voice middleman: answer briefly and begin the answer with "Voice:", change nothing, start nothing, then carry on.\n${q}`;
 const tick = () => new Promise(r => setImmediate(r));
 const settle = async (n = 12) => { for (let i = 0; i < n; i++) await tick(); };
-const actions = (...a) => ({ json: { actions: a }, text: '', usage: {} });
+// intent 'question': the replies of these tests are not requests, so the code's auto-send of the owner's words stays out of them
+const actions = (...a) => ({ json: { intent: 'question', actions: a }, text: '', usage: {} });
 
 function fakeWs() {
   const ws = { readyState: 1, sent: [], handlers: {}, send(s) { ws.sent.push(JSON.parse(s)); }, on(ev, fn) { ws.handlers[ev] = fn; } };

@@ -136,7 +136,7 @@ test('the engine accepts both reply shapes of fastPrompt (json object, or only t
   assert.match(said()[0], /^Voice is on\./, 'the audio-on line went through speak');
   bridge.tts.length = 0;
 
-  bridge.reply = () => ({ json: { actions: [{ type: 'say', text: 'Json reply spoken.' }] }, text: '' });
+  bridge.reply = () => ({ json: { intent: 'question', actions: [{ type: 'say', text: 'Json reply spoken.' }] }, text: '' });
   await engine.utterance({ sessId: 'S1', buffer: Buffer.from('status please'), mime: 'audio/webm' }); await settle();
   assert.ok(said().includes('Json reply spoken.'));
 
