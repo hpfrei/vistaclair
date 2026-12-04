@@ -1138,7 +1138,7 @@ async function listEmails(params = {}, appName = null) {
   const {
     account, folder, unread, starred, threadId, search, since,
     hasAnnotation, includeDeleted = false, deleted = false, limit = 50, offset = 0,
-    fields = null, withTotal = true, annotationsFrom = null,
+    fields = null, withTotal = true, annotationsFrom = null, withHeaders = false,
     html = 'sanitized', allowImages = false, inlineImageBase = null,
   } = params;
 
@@ -1193,7 +1193,9 @@ async function listEmails(params = {}, appName = null) {
   const c = await conn();
   try {
     const orderBy = deleted ? 'e.deleted_at DESC' : 'e.date DESC';
-    const cols = fields === 'meta' ? META_COLS : 'e.*';
+    // `withHeaders` keeps the meta read light but adds the raw header list, for
+    // a caller that matches on In-Reply-To / References (listSent).
+    const cols = fields === 'meta' ? (withHeaders ? `${META_COLS}, e.headers` : META_COLS) : 'e.*';
     const rows = await c.query(
       `SELECT ${cols} FROM platform_emails e ${join} ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
       [...vals, Number(limit), Number(offset)]
@@ -1610,6 +1612,25 @@ async function send(params, origin = { source: 'bridge' }) {
   return { ok: true, ...result };
 }
 
+// A Message-ID without its angle brackets, for comparing the send log's value
+// with what a Sent-folder row carries in its headers.
+function normalizeMsgIdToken(v) {
+  const s = String(v == null ? '' : v).trim();
+  const m = s.match(/^<(.+)>$/s);
+  return (m ? m[1] : s).trim();
+}
+
+// Every Message-ID a header holds, bracket-free. Header names are matched
+// case-insensitively (IMAP lowercases them, Gmail does not).
+function headerIds(headers, name) {
+  const out = [];
+  for (const h of Array.isArray(headers) ? headers : []) {
+    if (String(h?.name || '').toLowerCase() !== name) continue;
+    for (const tok of String(h.value || '').match(/<[^<>\s]+>/g) || []) out.push(normalizeMsgIdToken(tok));
+  }
+  return out;
+}
+
 // Outbound mail as one queryable stream: the send log (ours, instant, carries
 // provenance) unioned with the synced Sent folder (catches sends made by hand
 // from Gmail/phone/another client). Deduped by Message-ID, falling back to
@@ -1674,9 +1695,19 @@ async function listSent({
     via: 'log',
   }));
 
-  // Synced Sent folder — the same query shape, minus in_reply_to (not a column
-  // on platform_emails; a manual reply is matched by thread or subject).
-  const folderParams = { account, folder: 'Sent', limit: cap, fields: 'meta', withTotal: false };
+  // Synced Sent folder. in_reply_to is not a column on platform_emails, but the
+  // raw headers are stored, so a caller holding only `inReplyTo` is matched on
+  // the row's In-Reply-To header (exact, the same anchor as repliedTo). A
+  // threadId in the call already narrows in SQL and keeps its meaning; subject
+  // stays an OR key beside the header match. Because the header test runs after
+  // the query, that path scans up to the 500-row maximum before it applies
+  // `cap`, so a reply older than the newest `cap` Sent rows is still found.
+  const byHeader = !!inReplyTo && !threadId;
+  const wantId = byHeader ? normalizeMsgIdToken(inReplyTo) : '';
+  const folderParams = {
+    account, folder: 'Sent', limit: byHeader ? 500 : cap, fields: 'meta', withTotal: false,
+    ...(byHeader ? { withHeaders: true } : {}),
+  };
   if (threadId) folderParams.threadId = threadId;
   if (since) folderParams.since = since;
   let synced = [];
@@ -1687,7 +1718,11 @@ async function listSent({
 
   const seen = new Set(items.flatMap((i) => [i.messageId, i.uid].filter(Boolean).map(String)));
   for (const e of synced) {
-    if (subjectNorm && !threadId && normalizeSubject(e.subject) !== subjectNorm) continue;
+    if (byHeader) {
+      const answers = !!wantId && headerIds(e.headers, 'in-reply-to').includes(wantId);
+      const sameSubject = !!subjectNorm && normalizeSubject(e.subject) === subjectNorm;
+      if (!answers && !sameSubject) continue;
+    } else if (subjectNorm && !threadId && normalizeSubject(e.subject) !== subjectNorm) continue;
     if (to && !String(e.to || '').includes(to)) continue;
     const keys = [e.messageId, e.id].filter(Boolean).map(String);
     if (keys.some((k) => seen.has(k))) continue;
@@ -1724,19 +1759,23 @@ async function listSent({
 // Anchored on in_reply_to and nothing else: answering the newest mail of a
 // thread does not mean the owner answered the one from three months ago.
 async function repliedTo({ account, messageIds } = {}) {
-  const ids = [...new Set((messageIds || []).filter(Boolean).map(String))].slice(0, 500);
+  const ids = [...new Set((messageIds || []).filter(Boolean).map(String))];
   if (!account || !ids.length) return {};
   const c = await conn();
   try {
-    const rows = await c.query(
-      `SELECT in_reply_to, MAX(sent_at) AS last_sent FROM platform_email_sent
-        WHERE account = ? AND in_reply_to IN (${ids.map(() => "?").join(",")})
-        GROUP BY in_reply_to`,
-      [account, ...ids],
-    );
+    // Chunks of 500 keep each IN list small; every id is answered, none dropped.
     const out = {};
-    for (const r of rows) {
-      if (r.in_reply_to) out[r.in_reply_to] = r.last_sent ? new Date(r.last_sent).toISOString() : null;
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const rows = await c.query(
+        `SELECT in_reply_to, MAX(sent_at) AS last_sent FROM platform_email_sent
+          WHERE account = ? AND in_reply_to IN (${chunk.map(() => "?").join(",")})
+          GROUP BY in_reply_to`,
+        [account, ...chunk],
+      );
+      for (const r of rows) {
+        if (r.in_reply_to) out[r.in_reply_to] = r.last_sent ? new Date(r.last_sent).toISOString() : null;
+      }
     }
     return out;
   } finally {

@@ -114,7 +114,12 @@ the same engine method, so a guardrail lives on the method (`capabilities.md`,
   `snippet`; `includeBody: true` adds `body`, the full outgoing text the log
   stored (`logSend` caps it at 60k chars) — null on a `via:'folder'` item,
   which is headers-only. Off by default, so the "has this thread been
-  answered?" read stays header-sized.
+  answered?" read stays header-sized. `inReplyTo` alone also filters the
+  folder half: a Sent row matches when its stored In-Reply-To header holds that
+  id (names case-insensitive, brackets optional); that path scans up to 500
+  Sent rows before `limit`. `threadId` narrows in SQL, `subject` stays an OR
+  key, no filter at all is a plain recent-sent read. `repliedTo` answers every
+  id it is given, querying the send log's `in_reply_to` in chunks of 500.
 - **Annotations** ride on every read — `listEmails`, `getEmail` and the hybrid
   `similarSearch` (`email-embed.js`) all take `annotationsFrom`, so a view app
   sees the same writers' kinds whichever path produced the row. They are
