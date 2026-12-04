@@ -107,6 +107,14 @@ function createWindow({ now = Date.now } = {}) {
     return m.lines.slice(-n).map(l => l.text);
   }
 
+  // The same lines with their time: [{ at (epoch ms), text }].
+  function linesAt(sessId, n = 20) {
+    const m = members.get(sessId);
+    if (!m) return [];
+    trim(m);
+    return m.lines.slice(-n).map(l => ({ at: l.at, text: l.text }));
+  }
+
   // The last tool or assistant line: what a member "is doing", when its TODO names nothing.
   function doing(sessId) {
     const m = members.get(sessId);
@@ -120,7 +128,7 @@ function createWindow({ now = Date.now } = {}) {
   const drop = (sessId) => { members.delete(sessId); };
   const clear = () => { members.clear(); };
 
-  return { feed, note, lines, doing, seq, drop, clear, MAX_LINES, MAX_BYTES, MAX_AGE_MS };
+  return { feed, note, lines, linesAt, doing, seq, drop, clear, MAX_LINES, MAX_BYTES, MAX_AGE_MS };
 }
 
 module.exports = { createWindow, linesOf, MAX_LINES, MAX_BYTES, MAX_AGE_MS };

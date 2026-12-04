@@ -37,7 +37,7 @@ function harness(t, { runId = null, fastPrompt, speak, state = 'busy', todo, wor
   fs.writeFileSync(path.join(sessDir, 'NOTES.md'), '# Notes\nsome\n## Resume\nnext: run the tests\n## Other\nx\n');
   fs.writeFileSync(path.join(sessDir, 'transcript.jsonl'), '{"secret":"never read"}\n');
 
-  const calls = { submit: [], interrupt: 0, pauseRun: [], fastPrompt: [], speak: [] };
+  const calls = { submit: [], interrupt: 0, pauseRun: [], fastPrompt: [], speak: [], speakOpts: [] };
   const session = {
     sessId: 'S1', tabId: 'tab1', state, engine: 'sdk',
     submit(text) { calls.submit.push(text); return { ok: true, id: 'm1' }; },
@@ -65,7 +65,7 @@ function harness(t, { runId = null, fastPrompt, speak, state = 'busy', todo, wor
   const prefs = createSessionPrefs(dataHome);
   let clock = 1_000_000;
   const services = {
-    speak: speak || (async (text) => { calls.speak.push(text); return { audio: 'QUJD', mimeType: 'audio/mpeg', model: 'm', voice: 'v' }; }),
+    speak: speak ? (async (text, opts) => { calls.speakOpts.push(opts); return speak(text, opts); }) : (async (text, opts) => { calls.speak.push(text); calls.speakOpts.push(opts); return { audio: 'QUJD', mimeType: 'audio/mpeg', model: 'm', voice: 'v' }; }),
     fastPrompt: async (a) => { calls.fastPrompt.push(a); return (fastPrompt || (async () => actions({ type: 'nothing' })))(a, calls.fastPrompt.length); },
   };
   const pq = createProxyRouter.pendingQuestions;
@@ -84,7 +84,7 @@ function harness(t, { runId = null, fastPrompt, speak, state = 'busy', todo, wor
     advance: (ms) => { clock += ms; },
     say: (text) => engine.utterance({ sessId: 'S1', buffer: Buffer.from(text), mime: 'audio/webm' }),
     sayings: () => { const by = new Map(); for (const m of ws.of('voice:say')) by.set(m.sayId, [...(by.get(m.sayId) || []), m.text]); return [...by.values()].map(a => a.join(' ')); },
-    async on() { assert.equal(engine.turnOn('S1', ws), true); await settle(); ws.sent.length = 0; calls.speak.length = 0; calls.fastPrompt.length = 0; },
+    async on() { assert.equal(engine.turnOn('S1', ws), true); await settle(); ws.sent.length = 0; calls.speak.length = 0; calls.speakOpts.length = 0; calls.fastPrompt.length = 0; },
     sdkEvent: (ev, sessId = 'S1') => broadcaster.broadcast({ type: 'sdk:event', sessId, ts: clock, ev }),
   };
   return h;
@@ -487,7 +487,7 @@ test('the audio-on line comes from the TODO, by template, with no model call; a 
   const h = harness(t);
   assert.equal(h.engine.turnOn('S1', h.ws), true);
   await settle();
-  assert.deepEqual(h.sayings(), ['Voice is on. Working on test the thing; 1 of 3 steps done.']);
+  assert.deepEqual(h.sayings(), ['Horst here. Voice is on. Working on test the thing; 1 of 3 steps done.']);
   assert.equal(h.calls.fastPrompt.length, 0);
   const ws2 = fakeWs(); h.clients.add(ws2);
   assert.equal(h.engine.stateMessage(h.ws).sessions[0].client, 'you');
@@ -682,12 +682,12 @@ test('T4 (E4). the "still working" and audio-on templates are readable aloud', a
   const long = speakable('rebuild the whole certificate chain for every host on the local network again and again');
   assert.ok(long.length <= 60 && !/\s$/.test(long) && 'rebuild the whole certificate chain for every host on the local network again and again'.startsWith(long));
   for (const junk of ['_body() src/foo.js [x] (y)', '', '+ - =', 'a/b c_d']) assert.equal(T.still(junk), 'Still working.', junk);
-  assert.equal(T.on({ doing: '_x_ (y)', done: 1, total: 3, kind: 'run', state: 'busy' }), 'Voice is on. 1 of 3 steps done.');
-  assert.equal(T.on({ doing: 'fix lib/foo.js now', done: 0, total: 2, kind: 'run', state: 'busy' }), 'Voice is on. Working on fix now; 0 of 2 steps done.');
+  assert.equal(T.on({ doing: '_x_ (y)', done: 1, total: 3, kind: 'run', state: 'busy' }), 'Horst here. Voice is on. 1 of 3 steps done.');
+  assert.equal(T.on({ doing: 'fix lib/foo.js now', done: 0, total: 2, kind: 'run', state: 'busy' }), 'Horst here. Voice is on. Working on fix now; 0 of 2 steps done.');
   // through the engine
   const h = harness(t, { todo: '| id | description | depends on | status |\n|---|---|---|---|\n| 1 | assetq _body() no-SW fix + check (w1-lan-cert) | | doing |\n' });
   assert.equal(h.engine.turnOn('S1', h.ws), true); await settle();
-  assert.deepEqual(h.sayings(), ['Voice is on. Working on assetq no-SW fix check; 0 of 1 steps done.']);
+  assert.deepEqual(h.sayings(), ['Horst here. Voice is on. Working on assetq no-SW fix check; 0 of 1 steps done.']);
   h.ws.sent.length = 0;
   for (let i = 0; i < 3; i++) { h.advance(61_000); h.engine.tick(); await settle(); }
   assert.deepEqual(h.sayings(), ['Still working on assetq no-SW fix check.']);
@@ -783,4 +783,185 @@ test('routing and reply parsing: pure parts', () => {
   assert.equal(parseReply({ json: { actions: [] } }).memo, null);
   assert.equal(routeUtterance('question', [], 'hi').auto, false);
   assert.deepEqual(routeUtterance('request', [{ type: 'say', text: 'a' }], 'do it').actions[0], { type: 'send', text: 'do it' });
+});
+
+// ---------- F2: the persona "Horst", the xAI voice, speech tags, the time ----------
+
+const { SYSTEM, TAGS_INLINE, TAGS_WRAP, stripTags, sanitizeTags, nowString, clockOf } = require('../src/voice/middleman');
+const hasTag = (s) => /\[[a-z ]+\]|<\/?[a-z]+>/i.test(String(s));
+const sayVia = async (h, text) => { await h.say(text); await settle(30); };
+
+test('F2.1 the engine speaks with tags true and no provider, voice or speed (the platform default voice)', async (t) => {
+  const h = harness(t, { fastPrompt: async () => reply('question', { type: 'say', text: 'All good.' }) });
+  await h.on();
+  await sayVia(h, 'how is it going');
+  assert.deepEqual(h.calls.speakOpts, [{ tags: true, meterKey: 'voice-middleman' }]);
+});
+
+test('F2.2 a speech failure is retried once, then noted; a spend refusal goes the budget path (as before the persona)', async (t) => {
+  const seen = [];
+  const speak = async (text, opts) => { seen.push({ text, opts }); throw new Error('TTS request failed: fetch failed'); };
+  const h = harness(t, { speak, fastPrompt: async () => reply('question', { type: 'say', text: 'Well [sigh] that broke.' }) });
+  const e = h.make({ retryMs: 1 });
+  t.after(() => e.close());
+  assert.equal(e.turnOn('S1', h.ws), true);
+  await new Promise(r => setTimeout(r, 20)); await settle(30);
+  seen.length = 0;
+  await e.utterance({ sessId: 'S1', buffer: Buffer.from('status'), mime: 'audio/webm' });
+  await new Promise(r => setTimeout(r, 20)); await settle(30);
+  assert.equal(seen.length, 2, 'one try and the one retry');
+  assert.ok(seen.every(c => c.text === 'Well [sigh] that broke.' && c.opts.tags === true));
+  const lane = e.session('S1').lane;
+  assert.ok(lane.some(l => /^speech failed: .*fetch failed/.test(l.text)), 'the existing failure lane entry');
+  assert.ok(!lane.some(l => /xai|default voice/i.test(l.text)));
+  assert.equal(e.session('S1').on, true);
+
+  const seen2 = [];
+  const speak2 = async (text, opts) => { seen2.push(text); throw Object.assign(new Error('budget exceeded'), { name: 'SpendError' }); };
+  const h2 = harness(t, { speak: speak2, fastPrompt: async () => reply('question', { type: 'say', text: 'Hi.' }) });
+  const e2 = h2.make({ retryMs: 1 });
+  t.after(() => e2.close());
+  assert.equal(e2.turnOn('S1', h2.ws), true);
+  await new Promise(r => setTimeout(r, 30)); await settle(30);
+  assert.equal(seen2.filter(x => x !== 'Voice budget reached.').length, 1, 'a spend refusal is not retried');
+  assert.equal(e2.session('S1').on, false, 'audio off');
+  assert.ok(e2.session('S1').lane.some(l => /Voice budget reached/.test(l.text)));
+});
+
+test('F2.3 tags: unknown removed before speech, allowed kept; lane, ledger, log, state and voice:say carry none; repeats ignore tags', async (t) => {
+  const h = harness(t, { fastPrompt: async (a) => {
+    const m = JSON.parse(a.message);
+    if (m.trigger.kind === 'utterance' && /clarify/.test(m.trigger.text)) return reply('unclear', { type: 'clarify', text: '<loud>Which</loud> one [sigh]?' });
+    return reply('question', { type: 'say', text: 'Fine. [giggle] <angry>No way</angry> [sigh] it works <whisper>mostly</whisper>.' });
+  } });
+  await h.on();
+  await sayVia(h, 'how is it');
+  const spoken = h.calls.speak.join(' | ');
+  assert.ok(!/giggle|angry/.test(spoken), `unknown tags are gone: ${spoken}`);
+  assert.ok(/\[sigh\]/.test(spoken) && /<whisper>mostly<\/whisper>/.test(spoken), `allowed tags kept: ${spoken}`);
+  const lane = h.engine.session('S1').lane;
+  assert.ok(lane.length && lane.every(l => !hasTag(l.text)), 'no tag in the lane');
+  assert.ok(h.ws.of('voice:say').every(m => !hasTag(m.text)), 'no tag in voice:say');
+  assert.equal(lane.filter(l => l.kind === 'said').at(-1).text, 'Fine. No way it works mostly.');
+  await sayVia(h, 'please clarify');
+  const st = h.engine.stateMessage(h.ws).sessions[0];
+  assert.equal(st.pendingAsk.text, 'Which one?');
+  assert.ok(st.ledger.every(e => !hasTag(e.text)), 'no tag in the ledger');
+  assert.ok(st.lane.every(l => !hasTag(l.text)));
+  assert.ok(h.calls.speak.some(x => /<loud>Which<\/loud>/.test(x)), 'the clarify is spoken with its tag');
+  await sayVia(h, 'and again');
+  const input = JSON.parse(h.calls.fastPrompt.at(-1).message);
+  assert.ok(input.log.length >= 2 && input.log.every(e => e.did.every(d => !hasTag(d.text))), 'no tag in the log');
+  // the repeat comparison runs on stripped text
+  assert.equal(isRepeat(stripTags('[sigh] Still compiling the thing here.'), ['Still compiling the thing here.']), true);
+  const h2 = harness(t, { fastPrompt: async () => reply(null, { type: 'say', text: 'The <emphasis>build</emphasis> is still running the tests now.' }) });
+  await h2.on();
+  h2.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } } });
+  h2.advance(61_000); h2.engine.tick(); await settle(30);
+  assert.equal(h2.calls.speak.length, 1);
+  h2.engine.session('S1').lane.push({ id: 'x', at: 0, kind: 'note', text: 'n' });
+  h2.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm run lint' } }] } } });
+  h2.services.fastPrompt = async () => reply(null, { type: 'say', text: '[sigh] The build is still running the tests <loud>now</loud>.' });
+  h2.advance(61_000); h2.engine.tick(); await settle(30);
+  assert.equal(h2.calls.speak.length, 1, 'the same words with other tags are a repeat');
+});
+
+test('F2.3b splitSentences keeps a wrapping tag whole per chunk, an inline tag with its sentence; tags do not count for the limits; tags only is not spoken', () => {
+  const balanced = (c) => ['whisper', 'loud', 'slow', 'emphasis'].every(n => (c.match(new RegExp(`<${n}>`, 'g')) || []).length === (c.match(new RegExp(`</${n}>`, 'g')) || []).length);
+  const chunks = splitSentences('Right. <whisper>One thing. Another thing.</whisper> Done. [sigh] Next one.');
+  assert.ok(chunks.length >= 4 && chunks.every(balanced), JSON.stringify(chunks));
+  assert.deepEqual(chunks.map(stripTags), ['Right.', 'One thing.', 'Another thing.', 'Done.', 'Next one.']);
+  assert.ok(chunks.find(c => /^<whisper>One thing\.<\/whisper>$/.test(c)) && chunks.find(c => /^<whisper>Another thing\.<\/whisper>$/.test(c)), 'closed and reopened');
+  assert.ok(chunks.find(c => /^\[sigh\] Next one\.$/.test(c)), 'the inline tag stays with the sentence it precedes');
+  assert.deepEqual(splitSentences('Hmm. [pause]').map(stripTags), ['Hmm.']);
+  assert.ok(splitSentences('Hmm. [pause]')[0].includes('[pause]'), 'a trailing tag goes with the sentence before');
+  assert.deepEqual(splitSentences('[sigh] [pause]'), []);
+  assert.deepEqual(splitSentences('<whisper></whisper>'), []);
+  // a long wrapped sentence: cut by visible characters, each chunk balanced
+  const long = `<loud>${'word '.repeat(100).trim()}</loud>`;
+  const parts = splitSentences(long);
+  assert.ok(parts.length >= 2 && parts.every(c => stripTags(c).length <= 300 && balanced(c) && c.startsWith('<loud>') && c.endsWith('</loud>')));
+  // tags do not count toward the 600-character limit
+  const text = `${'a'.repeat(590)} [sigh] <loud>bbbbbbbb</loud>`;
+  const [act] = parseActions({ json: { actions: [{ type: 'say', text }] } });
+  assert.ok(act.text.includes('[sigh]') && act.text.includes('<loud>') && stripTags(act.text).length <= 600);
+  assert.equal(parseActions({ json: { actions: [{ type: 'say', text: '[sigh] <loud></loud>' }, { type: 'clarify', text: '[pause]' }] } }).length, 0, 'a text of tags only is no action');
+  assert.equal(sanitizeTags('a <angry>b</angry> [Sigh] <LOUD>c</LOUD> <loud>d [x] e'), 'a b [sigh] <loud>c</loud> d e');
+});
+
+test('F2.4 the input carries now, at on log and window lines, turn_running_s, state_since_s and owner_waiting_s', async (t) => {
+  const oldTz = process.env.TZ;
+  process.env.TZ = 'Asia/Kolkata';
+  t.after(() => { if (oldTz === undefined) delete process.env.TZ; else process.env.TZ = oldTz; });
+  const worker = { sessId: 'W1', name: 'w1-build', state: 'busy', todo: null, notes: null };
+  let kind = 'send';
+  const h = harness(t, { runId: 'run1', workers: [worker], fastPrompt: async () => (kind === 'send' ? reply('request', { type: 'send', text: 'go' }) : reply('question', { type: 'say', text: 'Hm.' })) });
+  const wsess = { sessId: 'W1', tabId: 'tabW', state: 'busy', engine: 'sdk', submit() {}, interrupt() {}, getSettings: () => ({ orchestration: { role: 'worker', runId: 'run1' } }) };
+  h.sessions.set('W1', wsess);
+  h.advance(1_700_000_000_000 - 1_000_000);   // 2023-11-14 22:13:20 UTC → 03:43:20 +05:30
+  await h.on();
+  const T0 = 1_700_000_000_000;
+  assert.equal(nowString(T0), 'Wed 2023-11-15 03:43:20 +05:30');
+  assert.equal(clockOf(T0), '03:43:20');
+  h.advance(30_000);
+  h.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } } });
+  h.advance(90_000);
+  h.sdkEvent({ platform: { kind: 'status', state: 'busy' } }, 'W1');
+  await h.say('please fix the build');
+  await settle(30);
+  let input = JSON.parse(h.calls.fastPrompt.at(-1).message);
+  assert.equal(input.now, 'Wed 2023-11-15 03:45:20 +05:30');
+  assert.deepEqual(input.window, ['03:43:50 tool Bash npm test']);
+  assert.equal(input.turn_running_s, 120, 'the session has been busy since audio was on');
+  assert.equal(input.owner_waiting_s, 0, 'the owner just spoke');
+  assert.equal(input.workers[0].state_since_s, 120);
+  assert.deepEqual(input.log.map(e => e.trigger), ['audio-on']);
+  // the send leaves a log entry with a clock time; nothing was said to the owner yet
+  h.advance(45_000);
+  kind = 'say';
+  h.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm run lint' } }] } } });
+  h.advance(61_000); h.engine.tick(); await settle(30);
+  input = JSON.parse(h.calls.fastPrompt.at(-1).message);
+  assert.equal(input.trigger.kind, 'heartbeat');
+  assert.deepEqual(input.log.map(e => [e.at, e.ago_s, e.trigger]), [['03:43:20', 226, 'audio-on'], ['03:45:20', 106, 'utterance']]);
+  assert.equal(input.owner_waiting_s, 106, 'nothing was said to the owner since he spoke');
+  assert.equal(input.turn_running_s, 226);
+  assert.match(input.window.at(-1), /^03:46:05 tool Bash npm run lint$/);
+  // after he was spoken to: null; an idle session has no turn running
+  h.advance(61_000);
+  h.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm run x' } }] } } });
+  h.engine.tick(); await settle(30);
+  h.session.state = 'idle';
+  h.sdkEvent({ platform: { kind: 'status', state: 'idle' } });
+  h.advance(61_000);
+  h.sdkEvent({ sdk: { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm run y' } }] } } });
+  kind = 'say';
+  h.engine.tick(); await settle(30);
+  const last = JSON.parse(h.calls.fastPrompt.at(-1).message);
+  assert.equal(last.owner_waiting_s, null);
+  assert.equal(last.turn_running_s, null, 'idle: no turn running');
+  // no ISO strings in the input
+  assert.ok(!/\d{4}-\d\d-\d\dT/.test(JSON.stringify(last)));
+});
+
+test('F2.5 the persona never reaches the session: the auto-send is the owner\'s words; SYSTEM holds the persona, the tags and the rule', async (t) => {
+  const h = harness(t, { fastPrompt: async () => ({ json: { intent: 'request', actions: [{ type: 'say', text: 'Oh joy, <loud>another</loud> IP. [sigh] I will tell it, Horst style.' }] }, text: '', usage: {} }) });
+  await h.on();
+  await h.say('Can something be made that if I get another IP again it just works automatically?');
+  await settle(30);
+  assert.equal(h.calls.submit.length, 1);
+  assert.equal(h.calls.submit[0], `Can something be made that if I get another IP again it just works automatically?${HINT}`);
+  assert.ok(!hasTag(h.calls.submit[0].replace(HINT, '')) && !/Horst|joy/.test(h.calls.submit[0]));
+  assert.ok(h.calls.speak.some(x => /<loud>another<\/loud>/.test(x)), 'the reply is spoken with its tag');
+  assert.match(SYSTEM, /called Horst/);
+  assert.match(SYSTEM, /old-ish, hardcore developer/);
+  assert.match(SYSTEM, /sarcastic sense of humour/);
+  assert.match(SYSTEM, /complain when things are too slow or do not work, and when that goes on you get audibly upset/);
+  for (const tg of TAGS_INLINE) assert.ok(SYSTEM.includes(`[${tg}]`), tg);
+  for (const tg of TAGS_WRAP) assert.ok(SYSTEM.includes(`<${tg}>...</${tg}>`), tg);
+  assert.match(SYSTEM, /at most two tags per reply, only where it fits the mood/);
+  assert.match(SYSTEM, /The text of "send" is the owner's own words: no persona, no sarcasm, no tags/);
+  assert.match(SYSTEM, /Never state a duration the input does not hold/);
+  assert.match(SYSTEM, /Never read raw seconds or clock strings aloud/);
+  assert.match(SYSTEM, /never replaces the information/);
 });
