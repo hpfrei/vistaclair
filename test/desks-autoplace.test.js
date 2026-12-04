@@ -55,9 +55,9 @@ test('a recorded group is never placed again: returned or moved tabs stay where 
   const again = s.autoPlace({ name: 'shop', tabs: group });
   assert.ok(again.ok);
   assert.strictEqual(again.placed, false);
-  assert.strictEqual(again.deskId, first.deskId);
+  assert.strictEqual(again.deskId, null, 'the desk is gone, and stays gone');
   const st = s.get();
-  assert.strictEqual(st.desks.find(d => d.name === 'shop').windows.length, 0, 'nothing pulled back');
+  assert.strictEqual(st.desks.find(d => d.name === 'shop'), undefined, 'its last window left, so the desk went; nothing pulled back');
   assert.deepStrictEqual(st.desks.find(d => d.id === 'other').windows.map(w => w.key), ['shop']);
   assert.strictEqual(st.placed.length, 1);
 });
