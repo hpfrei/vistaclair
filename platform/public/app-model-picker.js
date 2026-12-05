@@ -47,7 +47,7 @@
       sendWs({ type: 'app:media:catalog:get', kind, reqId });
     });
   }
-  const METHOD_OF_KIND = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx', music: 'ai.music.generate' };
+  const METHOD_OF_KIND = { speech: 'ai.tts', transcription: 'ai.transcribe', image: 'ai.image', sfx: 'ai.sfx', music: 'ai.music.generate', video: 'ai.video.generate' };
 
   function respond(iframe, id, model) {
     if (iframe && iframe.contentWindow) {
@@ -86,8 +86,11 @@
     if (d.sizes) out.push(d.sizes.join('/'));
     if (d.edit) out.push('edits');
     if (d.fixedDurationSeconds) out.push(`${d.fixedDurationSeconds} s`);
+    else if (d.minDurationSeconds && d.maxDurationSeconds) out.push(`${d.minDurationSeconds}–${d.maxDurationSeconds} s`);
     else if (d.maxDurationSeconds) out.push(`≤${d.maxDurationSeconds} s`);
     if (d.lyrics) out.push('vocals + lyrics');
+    if (d.resolutions) out.push(d.resolutions.join('/'));
+    if (d.audio === 'native') out.push('sound');
     if (d.licence) out.push(d.licence.commercialUse === false ? `${d.licence.licence} (non-commercial)` : d.licence.licence);
     return out.join(' · ');
   }

@@ -90,7 +90,7 @@ Model, voice and size default to the configured media defaults
 | artifacts | artifacts.get, .list (deferred) | — | — |
 | identity | identity → `identity_accounts` | — | — |
 | capabilities | capabilities.list → `capabilities_list` | — | — |
-| audio | ai.image → `image_generate`, ai.tts → `speech_generate`, ai.sfx → `sound_generate`, ai.transcribe → `audio_transcribe`, ai.mediaModels → `media_models`; ai.ttsRender, ai.translate, ai.detect (deferred) | — | ai.voiceSample |
+| audio | ai.image → `image_generate`, ai.tts → `speech_generate`, ai.sfx → `sound_generate`, ai.transcribe → `audio_transcribe`, ai.mediaModels → `media_models`; ai.video.generate (deferred), ai.ttsRender, ai.translate, ai.detect (deferred) | — | ai.voiceSample |
 | music | ai.music.generate → `music_generate` (cloud models only); analyze, status (deferred) | — | — |
 | maps | ai.route → `maps_route`, ai.geocode → `maps_geocode`, ai.places → `maps_places`; routeMatrix, placePhoto, streetview (deferred) | — | ai.tiles3d |
 | web-search | ai.webSearch (deferred) | — | — |

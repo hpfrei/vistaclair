@@ -38,6 +38,7 @@ const NATIVE_MODELS = {
     { modelId: 'lyria-3.5', label: 'Lyria 3.5', kind: 'music', usedBy: 'ai.music.generate', price: '$0.08 per song', description: "ai.music.generate with provider: 'google' — full songs (a couple of minutes, length steered by the prompt), vocals and lyrics, MP3 or WAV; paid tier only" },
     { modelId: 'lyria-3-clip-preview', label: 'Lyria 3 Clip', kind: 'music', usedBy: 'ai.music.generate', price: '$0.04 per song', description: 'Legacy preview; fixed 30 s clips, MP3' },
     { modelId: 'lyria-3-pro-preview', label: 'Lyria 3 Pro', kind: 'music', usedBy: 'ai.music.generate', price: '$0.08 per song', description: 'Legacy preview; full songs, MP3' },
+    { modelId: 'gemini-omni-1.2-flash', label: 'Gemini Omni 1.2 Flash', kind: 'video', usedBy: 'ai.video.generate', price: '$0.07 / sec (720p)', description: "ai.video.generate with provider: 'google' — text- or image-to-video, 3–15 s, native audio; $0.023 / $0.07 / $0.104 / $0.209 per second at 360p / 720p / 1080p / 4k; paid tier only" },
     { modelId: 'gemini-embedding-2', label: 'Gemini Embedding 2', kind: 'embedding', price: '$0.20 / MTok' },
   ],
   xai: [

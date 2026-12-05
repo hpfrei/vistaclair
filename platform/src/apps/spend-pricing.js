@@ -18,7 +18,7 @@ const UNITS = {
   audioMinute: 'per minute of audio',
   kChars: 'per 1,000 characters',
   image: 'per image',
-  second: 'per second of generated audio',
+  second: 'per second of generated audio or video',
   song: 'per song',
   request: 'per request',
 };
@@ -52,6 +52,11 @@ const DEFAULTS = {
     'lyria-3.5': 0.08, 'lyria-3-clip-preview': 0.04, 'lyria-3-pro-preview': 0.08,
     'musicgen-small': 0, 'musicgen-medium': 0,
   } },
+  // Gemini Omni bills per generated second, by resolution (byVariant; the
+  // byModel rate is the 720p default). An unknown model is metered unpriced.
+  'ai.video.generate': { unit: 'second', byModel: { 'gemini-omni-1.2-flash': 0.07 }, byVariant: {
+    'gemini-omni-1.2-flash': { '360p': 0.023, '720p': 0.07, '1080p': 0.104, '4k': 0.209 },
+  } },
   'ai.translate':   { unit: 'kChars', price: 0.02 },
   'ai.detect':      { unit: 'kChars', price: 0.02 },
   'ai.webSearch':   { unit: 'request', price: 0.005 },
@@ -68,14 +73,19 @@ function overrides() {
   try { return spendPolicy.loadHost().unitPrices || {}; } catch { return {}; }
 }
 
-// { unit, rate, priced, source } for a method (+ optional model).
-function rateFor(method, model) {
+// { unit, rate, priced, source } for a method (+ optional model, + optional
+// `variant` — a price tier of the model such as a video resolution; admin
+// override key `method@model@variant`).
+function rateFor(method, model, variant) {
   const def = DEFAULTS[method];
   if (!def) return { unit: 'request', rate: null, priced: false, source: 'none' };
   if (def.unit === 'tokens') return { unit: 'tokens', rate: null, priced: true, source: 'registry' };
   const ov = overrides();
+  const tier = variant && model && def.byVariant && def.byVariant[model] && def.byVariant[model][variant];
+  if (variant && model && ov[`${method}@${model}@${variant}`] != null) return { unit: def.unit, rate: ov[`${method}@${model}@${variant}`], priced: true, source: 'admin' };
   if (model && ov[`${method}@${model}`] != null) return { unit: def.unit, rate: ov[`${method}@${model}`], priced: true, source: 'admin' };
   if (ov[method] != null) return { unit: def.unit, rate: ov[method], priced: true, source: 'admin' };
+  if (tier != null) return { unit: def.unit, rate: tier, priced: true, source: 'default' };
   if (model && def.byModel && Object.prototype.hasOwnProperty.call(def.byModel, model)) {
     const rate = def.byModel[model];
     return rate == null
@@ -87,8 +97,8 @@ function rateFor(method, model) {
 }
 
 // Cost of `units` of a method. Returns { costUsd, priced, unit, rate }.
-function price(method, model, units) {
-  const r = rateFor(method, model);
+function price(method, model, units, variant) {
+  const r = rateFor(method, model, variant);
   const u = Number(units) || 0;
   if (!r.priced || r.rate == null) return { costUsd: 0, priced: false, unit: r.unit, rate: null };
   return { costUsd: u * r.rate, priced: true, unit: r.unit, rate: r.rate };

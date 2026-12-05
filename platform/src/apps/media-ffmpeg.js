@@ -472,4 +472,42 @@ async function transcodeWav(wavBuf, to, { timeout = 60000 } = {}) {
   return stdout;
 }
 
-module.exports = { init, resolve, isAvailable, preprocessAudio, transcodeWav };
+// Facts of a media file read with ffprobe: { durationSeconds, width, height,
+// fps, hasAudio } (null where unknown), or null when no ffprobe is available
+// (the bundled static ffmpeg ships none) or the file is unreadable.
+async function probeMedia(file, { timeout = 30000 } = {}) {
+  const bin = resolve().ffprobe;
+  if (!bin) return null;
+  try {
+    const { stdout } = await _run(bin, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file], timeout);
+    const j = JSON.parse(stdout.toString());
+    const streams = j.streams || [];
+    const v = streams.find((s) => s.codec_type === 'video');
+    const rate = v && (v.avg_frame_rate || v.r_frame_rate);
+    let fps = null;
+    if (rate && /^\d+\/\d+$/.test(rate)) {
+      const [n, d] = rate.split('/').map(Number);
+      if (d > 0 && n > 0) fps = Math.round((n / d) * 1000) / 1000;
+    }
+    const dur = Number((j.format && j.format.duration) || (v && v.duration));
+    return {
+      durationSeconds: Number.isFinite(dur) && dur > 0 ? Math.round(dur * 1000) / 1000 : null,
+      width: v && v.width ? Number(v.width) : null,
+      height: v && v.height ? Number(v.height) : null,
+      fps,
+      hasAudio: streams.some((s) => s.codec_type === 'audio'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Copy a video without its audio track (`-an -c:v copy`, no re-encode).
+// Throws when ffmpeg is missing or fails.
+async function stripAudioTrack(inFile, outFile, { timeout = 60000 } = {}) {
+  const bin = resolve().ffmpeg;
+  if (!bin) throw new Error('no ffmpeg available to remove the audio track');
+  await _run(bin, ['-hide_banner', '-loglevel', 'error', '-y', '-i', inFile, '-an', '-c:v', 'copy', '-movflags', '+faststart', '-f', 'mp4', outFile], timeout);
+}
+
+module.exports = { init, resolve, isAvailable, preprocessAudio, transcodeWav, probeMedia, stripAudioTrack };

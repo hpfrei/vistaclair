@@ -174,7 +174,9 @@ Metered platform calls — `ai.prompt`, `ai.transcribe` / `ai.tts` / `ai.image` 
 ### Audio, Image & Translation (Speech-to-Text, Text-to-Speech, Image Generation, Text Translation, Language Detection)
 First-class media AI. Keys are managed by the platform (OpenAI, xAI and Google on the Models page; ElevenLabs in Setup → AI Config) — apps do **not** need to store their own keys. Binary data crosses the bridge as **base64**.
 
-**Choosing a model — the same for `ai.tts`, `ai.transcribe`, `ai.image` and `ai.sfx`.** Every call has a default and every default can be overridden per call:
+**Video:** `ai.video.generate({ prompt, image?, lastImage?, durationSeconds?, aspectRatio?, resolution?, audio?, estimateOnly?, maxUsd?, out? })` makes a clip (text- or image-to-video, Gemini Omni, a job like `ai.music.generate`; result with `costUsd` and `licence`) — see the Video detail below.
+
+**Choosing a model — the same for `ai.tts`, `ai.transcribe`, `ai.image` and `ai.sfx` (and `ai.video.generate`).** Every call has a default and every default can be overridden per call:
 1. `model` — a catalog model id (`ai.mediaModels` lists them; `'provider/model'` also works). The vendor follows from the model: never pick an endpoint yourself.
 2. `provider` alone (`'openai'`, `'xai'`, `'google'`) — that vendor's default model for the call.
 3. Neither — the **platform default** the owner set in Setup → AI Config (model plus voice / format / language / aspect ratio / size). Omit `model` unless your app lets the user choose.
@@ -254,6 +256,41 @@ Key: the owner's ElevenLabs key (Setup → AI Config). `durationSeconds` 0.5–3
 const sfx = await Bridge.call('ai.sfx', { prompt: 'heavy wooden door slamming', durationSeconds: 2 });
 new Audio(sfx.dataUri).play();
 ```
+<!-- /API:DETAIL -->
+
+<!-- API:DETAIL key=audio-video -->
+#### Video — `ai.video.generate`
+
+Text- or image-to-video with **Google Gemini Omni** (`gemini-omni-1.2-flash`, platform-managed Google key, metered per generated second). `ai.video.generate({ prompt, image?, lastImage?, durationSeconds?, aspectRatio?, resolution?, audio?, model?, provider?, out?, maxUsd?, estimateOnly?, negativePrompt?, seed?, fps? })` is **job-shaped**: it returns `{ jobId }` at once (a clip takes about a minute or more); track it with `jobs.get` / `job:update` like any job. The model is chosen like every media call (`model` > `provider` > the owner's video default in Setup → AI Config > `gemini-omni-1.2-flash`). A bad value, a missing key, a cost cap or a spend refusal throws **here, before the job**.
+
+| Param | Rule |
+|---|---|
+| `prompt` | required string |
+| `image` | the first frame: base64, a `data:` URI, an app-relative path, or a `vc-artifact://` uri the app may read (PNG, JPEG or WebP, ≤ 10 MB) |
+| `lastImage` | the last frame, same forms; needs `image`; the clip is then at most 10 s |
+| `durationSeconds` | whole seconds 3–15, default 10 |
+| `aspectRatio` | `'16:9'` (default) \| `'9:16'` |
+| `resolution` | `'360p'` \| `'720p'` (default) \| `'1080p'` \| `'4k'` |
+| `audio` | default `true`. Omni always makes sound; `false` removes the track with ffmpeg (`-an -c:v copy`) and the result says `hasAudio: false` |
+| `out` | app-relative `.mp4` path, default `.data/video/<ts>.mp4` (confined to the app; the video is never returned as base64) |
+| `maxUsd` | a cap in US dollars: an estimate above it throws `E_COST_EXCEEDS_MAX` before anything is requested or charged |
+| `estimateOnly` | `true` returns the price **at once**, no job, no vendor call, no ledger row: `{ estimateUsd, model, provider, durationSeconds, resolution, rateUsdPerSecond, pricedBy }` (`estimateUsd` is `null` when the model has no price) |
+| `negativePrompt`, `seed`, `fps` | Omni honours none of them: not sent, listed in `ignored` |
+
+Result of the job: `{ out, mimeType: 'video/mp4', durationSeconds, width, height, fps, hasAudio, measured, model, provider, resolution, aspectRatio, requestedDurationSeconds, bytes, costUsd, ignored?, licence }`. `durationSeconds`, `width`, `height`, `fps` and `hasAudio` are **measured from the file** with ffprobe; without ffprobe (`measured: false`) they are `null`. `costUsd` is what was settled: per second of the requested length, `$0.023` (360p) / `$0.07` (720p) / `$0.104` (1080p) / `$0.209` (4k); only a delivered video is charged. `licence` is `{ licence, commercialUse: 'unknown', attributionRequired, termsUrl, watermark: 'synthid' }` (Google: `'Google Gemini API terms'`, no explicit commercial right — **show it to the user before they publish the clip**).
+
+Errors (`err.code`, on the throw or on the failed job): `E_BAD_PARAMS` (a value out of range, an unreadable image, an unknown model), `E_COST_EXCEEDS_MAX`, `E_CONTENT_BLOCKED` (the safety filters refused the prompt, the image or the result; `err.reason` is a short vendor note; nothing is charged), `E_PROVIDER_UNAVAILABLE` (no key, 5xx, network, key refused, quota or billing — Omni has no free tier; the key's project needs billing), `E_TIMEOUT` (10 min), `E_CANCELLED` (the job was cancelled; the request is aborted), plus the spend gate's `E_NO_CREDITS` / `E_RATE_LIMIT` / `E_PAUSED` / `E_NOT_GRANTED`.
+
+Models: `ai.mediaModels({ kind: 'video' })` lists `gemini-omni-1.2-flash` with `unitPrice` `{ unit: 'second', usd: 0.07, byResolution: { '360p': 0.023, '720p': 0.07, '1080p': 0.104, '4k': 0.209 } }` and `params` `{ minDurationSeconds: 3, maxDurationSeconds: 15, aspectRatios, resolutions, audio: 'native', imageToVideo: true, requiresImage: false, lastFrame: { maxDurationSeconds: 10 }, referenceImages: 6, negativePrompt: false, seed: false, licence }` (`referenceImages` is what the model takes; this method does not expose it yet). Let the user choose with `<vc-model-picker kind="video">`. Feature names: `ai.mediaModels-video` = `ai.mediaModels({ kind: 'video' })`, `vc-model-picker-video` = `<vc-model-picker kind="video">`.
+
+```js
+const est = await Bridge.call('ai.video.generate', { prompt: 'a fox runs through snow', durationSeconds: 8, resolution: '1080p', estimateOnly: true });
+// est.estimateUsd === 0.832 — ask the user, then:
+const { jobId } = await Bridge.call('ai.video.generate', { prompt: 'a fox runs through snow', durationSeconds: 8, resolution: '1080p', maxUsd: 1, out: '.data/video/fox.mp4' });
+// ... job:update events until status 'done'; job.result.out, job.result.licence, job.result.costUsd
+```
+
+From routes.js: `ctx.video.generate(params)` — a **direct promise** (resolves when the file is written, so call it inside a `ctx.jobs` run), requires `out` (not with `estimateOnly: true`), takes `signal` to cancel; `out` in its result is the absolute path. `ctx.capabilities.has('audio.video')` is true where video generation exists (`'video'` is also accepted as a manifest capability name).
 <!-- /API:DETAIL -->
 
 <!-- /API:SECTION -->

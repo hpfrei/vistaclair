@@ -37,7 +37,8 @@ capability or service module (cycle).
   settles one unit. A method whose provider bills only some of its operations
   (`ai.tiles3d` — only the root tileset; `ai.streetview` — only an image, its
   metadata probe is free; `ai.music.generate` — only a cloud model, per song,
-  never local MusicGen) is exported unwrapped and calls `spendGate.authorize` /
+  never local MusicGen; `ai.video.generate` — per generated second, only a
+  delivered video) is exported unwrapped and calls `spendGate.authorize` /
   `settle` itself: a revoked app is still refused on every op, but the ledger
   records only what the provider actually charged.
 - **`buildCtx(app)`** — returns exactly the `ctx` members. `app` = `{ name,
