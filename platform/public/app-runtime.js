@@ -378,6 +378,121 @@
   }
   window.apiFetch = apiFetch;
 
+  // uploadFile(file, opts?) — chunked, resumable upload of a File/Blob to an app
+  // route that calls ctx.files.receive (server protocol: platform/src/apps/app-uploads.js).
+  // Every request goes through apiFetch, so base path, Identity Bearer header and
+  // cookies are exactly apiFetch's. opts: { url ('api/upload'), subdir, onProgress,
+  // signal, chunkBytes (8 MiB), retries (5), retryDelayMs (500) }.
+  // onProgress(fraction 0..1, loadedBytes, totalBytes) fires after the upload is
+  // set up/resumed and after every chunk (not within a chunk — fetch has no upload
+  // events). Resolves { path, mimeType, size, ... }; errors carry .status / .data
+  // like apiFetch; an abort rejects with name 'AbortError' and keeps the upload
+  // id, so the next call for the same file resumes from the server's offset.
+  async function uploadFile(file, opts) {
+    opts = opts || {};
+    if (!file || typeof file.size !== 'number' || typeof file.slice !== 'function') throw new Error('uploadFile: a File or Blob is required');
+    if (!file.size) throw new Error('uploadFile: file is empty');
+    const url = opts.url || 'api/upload';
+    const chunkBytes = Math.max(1, Math.floor(opts.chunkBytes || 8 * 1024 * 1024));
+    const maxRetries = opts.retries == null ? 5 : opts.retries;
+    const baseDelay = opts.retryDelayMs == null ? 500 : opts.retryDelayMs;
+    const signal = opts.signal || null;
+    const memoKey = 'vista:upload:' + _apiBase + '|' + url + '|' + (opts.subdir || '') + '|' + (file.name || '') + '|' + file.size + '|' + (file.lastModified || 0);
+    const memo = {
+      get: function() { try { return localStorage.getItem(memoKey) || null; } catch (e) { return null; } },
+      set: function(id) { try { localStorage.setItem(memoKey, id); } catch (e) {} },
+      clear: function() { try { localStorage.removeItem(memoKey); } catch (e) {} },
+    };
+    const total = file.size;
+    function progress(loaded) {
+      if (typeof opts.onProgress === 'function') { try { opts.onProgress(loaded / total, loaded, total); } catch (e) {} }
+    }
+    function checkAbort() {
+      if (signal && signal.aborted) { const e = new Error('Upload aborted'); e.name = 'AbortError'; throw e; }
+    }
+    function sleep(ms) {
+      return new Promise(function(resolve) {
+        const t = setTimeout(resolve, ms);
+        if (signal) signal.addEventListener('abort', function() { clearTimeout(t); resolve(); }, { once: true });
+      });
+    }
+    function retryable(err) {
+      if (!err || err.name === 'AbortError') return false;
+      if (err.status == null) return true;                       // network failure
+      return err.status >= 500 || err.status === 408 || err.status === 429 || err.status === 409;
+    }
+    const req = function(method, headers, body) {
+      return apiFetch(url, { method: method, headers: headers, body: body, signal: signal || undefined });
+    };
+    const authHeaders = function(id) { return { 'X-Upload-Id': id }; };
+
+    async function status(id) {
+      try { return await req('GET', authHeaders(id)); }
+      catch (e) { if (e && e.status === 404) return null; throw e; }
+    }
+    async function create() {
+      const h = { 'X-Upload-Length': String(total) };
+      if (file.name) h['X-Upload-Name'] = encodeURIComponent(file.name);
+      if (opts.subdir) h['X-Upload-Subdir'] = encodeURIComponent(opts.subdir);
+      const r = await req('POST', h);
+      memo.set(r.uploadId);
+      return r;
+    }
+
+    let state = null;
+    const known = memo.get();
+    if (known) {
+      state = await status(known);
+      if (state && state.complete) { memo.clear(); return state; }
+      if (!state || state.length !== total) { memo.clear(); state = null; }
+    }
+    if (!state) state = await create();
+    let id = state.uploadId;
+    let offset = state.offset || 0;
+    progress(offset);
+
+    let failures = 0;
+    let last = state;
+    while (!(last && last.complete)) {
+      checkAbort();
+      const end = Math.min(offset + chunkBytes, total);
+      try {
+        const h = Object.assign({ 'Content-Type': 'application/octet-stream', 'X-Upload-Offset': String(offset) }, authHeaders(id));
+        last = await req('PUT', h, file.slice(offset, end));
+        failures = 0;
+        offset = last.complete ? total : (last.offset != null ? last.offset : end);
+        progress(offset);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        if (err && err.status === 409 && err.data && typeof err.data.offset === 'number') {
+          offset = err.data.offset;                                // resume where the server is
+          if (++failures > maxRetries + 3) throw err;
+          continue;
+        }
+        if (err && err.status === 404) {                           // upload expired: start over once
+          memo.clear();
+          if (failures++ > 0) throw err;
+          const r = await create(); id = r.uploadId; offset = r.offset || 0; continue;
+        }
+        if (!retryable(err) || ++failures > maxRetries) {
+          if (err && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) memo.clear();
+          throw err;
+        }
+        await sleep(Math.min(8000, baseDelay * Math.pow(2, failures - 1)));
+        checkAbort();
+        // The failed chunk may have been partly written: ask where the server is.
+        try {
+          const st = await status(id);
+          if (st && st.complete) { last = st; continue; }
+          if (st) offset = st.offset;
+        } catch (e2) { if (e2 && e2.name === 'AbortError') throw e2; }
+      }
+    }
+    memo.clear();
+    return last;
+  }
+  window.uploadFile = uploadFile;
+
   function timeAgo(ts) {
     const d = ts instanceof Date ? ts : new Date(ts);
     const diff = Date.now() - d.getTime();
