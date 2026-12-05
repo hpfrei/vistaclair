@@ -4768,6 +4768,46 @@
             </details>
           </div>
           <div class="setup-section">
+            <div class="setup-section-title">Pexels stock media (<code>ai.stock.search</code>)</div>
+            <div class="setup-hint">Stock footage and photos for apps via the <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Pexels API</a> (<code>ai.stock.search</code> / <code>ai.stock.download</code>). The platform holds the key, caches answers for 24 hours across all apps and enforces the vendor's rate limit and terms. Free; 200 requests/hour and 20,000/month. Pexels has paused new keys — an existing key keeps working.</div>
+            <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
+              <input type="password" id="pexelsKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Pexels API key..." autocomplete="off">
+              <button type="button" id="pexelsKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
+            </div>
+            <div id="pexelsKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
+            <div id="pexelsKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="pexelsKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="pexelsKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+              <button type="button" id="pexelsKeyTest" class="setup-btn">Test connection</button>
+              <span class="setup-hint" style="margin:0;">Runs one small image search against Pexels (counts as one request).</span>
+            </div>
+            <div id="pexelsKeyDiag" class="setup-translate-diag" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);font-size:13px;line-height:1.5;"></div>
+          </div>
+          <div class="setup-section">
+            <div class="setup-section-title">Pixabay stock media (<code>ai.stock.search</code>)</div>
+            <div class="setup-hint">Stock footage and photos for apps via the <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">Pixabay API</a> (<code>ai.stock.search</code> / <code>ai.stock.download</code>). The platform holds the key, caches answers for 24 hours across all apps and enforces the vendor's rate limit and terms. Free; 100 requests per 60 seconds. Sign in at pixabay.com, the key is shown on the API docs page.</div>
+            <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
+              <input type="password" id="pixabayKeyInput" style="flex:1;padding:8px;font:inherit;font-size:13px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);" placeholder="Paste Pixabay API key..." autocomplete="off">
+              <button type="button" id="pixabayKeyToggle" class="setup-btn" title="Show/hide key">&#128065;</button>
+            </div>
+            <div id="pixabayKeyInfo" class="setup-hint" style="margin:6px 0 0;"></div>
+            <div id="pixabayKeyStatus" class="setup-status"></div>
+            <div class="setup-btn-row">
+              <button type="button" id="pixabayKeyClear" class="setup-btn setup-btn-danger" style="display:none;" title="Remove the saved key">Remove key</button>
+              <div style="flex:1;"></div>
+              <button type="button" id="pixabayKeySave" class="setup-btn setup-btn-primary" disabled>Save</button>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+              <button type="button" id="pixabayKeyTest" class="setup-btn">Test connection</button>
+              <span class="setup-hint" style="margin:0;">Runs one small image search against Pixabay (counts as one request).</span>
+            </div>
+            <div id="pixabayKeyDiag" class="setup-translate-diag" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg);font-size:13px;line-height:1.5;"></div>
+          </div>
+          <div class="setup-section">
             <div class="setup-section-title">ElevenLabs Sound Effects (<code>ai.sfx</code>)</div>
             <div class="setup-hint">Generates sound effects from a text prompt via <a href="https://elevenlabs.io/" target="_blank" rel="noopener">ElevenLabs</a>. Requires its own ElevenLabs API key; the same key will serve any future ElevenLabs feature. The connection test only reads your account — it never generates audio and costs nothing.</div>
             <div style="display:flex;gap:8px;margin-top:8px;max-width:480px;">
@@ -4967,7 +5007,7 @@
         if (tab.dataset.tab === 'whatsapp') { populateWaAppSelect(); sendWs({ type: 'app:setup:whatsappStatus' }); }
         if (tab.dataset.tab === 'cron') { sendWs({ type: 'app:setup:cronList' }); renderCronTargetFields(); }
         if (tab.dataset.tab === 'tools-access') { renderToolsAccessSummary(); renderAppDeps(); sendWs({ type: 'app:deps:get' }); }
-        if (tab.dataset.tab === 'ai-config') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:media:catalog:get' }); sendWs({ type: 'app:translateKey:get' }); sendWs({ type: 'app:mapsKey:get' }); sendWs({ type: 'app:braveKey:get' }); sendWs({ type: 'app:elevenlabsKey:get' }); }
+        if (tab.dataset.tab === 'ai-config') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:media:catalog:get' }); sendWs({ type: 'app:translateKey:get' }); sendWs({ type: 'app:mapsKey:get' }); sendWs({ type: 'app:braveKey:get' }); sendWs({ type: 'app:pexelsKey:get' }); sendWs({ type: 'app:pixabayKey:get' }); sendWs({ type: 'app:elevenlabsKey:get' }); }
         if (tab.dataset.tab === 'memory') { sendWs({ type: 'app:settings:get' }); sendWs({ type: 'app:memory:status' }); }
         if (tab.dataset.tab === 'sessions') openSessionsPane();
       }
@@ -5147,6 +5187,60 @@
         if (diag) { diag.style.display = 'block'; diag.innerHTML = '<span class="setup-check loading">Testing a search against Brave…</span>'; }
         braveKeyTest.disabled = true;
         sendWs({ type: 'app:braveKey:test' });
+      });
+    }
+
+    // --- Pexels stock key handlers ---
+    const pexelsKeyInput = document.getElementById('pexelsKeyInput');
+    const pexelsKeyToggle = document.getElementById('pexelsKeyToggle');
+    const pexelsKeySave = document.getElementById('pexelsKeySave');
+    if (pexelsKeyToggle && pexelsKeyInput) {
+      pexelsKeyToggle.addEventListener('click', () => {
+        pexelsKeyInput.type = pexelsKeyInput.type === 'password' ? 'text' : 'password';
+      });
+    }
+    if (pexelsKeySave && pexelsKeyInput) {
+      setupFormGroup('pexelsKey', { fields: ['pexelsKeyInput'], save: 'pexelsKeySave', status: 'pexelsKeyStatus', send: () => sendWs({ type: 'app:pexelsKey:set', value: pexelsKeyInput.value }) });
+      document.getElementById('pexelsKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved Pexels key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupGuard('pexelsKeyStatus', 'Removing…');
+        sendWs({ type: 'app:pexelsKey:set', value: '' });
+      });
+    }
+    const pexelsKeyTest = document.getElementById('pexelsKeyTest');
+    if (pexelsKeyTest) {
+      pexelsKeyTest.addEventListener('click', () => {
+        const diag = document.getElementById('pexelsKeyDiag');
+        if (diag) { diag.style.display = 'block'; diag.innerHTML = '<span class="setup-check loading">Testing a search against Pexels…</span>'; }
+        pexelsKeyTest.disabled = true;
+        sendWs({ type: 'app:pexelsKey:test' });
+      });
+    }
+
+    // --- Pixabay stock key handlers ---
+    const pixabayKeyInput = document.getElementById('pixabayKeyInput');
+    const pixabayKeyToggle = document.getElementById('pixabayKeyToggle');
+    const pixabayKeySave = document.getElementById('pixabayKeySave');
+    if (pixabayKeyToggle && pixabayKeyInput) {
+      pixabayKeyToggle.addEventListener('click', () => {
+        pixabayKeyInput.type = pixabayKeyInput.type === 'password' ? 'text' : 'password';
+      });
+    }
+    if (pixabayKeySave && pixabayKeyInput) {
+      setupFormGroup('pixabayKey', { fields: ['pixabayKeyInput'], save: 'pixabayKeySave', status: 'pixabayKeyStatus', send: () => sendWs({ type: 'app:pixabayKey:set', value: pixabayKeyInput.value }) });
+      document.getElementById('pixabayKeyClear')?.addEventListener('click', async () => {
+        if (!(await showConfirm('Remove the saved Pixabay key?', { confirmLabel: 'Remove', danger: true }))) return;
+        setupGuard('pixabayKeyStatus', 'Removing…');
+        sendWs({ type: 'app:pixabayKey:set', value: '' });
+      });
+    }
+    const pixabayKeyTest = document.getElementById('pixabayKeyTest');
+    if (pixabayKeyTest) {
+      pixabayKeyTest.addEventListener('click', () => {
+        const diag = document.getElementById('pixabayKeyDiag');
+        if (diag) { diag.style.display = 'block'; diag.innerHTML = '<span class="setup-check loading">Testing a search against Pixabay…</span>'; }
+        pixabayKeyTest.disabled = true;
+        sendWs({ type: 'app:pixabayKey:test' });
       });
     }
 
@@ -6648,6 +6742,68 @@
           default:
             html = `<div class="setup-check warn"><strong>Search failed${d.status ? ' (HTTP ' + escHtml(String(d.status)) + ')' : ''}.</strong></div>`
               + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+        }
+        box.style.display = 'block';
+        box.innerHTML = html;
+        break;
+      }
+      case 'app:pexelsKey': {
+        onProviderKey(msg, { name: 'pexelsKey', label: 'Pexels', placeholder: 'Paste Pexels API key...', info: (m) => m.configured ? '<span class="setup-check ok">Pexels key configured.</span>' : '<span class="setup-check warn">No Pexels key. ai.stock.search skips Pexels until one is set.</span>' });
+        break;
+      }
+      case 'app:pexelsKey:diag': {
+        const box = document.getElementById('pexelsKeyDiag');
+        const testBtn = document.getElementById('pexelsKeyTest');
+        if (testBtn) testBtn.disabled = false;
+        if (!box) break;
+        const d = msg.diag || {};
+        let html;
+        switch (d.state) {
+          case 'ok':
+            html = `<div class="setup-check ok"><strong>Working.</strong></div>` + (d.sample ? `<div style="opacity:.7;margin-top:4px;">${escHtml(d.sample)}</div>` : '');
+            break;
+          case 'no-key':
+            html = `<div class="setup-check warn"><strong>No key configured.</strong> Paste a Pexels API key above (<a href="https://www.pexels.com/api/new/" target="_blank" rel="noopener">www.pexels.com/api/new/</a>).</div>`;
+            break;
+          case 'invalid-key':
+            html = `<div class="setup-check warn"><strong>The API key was rejected.</strong> Double-check you pasted the full key.</div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+            break;
+          case 'rate-limited':
+            html = `<div class="setup-check warn"><strong>Rate limit reached.</strong> Wait and re-test.</div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+            break;
+          default:
+            html = `<div class="setup-check warn"><strong>Search failed.</strong></div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+        }
+        box.style.display = 'block';
+        box.innerHTML = html;
+        break;
+      }
+      case 'app:pixabayKey': {
+        onProviderKey(msg, { name: 'pixabayKey', label: 'Pixabay', placeholder: 'Paste Pixabay API key...', info: (m) => m.configured ? '<span class="setup-check ok">Pixabay key configured.</span>' : '<span class="setup-check warn">No Pixabay key. ai.stock.search skips Pixabay until one is set.</span>' });
+        break;
+      }
+      case 'app:pixabayKey:diag': {
+        const box = document.getElementById('pixabayKeyDiag');
+        const testBtn = document.getElementById('pixabayKeyTest');
+        if (testBtn) testBtn.disabled = false;
+        if (!box) break;
+        const d = msg.diag || {};
+        let html;
+        switch (d.state) {
+          case 'ok':
+            html = `<div class="setup-check ok"><strong>Working.</strong></div>` + (d.sample ? `<div style="opacity:.7;margin-top:4px;">${escHtml(d.sample)}</div>` : '');
+            break;
+          case 'no-key':
+            html = `<div class="setup-check warn"><strong>No key configured.</strong> Paste a Pixabay API key above (<a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs/</a>).</div>`;
+            break;
+          case 'invalid-key':
+            html = `<div class="setup-check warn"><strong>The API key was rejected.</strong> Double-check you pasted the full key.</div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+            break;
+          case 'rate-limited':
+            html = `<div class="setup-check warn"><strong>Rate limit reached.</strong> Wait and re-test.</div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
+            break;
+          default:
+            html = `<div class="setup-check warn"><strong>Search failed.</strong></div>` + (d.message ? `<div style="opacity:.8;margin-top:4px;">${escHtml(d.message)}</div>` : '');
         }
         box.style.display = 'block';
         box.innerHTML = html;

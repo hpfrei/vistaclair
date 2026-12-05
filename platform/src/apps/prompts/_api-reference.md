@@ -366,6 +366,25 @@ results.forEach(r => addRow(r.title, r.url, r.description));
 
 From routes.js: `ctx.webSearch(params)` — same shape.
 
+#### Stock media (Pexels, Pixabay)
+Stock footage and photos with **platform-held Pexels and Pixabay keys** (Apps > AI Config) — never ask for or store a key, never call `api.pexels.com` / `pixabay.com` over `http.fetch`. The platform enforces the vendor terms for every app: one 24 h cache, one rate limit per key, files are downloaded (no hot-linking), and every hit carries its `licence` and a ready `credit` line.
+
+- `ai.stock.search({ query, kind, orientation?, minWidth?, minDurationSeconds?, maxDurationSeconds?, perPage?, page?, provider? })` — `query` 1–100 chars; `kind` is `'video'` or `'image'` (required). `orientation`: `'landscape' | 'portrait' | 'square'` (honoured for both providers; Pixabay's missing vendor filters are applied by the platform). `minWidth` keeps hits that have a variant at least that wide. `minDurationSeconds` / `maxDurationSeconds` filter videos after the fetch, so a page can hold fewer than `perPage` hits (images: reported in `ignored`). `perPage` 1–80 (default 15, per provider), `page` ≥ 1. `provider` `'pexels' | 'pixabay'`; without it every usable provider is queried and the hits are interleaved. Returns `{ hits: [{ id, providerId, provider, kind, pageUrl, author, authorUrl?, durationSeconds?, tags, thumbnail, variants: [{ url, width, height, quality?, mimeType?, bytes?, fps? }], licence, credit }], total, cached, ignored?, errors? }`.
+  - `id` is `'<provider>:<kind>:<vendor id>'` — pass it to `ai.stock.download`. `variants` are the downloadable files, widest first; `thumbnail` is a poster image. `licence` is `{ licence, commercialUse, attributionRequired, termsUrl, watermark: null }` (Pexels: `attributionRequired: false`; Pixabay: `true`). `credit` is the attribution line (`"Video by Ann on Pexels"`, `"Image by Cy from Pixabay"`) — **show it wherever the media is shown** (required for Pixabay, encouraged for Pexels). `cached: true` when every provider answered from the shared cache (no vendor request). `ignored` lists params that had no effect (e.g. `minDurationSeconds` with `kind: 'image'`, unknown keys). `errors` lists a provider that failed while another answered (`{ provider, code, message, retryAfterSeconds? }`); `total` is the vendors' unfiltered count.
+- `ai.stock.download({ id | url, variant?, out })` — downloads one file to the app-relative path `out` (parent folders are created, an existing file is replaced). `id` or `url` must come from a search in the last 24 h (`url` = a `variants[].url` or `thumbnail`). `variant`: an index into `variants`, a `quality` name, `'largest'` (default), `'smallest'` or `'thumbnail'`. Returns `{ out, mimeType, bytes, width, height, durationSeconds?, id, provider, kind, pageUrl, licence, credit }`. A plain awaited call (streamed to disk, 10 min timeout, 500 MB video / 50 MB image cap) — not a job. Each app may download 60 files per hour.
+- `ai.stock.status()` — `{ providers: [{ provider, label, usable, unusableReason, retryAfterSeconds? }] }`; `unusableReason` is `null`, `'no-credential'` or `'rate-limited'`. Free.
+
+Errors (typed `err.code`): `E_BAD_PARAMS` (bad value, unknown `provider`, `out` outside the app), `E_NO_CREDENTIAL` (no provider has a key — tell the owner to add one in AI Config), `E_RATE_LIMITED` (+ `retryAfterSeconds`; Pixabay 100 requests / 60 s, Pexels 200 / hour and 20 000 / month, shared by all apps; refused locally, cached hits do not count; also the per-app download cap), `E_BAD_CREDENTIAL`, `E_UPSTREAM` (+ `status`), `E_TIMEOUT`, `E_NOT_FOUND` (unknown/expired `id`), `E_URL_NOT_ALLOWED` (a url that no search returned, a host outside Pexels/Pixabay, a redirect out of them, or a private address), `E_TOO_LARGE` (no file is left behind). Calls are metered at 0 USD under the `web-search` service and gated by the spend policy like `ai.webSearch`.
+
+```js
+const { hits } = await Bridge.call('ai.stock.search', { query: 'ocean waves', kind: 'video', orientation: 'landscape', minDurationSeconds: 5, perPage: 8 });
+const pick = hits[0];
+const file = await Bridge.call('ai.stock.download', { id: pick.id, variant: 'hd', out: '.data/stock/waves.mp4' });
+credits.push(file.credit);   // "Video by Ann on Pexels" — keep it with the clip
+```
+
+From routes.js: `ctx.stock.search(params)` / `ctx.stock.download(params)` / `ctx.stock.status()` — same shapes (`out` is resolved inside the app directory).
+
 <!-- /API:SECTION -->
 <!-- API:SECTION key=music -->
 ### Music Generation (cloud + local)
@@ -2833,6 +2852,7 @@ The `ctx` object provides:
 - `ctx.translate({ text, target, source?, format? })` — text translation (Google Cloud Translation). Returns `{ text, translations, detectedSourceLanguage }`
 - `ctx.route({ origin, destination, ... })` / `ctx.routeMatrix({ origins, destinations, ... })` / `ctx.geocode({ address?|lat/lng? })` / `ctx.places({ op?, ... })` / `ctx.placePhoto({ name, maxWidthPx? })` / `ctx.streetview({ op?, lat, lng, heading? })` / `ctx.tiles3d({ op?, uri? })` — Google Maps Platform: directions, distance matrix, geocoding, place search, place photos, Street View stills, Photorealistic 3D Tiles (see Maps & Routing section)
 - `ctx.webSearch({ query, count?, freshness?, ... })` — live web search (Brave Search). Returns `{ results, news, videos }` (see Web Search section)
+- `ctx.stock.search({ query, kind, ... })` / `ctx.stock.download({ id, out, ... })` / `ctx.stock.status()` — stock footage and photos (Pexels, Pixabay) with licence + credit (see Web Search section, "Stock media")
 - `ctx.browser.screenshot({ html, width?, height?, deviceScaleFactor?, fullPage?, waitForFunction? })` — hermetic HTML→PNG render (inline HTML + this app's own on-disk assets only, no network). Returns a PNG `Buffer`. Set `window.__shotReady = true` when drawn. See Headless Render. (capability: `browser`)
 - `ctx.notify(title, body, level)` — dashboard-level toast notification
 - `ctx.googleAuth.getToken(scopes)` — get Google OAuth access token

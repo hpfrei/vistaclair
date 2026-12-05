@@ -57,6 +57,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `docs/models.md` | AI model choice: the media catalog and adapters, the default chain, configured defaults, Horst's daily model review and its alerts |
 | `docs/music.md` | `ai.music.generate` (`ai-music.js`, `media/adapters/music-*.js`, `media/licences.js`, `capabilities/music.js`): local MusicGen and Google Lyria, the per-song price, the licence block, `music_generate` |
 | `docs/video.md` | `ai.video.generate` (`ai-video.js`, `media/adapters/video-omni.js`, `capabilities/audio.js`): Gemini Omni text/image-to-video, the job and `estimateOnly`, per-second pricing by resolution, `maxUsd`, the licence block, the error codes |
+| `docs/stock-media.md` | `ai.stock.search` / `download` / `status` (`stock-media.js`, `capabilities/web-search.js`): Pexels + Pixabay keys, the shared cache and rate limits, the download guards, the licence and credit |
 | `docs/spend.md` | metering, policies, the ledger, revocations |
 | `docs/engines.md` | the email, calendar, Google-auth and tasks engines, per-app user identity |
 | `docs/federation.md` | peers, the channel, publish/rollback, fleet senses |

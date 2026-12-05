@@ -27,7 +27,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `audio` — `ai.transcribe/tts/image/sfx/translate/detect` — speech, sfx, images
 - `music` — `ai.music.generate/analyze/status` — Lyria (cloud) or local MusicGen + licence
 - `maps` — `ai.route/geocode/places/streetview/tiles3d` — Google maps
-- `web-search` — `ai.webSearch` — live web/news/video search via Brave Search
+- `web-search` — `ai.webSearch`, `ai.stock.search` — web search, stock video/photos
 - `embeddings` — `embed` — local 384-dim vectors
 - `memory` — `memory.remember/rememberBatch/recall` — shared knowledge store
 - `google` — `auth.google.getToken/accounts` — non-mail Google APIs

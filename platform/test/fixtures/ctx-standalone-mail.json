@@ -190,6 +190,14 @@
         "handler": "function"
       }
     },
+    "stock": {
+      "kind": "object",
+      "keys": {
+        "download": "function",
+        "search": "function",
+        "status": "function"
+      }
+    },
     "streetview": {
       "kind": "function"
     },
