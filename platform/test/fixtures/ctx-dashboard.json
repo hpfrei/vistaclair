@@ -160,6 +160,7 @@
     "files": {
       "kind": "object",
       "keys": {
+        "receive": "function",
         "saveBase64": "function",
         "serve": "function"
       }

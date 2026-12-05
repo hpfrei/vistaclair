@@ -602,6 +602,14 @@ Hand-rolled key file (`.data/*.key` plus your own AES code)? Read the old store 
 For user uploads (images, audio, documents) and media serving, use `ctx.files` instead of hand-rolling base64 decoding and streaming:
 - `ctx.files.saveBase64(data, { name?, subdir?, mimeType? })` — decode and save an upload. `data` is raw base64 or a `data:` URI. The mimeType is sniffed from a `data:` prefix; for **raw base64 always pass `mimeType`** (e.g. the client-supplied blob type) or it defaults to `application/octet-stream`. The stored `mimeType` is normalised (lowercase, no parameters; malformed → `application/octet-stream`). Saved under `<appDir>/.data/uploads/[subdir/]`; the right extension is appended automatically whenever `name` lacks one (or `name` is omitted). Returns `{ path, mimeType, size }`. Path traversal is rejected.
 - `ctx.files.serve(res, filePath, { mimeType?, onMissing? })` — stream a file to the response with **Range support** (required for audio/video seeking). Returns `true` if served. Missing file: calls `onMissing()` if provided (serve a placeholder there), else sends 404 JSON; returns `false`. It never throws on a missing file — don't wrap it in try/catch expecting ENOENT. Served inline with `nosniff` for images (png/jpeg/gif/webp/avif), audio, video, pdf and text/plain; any other type (html, svg, xml, js, unknown) is sent with `Content-Security-Policy: sandbox` (no scripts, no same-origin access), so don't use it to serve an app page — use `public/`.
+- `ctx.files.receive(req, { subdir?, name?, maxBytes?, accept?, quotaBytes? })` — **large files** (video, multi-GB): streams the RAW request body to disk, never into memory, resumable. Base64 + `express.json` (10 MB cap) cannot carry these; use this with the frontend `uploadFile()`. Mount ONE route; it serves every phase (create, chunk, status, or a plain single PUT/POST of raw bytes) and the policy stays in your route:
+  - `maxBytes` (default 2 GiB) — refused at create from the declared length, before a byte is sent; also enforced while streaming (aborts, partial removed).
+  - `accept` — `'video/*'` or `['video/*', 'audio/mpeg']` (default: anything). Checked against the type **sniffed from the first bytes** (mp4/mov, webm/mkv, avi, mp3, wav, ogg, flac, m4a, png, jpeg, gif, webp, pdf, zip, text, …; unknown → `application/octet-stream`); the client's Content-Type and file name are never trusted, so an `.exe` renamed `.mp4` is refused (415) after the first 64 bytes.
+  - `subdir` — saved under `<appDir>/.data/uploads/[subdir/]`; segments starting with `.` or leaving the folder are refused. If your route passes none, the client's `uploadFile({ subdir })` value is used (same checks). `name` overrides the client's file name (basename only; the sniffed extension is appended when missing; an existing file of that name is replaced).
+  - `quotaBytes` (default 20 GiB) — the app's total under `.data/uploads` including open partials; a declared length that would pass it is refused at create (507).
+  - Resolves `{ ok: true, complete, path, mimeType, size, uploadId, offset, length }` — `path`, `mimeType`, `size` mean what they do for `saveBase64` and are present when `complete` is `true`; while a chunked upload is in progress `complete` is `false` and `offset` is what the server holds. **Refusals do not throw**: it resolves `{ ok: false, error, code, offset? }` and sets `res.status(...)` (413 too large, 415 type, 507 quota/disk, 409 offset mismatch — `offset` is the server's, 404 unknown/expired upload, 400 bad request/path), so `res.json(await ctx.files.receive(req, …))` is the whole handler. Check `ok` / `error` before using `path`.
+  - Partials persist in `.data/uploads/.partial/` (a reload or a killed connection resumes); one idle for 24 h is removed. Do not put `express.json`-parsed routes in front of it: a JSON Content-Type body is already consumed (`code: 'body_consumed'`); `uploadFile` sends `application/octet-stream`.
+- `uploadFile(file, { url?, subdir?, onProgress?, signal?, chunkBytes?, retries?, retryDelayMs? })` — **frontend** (`window.uploadFile`, from `app-runtime.js`). Uploads a `File`/`Blob` in chunks (default 8 MiB) to your `receive` route (`url`, relative to the app like `apiFetch`; default `'api/upload'`) with the same base path, Identity Bearer header and cookies as `apiFetch` (it calls it). `onProgress(fraction, loadedBytes, totalBytes)` — a 0..1 fraction, then bytes — fires after each chunk. A failed chunk is retried with backoff (network, 5xx, 429, 409), after asking the server for its offset; `signal` (AbortSignal) cancels with an `AbortError` and keeps the upload; the next `uploadFile` for the same file (name, size, lastModified, url, subdir) resumes from the server's offset, even after a page reload. Resolves `{ path, mimeType, size }` (plus `uploadId`, `complete`); errors throw like `apiFetch` (`err.status`, `err.data` — e.g. `err.data.code === 'type_not_accepted'`). Not covered: gate sites (`site.call`) and a `<vc-upload>` component.
 
 ```js
 // routes.js
@@ -611,6 +619,17 @@ router.post('/api/avatar', async (req, res) => {
 });
 router.get('/api/audio/:name', (req, res) => {
   ctx.files.serve(res, `${ctx.appDir}/.data/uploads/${req.params.name}`);
+});
+// Large video: one route for every phase of the upload (any method)
+router.all('/api/clip', async (req, res) =>
+  res.json(await ctx.files.receive(req, { subdir: 'footage', maxBytes: 8 * 2 ** 30, accept: ['video/*'] })));
+```
+
+```js
+// public/app.js
+const { path } = await uploadFile(input.files[0], {
+  url: 'api/clip', subdir: 'footage', signal: abort.signal,
+  onProgress: (fraction, loaded, total) => { bar.value = fraction; },
 });
 ```
 <!-- /API:SECTION -->

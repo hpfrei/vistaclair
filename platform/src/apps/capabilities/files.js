@@ -1,4 +1,4 @@
-// Capability: files — `ctx.files.saveBase64/serve` — uploads and range-served downloads
+// Capability: files — `ctx.files.saveBase64/receive/serve` — uploads (small and streamed/resumable) and range-served downloads
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
@@ -12,17 +12,20 @@ module.exports = {
   gated: false,
   methods: [],
   ctx: ['files'],
-  keywords: /\b(upload|download|serve a file|attachment)\b/i,
-  summary: '`ctx.files.saveBase64/serve` — uploads and range-served downloads',
+  keywords: /\b(upload|download|serve a file|attachment|large file|video upload|resumable)\b/i,
+  summary: '`ctx.files.saveBase64/receive/serve` — uploads (large, resumable) + downloads',
   migration: 'Base64-decode + `fs.write` upload handlers and manual Range-header streaming → `ctx.files.saveBase64()` / `ctx.files.serve()`.',
 
   buildCtx(app) {
     const files = require('../app-files');
+    const uploads = require('../app-uploads');
     const dir = app.dir;
     // Binary uploads/downloads without hand-rolled base64 plumbing.
     return {
       files: {
         saveBase64: (data, opts) => files.saveBase64File(dir, data, opts),
+        // Streamed, resumable large-file upload (raw request body → disk).
+        receive: (req, opts) => uploads.receive(dir, req, opts),
         serve: (res, filePath, opts) => files.serveFile(res, filePath, opts),
       },
     };

@@ -13,7 +13,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `state` — `state.get/set` — small iframe-only preferences; not readable from routes.js
 - `settings` — `settings.get/all` — user configuration (`persist-key`)
 - `secrets` — `secrets.get/set` — encrypted at rest; `ctx.secrets` in routes.js
-- `files` — `ctx.files.saveBase64/serve` — uploads and range-served downloads
+- `files` — `ctx.files.saveBase64/receive/serve` — uploads (large, resumable) + downloads
 - `http` — `http.fetch` — server-side fetch, private addresses blocked
 - `notify` — `toast.show` / `showToast` — dashboard-level toasts with history
 - `dialogs` — `showConfirm`, `showModal` (host overlays) and `<vc-dialog>` (in-iframe)

@@ -237,6 +237,19 @@ an opaque origin that cannot reach the dashboard. `ctx.files.saveBase64`
 stores the normalised type and rejects nothing a type check could reject.
 Tests: `test/security-user-content.test.js`.
 
+**Large uploads.** `ctx.files.receive(req, { subdir, name, maxBytes, accept,
+quotaBytes })` (`app-uploads.js`, the only implementation) streams a raw request
+body to `<appDir>/.data/uploads/[subdir/]` through `stream.pipeline`, resumable by
+offset (`X-Upload-Id` / `X-Upload-Offset` / `X-Upload-Length` headers; partials
+in `.data/uploads/.partial/`, swept after 24 h). The type is sniffed from magic
+numbers against `accept`; `maxBytes` (default 2 GiB) and the per-app uploads quota
+(`quotaBytes`, default 20 GiB, open partials count) are refused at create.
+Refusals resolve as `{ ok: false, error, code }` plus `res.status`, never throw
+(Express 4 async handlers). The browser side is `window.uploadFile`
+(`app-runtime.js`), which goes through `apiFetch`. Not built: a `<vc-upload>`
+component, uploads through gate sites. Tests: `test/app-uploads.test.js`,
+`test/upload-file-client.test.js`.
+
 **Mini App URL.** `telegram.js` `entryUrl()` / `webAppUrl()` (`ctx.telegram.*`,
 no arguments) name the app's **gate site** when it has one with a domain in this
 host's `.sites.json` (`gateSite`: the first site in manifest order with `gate:
