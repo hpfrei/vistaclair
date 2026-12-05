@@ -60,6 +60,9 @@ const DEFAULTS = {
   'ai.translate':   { unit: 'kChars', price: 0.02 },
   'ai.detect':      { unit: 'kChars', price: 0.02 },
   'ai.webSearch':   { unit: 'request', price: 0.005 },
+  // Stock media (Pexels / Pixabay): free vendor APIs — metered at 0 so the calls show in the ledger.
+  'ai.stock.search':   { unit: 'request', price: 0 },
+  'ai.stock.download': { unit: 'request', price: 0 },
   'ai.route':       { unit: 'request', price: 0.005 },
   'ai.routeMatrix': { unit: 'request', price: 0.01 },
   'ai.geocode':     { unit: 'request', price: 0.005 },

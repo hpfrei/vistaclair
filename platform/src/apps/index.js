@@ -484,6 +484,7 @@ function init(options) {
     const dataHome = options.dataHome || path.join(appManager.APPS_DIR, '..', 'data');
     spendPolicy.init({ dataHome });
     spendLedger.init({ dataHome, store: options.store });
+    require('./stock-media').init({ dataHome });
     spendContext.init({ isOwnerRequest: options.isOwnerRequest });
     deploymentMode.init({ hostConfig, appManager });
     spendPolicy.migrateHost();
@@ -1718,6 +1719,48 @@ async function handleMessage(ws, msg, bc) {
         appBridge.webSearchDiagnose().then(
           (diag) => send({ type: 'app:braveKey:diag', diag }),
           (err) => send({ type: 'app:braveKey:diag', diag: { state: 'error', message: err.message } }),
+        );
+        break;
+      }
+
+      case 'app:pexelsKey:get': {
+        const configured = opts.resolveProviderKey ? !!opts.resolveProviderKey('pexels') : false;
+        send({ type: 'app:pexelsKey', configured });
+        break;
+      }
+
+      case 'app:pexelsKey:set': {
+        if (opts.setProviderKey) opts.setProviderKey('pexels', typeof msg.value === 'string' ? msg.value.trim() : '');
+        const configured = opts.resolveProviderKey ? !!opts.resolveProviderKey('pexels') : false;
+        send({ type: 'app:pexelsKey', configured, saved: true });
+        break;
+      }
+
+      case 'app:pexelsKey:test': {
+        require('./stock-media').stockDiagnose('pexels').then(
+          (diag) => send({ type: 'app:pexelsKey:diag', diag }),
+          (err) => send({ type: 'app:pexelsKey:diag', diag: { state: 'error', message: err.message } }),
+        );
+        break;
+      }
+
+      case 'app:pixabayKey:get': {
+        const configured = opts.resolveProviderKey ? !!opts.resolveProviderKey('pixabay') : false;
+        send({ type: 'app:pixabayKey', configured });
+        break;
+      }
+
+      case 'app:pixabayKey:set': {
+        if (opts.setProviderKey) opts.setProviderKey('pixabay', typeof msg.value === 'string' ? msg.value.trim() : '');
+        const configured = opts.resolveProviderKey ? !!opts.resolveProviderKey('pixabay') : false;
+        send({ type: 'app:pixabayKey', configured, saved: true });
+        break;
+      }
+
+      case 'app:pixabayKey:test': {
+        require('./stock-media').stockDiagnose('pixabay').then(
+          (diag) => send({ type: 'app:pixabayKey:diag', diag }),
+          (err) => send({ type: 'app:pixabayKey:diag', diag: { state: 'error', message: err.message } }),
         );
         break;
       }

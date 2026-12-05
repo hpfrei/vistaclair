@@ -238,6 +238,12 @@ hold while each duty has a single implementation.
   `.vistaclair/errors.json` and `scripts/app-errors.js` read that same store.
   No capability, kind or app keeps a second error collector (`apps.md`,
   "Failures").
+- **Stock footage and photos are `web-search`'s** (`ai.stock.*`, `ctx.stock`,
+  `stock-media.js`, `docs/stock-media.md`): the vendor keys, the 24 h cache, the
+  per-key rate limit and the download guards live there once; an app calls
+  them, never a vendor API over `http.fetch`. The licence block is
+  `media/licences.js`'s, the path guard is the capability's `resolvePath`, the
+  SSRF guard is `app-http.validateFetchUrl`.
 - **Editing a staged proposal** goes through `ctx.governance.update(id,
   payload)` + `decide`, never by dismissing the proposal and performing the act
   — that leaves the decision, the edit diff and the proposer-health signal out
