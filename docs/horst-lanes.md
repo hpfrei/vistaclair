@@ -85,7 +85,7 @@ Model, voice and size default to the configured media defaults
 | dialogs, ui, config | — | — | stance only (no app members) |
 | fleet | fleet.peers, .self → `fleet_status`; dataPublish.status → `fleet_data_transfers`; jobs.status → `fleet_remote_jobs` | — | dataPublish.plan, .cancel, jobs.cancel |
 | tasks | tasks.list → `tasks_list` | tasks.kill → `spawn.kill` | — |
-| events | events.history → `events_history` | — | events.subscribe, .unsubscribe |
+| events | events.history → `events_history` | — | events.subscribe, .unsubscribe, .errors |
 | tools | — | tools → `app.tool.job` | registerTools, onToolCall |
 | artifacts | artifacts.get, .list (deferred) | — | — |
 | identity | identity → `identity_accounts` | — | — |

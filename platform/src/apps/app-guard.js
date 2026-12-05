@@ -9,6 +9,8 @@
 //   • the owner sees it in the core header bell (`toast:push`, coalesced),
 //   • a failure storm becomes ONE `app:crashloop` per cooling window, which the
 //     Horst bus turns into an app-triage proposal (platform-horst.js).
+// Every failure recorded here also lands in the persisted per-app error log
+// (app-errors.js: redacted, deduplicated, 200 rows / 7 days — `events.errors`).
 // Start failures come here too (app-manager.startApp, the own-process exit
 // handler), as do browser errors from app iframes (`app:clientError`).
 //
@@ -78,13 +80,18 @@ function record(appName, surface, err, extra) {
   }
   const now = Date.now();
   const s = state(appName);
-  const entry = { at: now, surface: String(surface || 'unknown'), error: message(err), ...(extra || {}) };
+  // `report` is for the persisted error log only (app-errors.js): what the
+  // caller knows beyond the message — kept out of the ring entry.
+  const { report, ...rest } = extra || {};
+  const entry = { at: now, surface: String(surface || 'unknown'), error: message(err), ...rest };
   s.ring.push(entry);
   if (s.ring.length > RING_MAX) s.ring.splice(0, s.ring.length - RING_MAX);
   s.total++;
   s.window.push(now);
   prune(s, now);
   console.error(`[app:${appName}] ${entry.surface} error: ${entry.error}`);
+  // The same failure goes to the persisted per-app error log (events.errors).
+  try { require('./app-errors').fromGuard(appName, entry.surface, err, { ...rest, report }); } catch { /* the log never breaks the guard */ }
 
   // Coalesced dashboard notice — at most one per app per BROADCAST_EVERY_MS,
   // always carrying the latest count so a storm reads as a number, not a flood.

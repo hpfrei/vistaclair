@@ -836,6 +836,7 @@ function evidenceBaseline(appDir) {
 //                                    `profile: 'worker'` (the launch is an orchestration
 //                                    run whose workers get the lean prompt): `keys: []`
 //                                    and `profile: 'worker'` — see markWorkerProfile.
+//   errors.json                      the app's error log (app-errors.js), redacted, newest first
 //   reads.jsonl                      truncated — a new session starts with an empty ledger
 //   hooks.json                       the --settings file that installs the read hook
 // app-lint reconciles new code against inlined ∪ ledger (rule 19). Best-effort: a
@@ -864,6 +865,8 @@ function writeSidecars(appDir, { action = '', appName = '', userRequest = '', de
     fs.writeFileSync(path.join(dir, 'inlined.json'),
       JSON.stringify({ at: new Date().toISOString(), action, ...(lean ? { profile: 'worker' } : {}), keys, baseline }, null, 2) + '\n', 'utf-8');
     fs.writeFileSync(path.join(dir, 'reads.jsonl'), '', 'utf-8');
+    // The app's runtime errors (events.errors), redacted: read first when a defect is reported.
+    try { fs.writeFileSync(path.join(dir, 'errors.json'), JSON.stringify(require('./app-errors').sidecar(appName || path.basename(appDir)), null, 2) + '\n', 'utf-8'); } catch { /* best effort */ }
     const settingsFile = path.join(dir, 'hooks.json');
     fs.writeFileSync(settingsFile, JSON.stringify(hooksSettings(), null, 2) + '\n', 'utf-8');
     return settingsFile;

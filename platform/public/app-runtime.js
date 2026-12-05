@@ -556,7 +556,7 @@
   var _lastError = null;
   var _lastErrorTime = 0;
 
-  function handleError(errorMsg, source, lineno, colno, errorObj) {
+  function handleError(errorMsg, source, lineno, colno, errorObj, kind) {
     var key = (errorMsg || '') + ':' + (source || '') + ':' + (lineno || '');
     var now = Date.now();
     if (key === _lastError && now - _lastErrorTime < 3000) return;
@@ -571,6 +571,7 @@
         lineno: lineno || null,
         colno: colno || null,
         stack: errorObj && errorObj.stack ? errorObj.stack : null,
+        kind: kind || 'error',
         timestamp: now
       }
     }, '*');
@@ -626,7 +627,7 @@
     handleError(
       err && err.message ? err.message : String(err),
       err && err.fileName ? err.fileName : '(promise)',
-      err && err.lineNumber, err && err.columnNumber, err
+      err && err.lineNumber, err && err.columnNumber, err, 'unhandledrejection'
     );
   });
 })();

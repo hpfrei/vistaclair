@@ -55,6 +55,7 @@ documentation is a brief prompt plus the sidecars every launch rewrites into
 | `scaffolds.md` · `appmd-format.md` | the scaffold code (`_scaffolds-detail.md`) · the APP.md format and examples |
 | `appmd-maintenance.md` | the APP.md maintenance block (`_appmd-maintenance.md`): inlined in the full change prompt, the lean worker prompt points here |
 | `apps/<app>.md` | one per provider, see below |
+| `errors.json` | the app's runtime error log (`app-errors.js`, `apps.md` "The error log"), redacted, newest first, up to 200 rows; rewritten at every launch. The prompts say: on a reported defect read it first, or `node ../../platform/scripts/app-errors.js . --since 1h` |
 | `api/.generated.json` | `{ at, version, commit, files }` — when and from which Pro build the doc copies were written |
 
 `api/`, `api-reference.md` and `apps/` are the **doc copies**

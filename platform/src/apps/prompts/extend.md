@@ -22,7 +22,7 @@ These hold for every session in this app directory; the rest of this prompt adds
 
 ## How to work
 
-1. Read APP.md above and, when your task touches an area it summarises with a `**For more details, see \`APP_<TOPIC>.md\`**` pointer, that detail file (it is NOT included above). Map the task to the exact function(s) and file(s) with its **Where to change what** table.
+1. Read APP.md above and, when your task touches an area it summarises with a `**For more details, see \`APP_<TOPIC>.md\`**` pointer, that detail file (it is NOT included above). Map the task to the exact function(s) and file(s) with its **Where to change what** table. When a defect is reported, read the app's error log first: `.vistaclair/errors.json` or `node ../../platform/scripts/app-errors.js . --since 1h`.
 2. Make targeted edits — don't rewrite everything unless asked.
 3. If new OS tools are needed and sudo is available, install them: `sudo apt-get install -y <pkg>`. If no sudo, tell the user what to install manually.
 4. **Run the gate** (Standing rules, "Before you say done"). Apply `warn` findings in code you touch and say what you skipped.

@@ -212,7 +212,7 @@ function startJob(appName, { name, meta, run, owner, remote }) {
     })
     .catch((err) => {
       if (TERMINAL.has(job.status)) return;
-      require('./app-guard').record(appName, 'jobs.run', err, { jobId: id });
+      require('./app-guard').record(appName, 'jobs.run', err, { jobId: id, report: { job: name } });
       job.status = 'error';
       job.error = err && err.message ? err.message : String(err);
       job.finishedAt = Date.now();

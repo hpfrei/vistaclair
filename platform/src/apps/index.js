@@ -461,6 +461,7 @@ function init(options) {
   // Attributed app failures (runtime errors outside requests, crash loops) —
   // feeds app status, the dashboard and Horst's app:error / app:crashloop senses.
   appGuard.init({ broadcaster });
+  require('./app-errors').init({ dir: path.join(options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), 'app-errors') });
   require('./ways-in-watch').init({ broadcast: (m) => broadcaster.broadcast(m), onBroadcast: (fn) => { if (typeof broadcaster.onBroadcast === 'function') broadcaster.onBroadcast(fn); } });
   // Sites: children of this process (docs/sites.md); autostarted below.
   require('./sites').init({
@@ -1136,7 +1137,15 @@ async function handleMessage(ws, msg, bc) {
         const e = msg.error && typeof msg.error === 'object' ? msg.error : {};
         if (!msg.name || !appManager.readManifest(msg.name)) break;
         const where = e.source ? `${String(e.source).split('/').pop()}:${e.lineno || '?'}:${e.colno || '?'}` : undefined;
-        appGuard.record(msg.name, 'browser', String(e.message || 'Unknown error'), where ? { where: where.slice(0, 200) } : undefined);
+        // `report` feeds the persisted error log (events.errors): the file as the
+        // owner opens it (public/x.js:27:9), the stack and the kind of failure.
+        const appErrors = require('./app-errors');
+        const stack = typeof e.stack === 'string' ? e.stack : '';
+        const file = appErrors.browserFile(e.source, msg.name);
+        const location = file && e.lineno ? `${file}:${e.lineno}:${e.colno || 0}` : appErrors.locationFromStack(stack);
+        const kind = e.kind === 'unhandledrejection' ? 'unhandledrejection' : 'error';
+        if (e.repeat === true) { appErrors.fromGuard(msg.name, 'browser', String(e.message || 'Unknown error'), { report: { kind, location, stack } }); break; }
+        appGuard.record(msg.name, 'browser', String(e.message || 'Unknown error'), { ...(where ? { where: where.slice(0, 200) } : {}), report: { kind, location, stack } });
         break;
       }
 

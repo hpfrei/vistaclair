@@ -633,6 +633,9 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
   // resolved lazily from the request on first metered call).
   appRouter.use(require('./spend-context').middleware(name));
   appRouter.use(express.json({ limit: '10mb' }));
+  // Routes that answer ≥500 without throwing reach the persisted error log
+  // too (app-errors.js); first, so it wraps every route the app registers.
+  appRouter.use(require('./app-errors').routeWatcher(name));
 
   // routes.js is optional: a frontend-only app (public/ + bridge) mounts with a
   // no-op setup so its assets are served by the static fallback below.
@@ -708,7 +711,8 @@ async function mountRoutes(name, broadcaster, { mode = 'dashboard' } = {}) {
   appRouter.use(express.static(path.join(dir, 'public')));
 
   appRouter.use((err, req, res, next) => {
-    guard.record(name, 'route', err, { path: req.path });
+    guard.record(name, 'route', err, { path: req.path, report: { method: req.method, path: req.path, status: 500 } });
+    res.locals.__appErrorLogged = true;
     if (!res.headersSent) res.status(500).json({ error: err.message });
   });
 
