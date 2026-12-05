@@ -1,4 +1,4 @@
-// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`/`effort`/`maxOutputTokens`), `ai.models`, `ai.usage`, `pickModel`, `askAI`, `parseAIResponse`
+// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`/`effort`/`maxOutputTokens`/`images`), `ai.models`, `ai.usage`, `pickModel`, `askAI`, `parseAIResponse`
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
@@ -21,7 +21,11 @@ module.exports = {
   // and `maxOutputTokens` (1–128000 → CLAUDE_CODE_MAX_OUTPUT_TOKENS), validated in ai-run-output.js
   // `runControls`, both off by default. A result may carry `continued` / `truncated` / `stopReason`
   // (the output-token limit; ai-run-output.js `buildRunResult`).
-  keywords: /\b(ai|llm|prompt|claude|gpt|summari[sz]e|classify)\b/i,
+  // `images` ([{ path | base64 | dataUri | artifact, mimeType? }], optional): vision input, sent
+  // natively as image blocks; validated and refused (E_NO_VISION / E_IMAGE_LIMIT / E_BAD_PARAMS)
+  // by the engine, ai-images.js `prepareImages`. `ai.models` entries carry `vision`, `maxImages`,
+  // `maxImageBytes`, `imageMimeTypes`; `ai.models({ vision: true })` lists only those models.
+  keywords: /\b(ai|llm|prompt|claude|gpt|summari[sz]e|classify|vision)\b/i,
   summary: '`ai.prompt`/`ai.models`/`ai.usage`, `pickModel`, `askAI`, `parseAIResponse`',
   // What the app's AI may use when the work is done for an app user or an
   // anonymous visitor (the external ceiling, ai-power.js). Undeclared = text

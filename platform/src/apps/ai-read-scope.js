@@ -341,6 +341,6 @@ function writeScopeFile(instanceId, plan) {
 
 module.exports = {
   HOOK_SCRIPT, READ_TOOLS, WRITE_TOOLS, SHELL_TOOLS, SAFE_TOOLS,
-  decide, resolveTarget, canonicalizeRoots, planReadScope, publicScope, hookSelfTest, managedHooksBlocked,
+  decide, checkPath, resolveTarget, canonicalizeRoots, planReadScope, publicScope, hookSelfTest, managedHooksBlocked,
   hookSettingsJson, writeScopeFile, scopeFilePath, shellQuote,
 };

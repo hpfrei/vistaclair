@@ -18,6 +18,7 @@ const { core } = require('./core-services');
 const readScopeLib = require('./ai-read-scope');
 const aiPower = require('./ai-power');
 const { buildRunResult, runControls } = require('./ai-run-output');
+const aiImages = require('./ai-images');
 
 const { getToolsForApp, getPlatformToolUnion, mintToolToken, revokeToolToken } = appTools;
 
@@ -105,6 +106,9 @@ function publicModelShape(m) {
     usable: !!m.usable,
     unusableReason: m.unusableReason || null,
     credential: m.credential || null,
+    // Image input of ai.prompt (`images`): derived from provider/model id in
+    // ai-images.js (one table; unknown → vision false).
+    ...aiImages.visionOf(m),
   };
 }
 
@@ -349,6 +353,8 @@ function modelsPayload(params) {
   // and the full catalog. Retired models are forced `disabled` by core, so the
   // lifecycle test is belt and braces.
   if (p.enabledOnly) models = models.filter((m) => !m.disabled && m.lifecycle !== 'retired');
+  // Only models that take images (`images` on ai.prompt).
+  if (p.vision) models = models.filter((m) => m.vision);
   return {
     models: sortModelsByProvider(models),
     aliases: tierAliases(models),
@@ -539,6 +545,14 @@ async function aiPrompt(appName, appDir, params) {
   if (readScope.scoped && readScope.reason) console.warn(`[ai-read-scope] ${appName}: ${readScope.reason}`);
   const allowedTools = readScope.allowedTools;
   params = { ...params, allowedTools };
+  // Images (optional): validated, confined, sniffed and encoded once, before any
+  // side effect — a bad image or a model without vision throws here.
+  const imagesFor = (model) => {
+    if (params.images === undefined || params.images === null) return null;
+    const r = Array.isArray(params.images) && params.images.length ? resolveModelForCall(appName, model) : {};
+    return aiImages.prepareImages(params.images, { appName, appDir, model: r.model || r.ref, denyPaths: power.denyPaths });
+  };
+  const imageBlocks = imagesFor(params.model);
   const retries = Math.min(5, Math.max(0, Number(params?.retries) || 0));
   const instanceId = mintInstanceId(appName);
   openAiCall(appName, instanceId, { meterKey, audience });
@@ -559,7 +573,7 @@ async function aiPrompt(appName, appDir, params) {
     let call = params;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        return await aiPromptOnce(appName, appDir, call, instanceId, sidecarTools, toolToken, readScope);
+        return await aiPromptOnce(appName, appDir, call, instanceId, sidecarTools, toolToken, readScope, imageBlocks);
       } catch (err) {
         lastErr = err;
         // A dead model is not a transient failure — replaying the same id just
@@ -569,7 +583,10 @@ async function aiPrompt(appName, appDir, params) {
         // substitution uses. This is not one of the caller's `retries`.
         if (err?.code === 'model_unavailable' && !fellBack) {
           const fallback = cliModelFor(appName, undefined);
-          if (fallback && fallback !== err.model) {
+          // With images the fallback must take them too; otherwise no fallback.
+          let fallbackTakesImages = true;
+          if (imageBlocks) { try { imagesFor(fallback); } catch { fallbackTakesImages = false; } }
+          if (fallback && fallback !== err.model && fallbackTakesImages) {
             fellBack = true;
             notifyStaleModel(appName, err.model || String(call?.model || 'default'), fallback);
             call = { ...call, model: fallback };
@@ -771,12 +788,21 @@ function usageFieldOf(instanceId) {
   } catch { return {}; }
 }
 
-function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], toolToken = null, readScope = null) {
+// `imageBlocks`: aiPrompt's prepared images; a direct caller may pass
+// params.images instead and they are prepared (and refused) here.
+function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], toolToken = null, readScope = null, imageBlocks = undefined) {
   return new Promise((resolve, reject) => {
     const message = params.message;
     if (!message) return reject(new Error('No message provided'));
     if (!core.spawnClaude || !core.buildClaudeArgs) {
       return reject(new Error('aiPrompt requires spawnClaude and buildClaudeArgs'));
+    }
+    let images = imageBlocks;
+    if (images === undefined && params.images !== undefined && params.images !== null) {
+      try {
+        const r = Array.isArray(params.images) && params.images.length ? resolveModelForCall(appName, params.model) : {};
+        images = aiImages.prepareImages(params.images, { appName, appDir, model: r.model || r.ref, denyPaths: readScope?.power?.denyPaths });
+      } catch (err) { return reject(err); }
     }
 
     const safetyPrompt = `You are an AI assistant for the "${appName}" app in vistaclair. You may ONLY modify files within this app's directory or return data for the app to use. Do NOT modify, read, or access any files outside this app's directory. Do NOT execute destructive system commands, access other apps, or alter system configuration.`;
@@ -810,6 +836,9 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
     );
 
     aiArgs.push('--dangerously-skip-permissions');
+    // Images go natively as content blocks of one stream-json user turn on
+    // stdin; without images the message is plain stdin text, as always.
+    if (images && images.length) aiArgs.push('--input-format', 'stream-json');
     // A headless run in the app directory reads no settings file at all: not the
     // app sessions' standing rules (`<appsDir>/CLAUDE.md`, meant for the
     // interactive tabs) and not the owner's ~/.claude/settings.json.
@@ -910,7 +939,7 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
       }
     });
 
-    aiProc.stdin.write(message);
+    aiProc.stdin.write(images && images.length ? aiImages.streamJsonUserTurn(images, message) : message);
     aiProc.stdin.end();
   });
 }

@@ -122,7 +122,8 @@ time). `listModelsWithAvailability` is one of them and must be forwarded: it
 is core's credential join behind `ai.models`' `usable`; without it
 `ai-service` falls back to key presence and every subscription-only Anthropic
 model reads `no-credential`. `ai.models` filters: `configuredOnly` (only
-`usable`), `enabledOnly` (not `disabled`, not retired, any credential state).
+`usable`), `enabledOnly` (not `disabled`, not retired, any credential state),
+`vision` (only models that take images).
 Media models are not in that registry: `ai.mediaModels` (`audio.js`) serves
 `media-catalog.list()` — core's `listNativeModels()` joined with the
 `src/apps/media/` adapters (`docs/models.md`). Speech tags (`ai.tts` `tags:
@@ -256,6 +257,25 @@ call without `allowedTools` (`ai-no-allowed-tools`), on a list naming `Bash`,
 `Write` or `Edit` (`ai-risky-allowed-tools`), and — when the app has an outside
 door — on tools its manifest `aiExternal.tools` does not cover
 (`ai-external-undeclared`, docs/ai-read-scope.md).
+
+## ai images (vision)
+
+`ai.prompt` / `ctx.aiPrompt` `images: [{ path | base64 | dataUri | artifact, mimeType? }]`:
+one implementation, `src/apps/ai-images.js` `prepareImages`, run by the engine
+(`ai-service.aiPrompt`; `aiPromptOnce` for a direct caller) before any side effect —
+`path` confined to the app dir by the read-scope `checkPath`, `artifact` via
+`app-artifacts.canRead`, count/size checked, type sniffed from the bytes. Errors
+`E_NO_VISION` / `E_IMAGE_LIMIT` / `E_BAD_PARAMS`, `err.index`. With images only: the CLI
+gets `--input-format stream-json` and one user turn on stdin (image blocks in caller
+order, then the text). Other providers get the blocks via the proxy's translation
+(`src/providers/*.js`); image tokens count in `usage.inTok`. `ai.models` entries carry
+`vision`, `maxImages`, `maxImageBytes` (raw), `imageMimeTypes` from `visionOf`:
+
+| Provider / model id | vision | maxImages | maxImageBytes | types |
+|---|---|---|---|---|
+| `anthropic`, `claude*` / bare tier | true | 20 | 3932160 (5 MB as base64) | jpeg png gif webp |
+| `google`, `gemini*` | true | 20 | 3932160 | jpeg png webp |
+| anything else | false | 0 | 0 | — |
 
 
 ## The boot check

@@ -13,7 +13,8 @@
 //   too — see below), provider (filter to one provider), placeholder (label for
 //   the empty/no-selection row), show-cost (append $in/$out per Mtok),
 //   persist-key (remember the choice under this key across reloads),
-//   persist-scope ("settings" default | "state").
+//   persist-scope ("settings" default | "state"), vision (only models that
+//   take images — ai.prompt `images`; text models only).
 //
 // Only models the platform can actually call are offered, and that is the
 // DEFAULT — `all-models` opts out. (`configured-only` is still accepted and is
@@ -109,7 +110,7 @@
   class VcModelPicker extends Vc.Element {
     static get template() { return TEMPLATE; }
     static get observedAttributes() {
-      return ['value', 'configured-only', 'all-models', 'provider', 'placeholder', 'show-cost', 'kind', 'show-voices', 'show-params'];
+      return ['value', 'configured-only', 'all-models', 'provider', 'placeholder', 'show-cost', 'kind', 'show-voices', 'show-params', 'vision'];
     }
 
     constructor() {
@@ -150,7 +151,7 @@
       if (name === 'value') {
         if (this._loaded) { this._applyValue(val); if (this._voiceOn) this._renderVoices(); this._renderParams(); }
       }
-      else if (name === 'configured-only' || name === 'all-models' || name === 'provider' || name === 'kind') { this.refresh(); }
+      else if (name === 'configured-only' || name === 'all-models' || name === 'provider' || name === 'kind' || name === 'vision') { this.refresh(); }
       else if (name === 'placeholder' || name === 'show-cost' || name === 'show-voices' || name === 'show-params') { if (this._loaded) this._renderOptions(); }
     }
 
@@ -211,6 +212,7 @@
       if (!this.hasAttribute('all-models')) opts.configuredOnly = true;
       const provider = this.getAttribute('provider');
       if (provider) opts.provider = provider;
+      if (this.hasAttribute('vision')) opts.vision = true;
       try {
         if (this._media) {
           // ai.mediaModels lists every model of the kind; filtering is local.
