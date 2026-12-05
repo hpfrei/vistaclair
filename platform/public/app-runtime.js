@@ -67,7 +67,7 @@
   }
   window.askAI = askAI;
 
-  // getModels(opts?) -> { models: [...], default }. opts: { provider, configuredOnly }.
+  // getModels(opts?) -> { models: [...], default }. opts: { provider, configuredOnly, enabledOnly, vision }.
   // Each model: { name, label, provider, lifecycle, disabled, hasApiKey, ... }.
   function getModels(opts) {
     return Bridge.call('ai.models', opts || {});
