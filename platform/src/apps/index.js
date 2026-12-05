@@ -1573,6 +1573,14 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
+      // A queued request whose blocking session is gone: start it now. Refused,
+      // naming the blocker, while something still holds the target.
+      case 'app:changeRequest:startNow': {
+        const res = appChangeRequests.startNow(msg.id);
+        if (res.error) send({ type: 'app:error', error: res.error });
+        break;
+      }
+
       case 'app:changeRequest:cancel': {
         const res = appChangeRequests.cancel(msg.id, 'owner');
         if (res.error) send({ type: 'app:error', error: res.error });

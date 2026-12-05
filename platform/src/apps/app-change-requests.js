@@ -66,8 +66,10 @@ function init(options = {}) {
   for (const t of heldTimers.values()) clearTimeout(t);
   heldTimers.clear();
   armedTabs.clear();
+  sweepPending.clear();
   load();
   markInterrupted();
+  startSweep();
 }
 
 function repollGraceMs() {
@@ -195,6 +197,30 @@ function runningProTabs() {
   return [...ids].filter(sessionRunning);
 }
 
+// What each running pro tab is, for the note and the modal: its title and id
+// and, when it was opened for a request, that request and its state — a tab
+// whose request is already finished is an idle leftover the owner can close.
+function proBlockers() {
+  const tabs = listTabs();
+  return runningProTabs().map((tabId) => {
+    const t = tabs.find((x) => x.tabId === tabId);
+    let title = t && t.title;
+    if (!title) { try { title = deps.cliSessionManager?.get(tabId)?.title; } catch {} }
+    if (!title && tabId === PRO_TAB) title = 'TG: platform';
+    const requestId = (requests.find((r) => isPlatformTarget(r) && r.targetTabId === tabId) || {}).id || proTabRequestId(tabId);
+    const req = requestId ? byId(requestId) : null;
+    return { tabId, title: title || tabId, requestId: requestId || null, requestState: req ? req.state : null };
+  });
+}
+
+function blockerText(b) {
+  const name = b.title && b.title !== b.tabId ? `"${b.title}" (${b.tabId})` : `"${b.tabId}"`;
+  if (!b.requestId) return name;
+  return b.requestState && TERMINAL.has(b.requestState)
+    ? `${name} — its request ${b.requestId} is already ${b.requestState}, so this is an idle leftover: close that tab to release`
+    : `${name} — for request ${b.requestId}`;
+}
+
 // Is the TARGET of this request busy? An app is busy when its change tab is
 // open; the platform is busy when any pro tab is. Either is busy while another
 // request to it is `opening` (its launch is waiting on the owner).
@@ -219,11 +245,22 @@ function injectTab(rec) {
 // One line, for the asking session and the owner's card: why this request has
 // not started and what can happen next.
 function busyNote(rec) {
-  if (!targetBusy(rec)) return '';
+  if (!targetBusy(rec)) {
+    // Queued, yet nothing holds the target: the release was lost (a tab that
+    // closed without telling us). The sweep launches it; the owner may too.
+    return rec.state === 'queued'
+      ? `Nothing is blocking ${targetLabel(rec)} any more — this request is about to start; the owner can use Start now.`
+      : '';
+  }
   const label = targetLabel(rec);
   const fail = rec.injectError ? ` Injecting failed: ${rec.injectError}.` : '';
   if (isPlatformTarget(rec)) {
-    return `${label} has a session open — this request starts when it closes (a platform request is never injected).${fail}`;
+    const blockers = proBlockers();
+    const opening = active().find((r) => r.id !== rec.id && r.to === rec.to && r.state === 'opening');
+    const who = blockers.length
+      ? `${blockers.map(blockerText).join('; ')} ${blockers.length > 1 ? 'are' : 'is'} open`
+      : (opening ? `request ${opening.id} is being opened` : 'a session is open');
+    return `${label} is held by a session: ${who} — this request starts when it closes (a platform request is never injected).${fail}`;
   }
   if (!injectTab(rec)) return `${label} is being opened for another request — this request starts when that session closes.`;
   return rec.state === 'queued'
@@ -337,9 +374,16 @@ function publicShape(r) {
 
 // The target's occupation, for a request that has not reached it yet.
 function waitShape(r) {
-  if (r.state !== 'pending' && r.state !== 'queued') return { targetBusy: false, targetTab: null, canInject: false };
+  if (r.state !== 'pending' && r.state !== 'queued') return { targetBusy: false, targetTab: null, canInject: false, canStartNow: false };
   const tab = injectTab(r);
-  return { targetBusy: targetBusy(r), targetTab: tab, canInject: !!tab, queueNote: busyNote(r) };
+  const busy = targetBusy(r);
+  return {
+    targetBusy: busy, targetTab: tab, canInject: !!tab, queueNote: busyNote(r),
+    // What holds a platform target, and whether the owner may start the queued
+    // request now (nothing holds it: the release was lost).
+    ...(isPlatformTarget(r) && busy ? { blockers: proBlockers() } : {}),
+    canStartNow: r.state === 'queued' && !busy,
+  };
 }
 
 function list() {
@@ -525,6 +569,17 @@ function injectFailed(rec, why) {
   rec.injectError = why;
   if (rec.state === 'pending') queue(rec); else { save(); broadcast(); }
   return { error: `${why} — the request is queued until that session closes`, state: rec.state, injectError: why };
+}
+
+// The owner's "Start now" on a queued request: it launches when nothing holds
+// the target (the release was lost), and says what still holds it otherwise.
+function startNow(id) {
+  const rec = byId(id);
+  if (!rec) return { error: 'unknown request' };
+  if (rec.state !== 'queued') return { error: `request is ${rec.state}, only a queued one can start now` };
+  if (targetBusy(rec)) return { error: `${targetLabel(rec)} is still held — ${busyNote(rec)}` };
+  delete rec.injectError;
+  return launch(rec.id);
 }
 
 // One user turn into a running session. An Agent SDK session (and an
@@ -1326,9 +1381,41 @@ function armExitHook(to) {
 // loaded, under new ids. So every read of the state re-checks that each open
 // request's target tab has a hook, and arms the ones that came back.
 function ensureArmed() {
+  for (const id of [...armedTabs.keys()]) {
+    // A tab that left without its exit hook firing (a paused / refreshed one)
+    // must be armable again when its id comes back.
+    let gone = false;
+    try { gone = !deps.cliSessionManager?.get(id); } catch {}
+    if (gone) armedTabs.delete(id);
+  }
   for (const rec of active()) {
     if (rec.state === 'launched' || rec.state === 'queued') armExitHook(rec.to);
   }
+  sweepQueued();
+}
+
+// A queued request is released by its blocking tab's exit hook. That release
+// can be lost (a tab closed without exit callbacks, a restart between the
+// close and the re-arm), and the request would wait forever behind nothing.
+// So whenever a queued request's target is free, it is launched after the same
+// grace an exit has — read by list() and by a timer.
+const SWEEP_MS = 60 * 1000;
+let sweepTimer = null;
+const sweepPending = new Set();
+function sweepQueued() {
+  for (const rec of active()) {
+    if (rec.state !== 'queued' || targetBusy(rec) || sweepPending.has(rec.to)) continue;
+    sweepPending.add(rec.to);
+    setTimeout(() => {
+      sweepPending.delete(rec.to);
+      try { if (launchQueued(rec.to)) broadcast(); } catch (err) { console.warn('[change-requests] release sweep failed:', err.message); }
+    }, relaunchGraceMs).unref?.();
+  }
+}
+function startSweep() {
+  if (sweepTimer) clearInterval(sweepTimer);
+  sweepTimer = setInterval(() => { try { ensureArmed(); } catch {} }, SWEEP_MS);
+  sweepTimer.unref?.();
 }
 
 // A tab exit means "the target stopped without reporting" ONLY if nothing
@@ -1528,7 +1615,7 @@ function targetPromptSection(cr, { injected = false } = {}) {
 }
 
 module.exports = {
-  init, request, decide, inject, launch, done, cancel, wait, status, list, callerApp, callerError, partyOf,
+  init, request, decide, inject, startNow, launch, done, cancel, wait, status, list, callerApp, callerError, partyOf,
   onTabExit, targetPromptSection, platformTargetPromptSection, outcomeText, publicShape,
   SESSION_STAMPS: { app: STAMP_APP, request: STAMP_REQUEST, workspace: STAMP_WORKSPACE, workspaceDir: STAMP_WORKSPACE_DIR, remote: STAMP_REMOTE },
   _internals: {
