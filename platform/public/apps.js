@@ -1005,8 +1005,9 @@
         if (r.state === 'queued') {
           // Not invisible: it says whose session it waits for, and a click opens
           // the modal that can inject it now or cancel it.
-          const tip = `This session asked for the ${crKindLabel(r)} "${r.interface.name}" from ${target}, which has a session open — click to inject it now or cancel`;
-          out.push(`<span class="vc-chip click warn" title="${escHtml(tip)}" ${vcAct.attrs('click', 'appsModule.showChangeRequestModal', [r.id], { stop: true })}>${escHtml(`waiting for ${r.to === 'platform' ? 'the platform' : r.to}'s open session`)}</span>`);
+          const tip = `${r.queueNote || `This session asked for the ${crKindLabel(r)} "${r.interface.name}" from ${target}, which has a session open`} — click for the details and what you can do`;
+          const held = r.to === 'platform' && (r.blockers || []).length ? ` (${r.blockers.map((b) => b.tabId).join(', ')})` : '';
+          out.push(`<span class="vc-chip click warn" title="${escHtml(tip)}" ${vcAct.attrs('click', 'appsModule.showChangeRequestModal', [r.id], { stop: true })}>${escHtml(r.canStartNow ? `queued — start now?` : `waiting for ${r.to === 'platform' ? 'the platform' : r.to}'s open session${held}`)}</span>`);
           continue;
         }
         const what = r.state === 'pending' ? `asking you about ${target}` : `waiting on ${target}`;
@@ -1071,8 +1072,14 @@
       ? `<div class="app-cr-adds">Missing: <code>${rec.adds.map(escHtml).join('</code>, <code>')}</code>.${today}</div>`
       : (today ? `<div class="app-cr-adds">${today.trim()}</div>` : '');
     const chain = (rec.chain || []).length > 2 ? `<div class="app-cr-chain">chain: ${escHtml(rec.chain.join(' → '))}</div>` : '';
-    const busyNote = !busy ? '' : platform
-      ? `<div class="vc-fixbar warn"><span>${target} already has a session open — ${queued ? 'this request starts' : 'queueing it starts it'} when that session closes (a platform request is never injected).</span></div>`
+    // The server names what holds the target (rec.queueNote, rec.blockers); a
+    // queued request nothing holds any more can be started by the owner.
+    const canStartNow = !!rec.canStartNow;
+    const blockerHtml = (rec.blockers || []).map((b) => `<code>${escHtml(b.tabId)}</code>${b.title && b.title !== b.tabId ? ` (${escHtml(b.title)})` : ''}${b.requestState && b.requestState !== 'launched' && b.requestState !== 'opening' ? ` — its request ${escHtml(b.requestId)} is ${escHtml(b.requestState)}, an idle leftover: close that tab` : ''}`).join('; ');
+    const busyNote = canStartNow
+      ? `<div class="vc-fixbar warn"><span>Nothing is blocking ${target} any more — this queued request was not released. Press <b>Start now</b>.</span></div>`
+      : !busy ? '' : platform
+      ? `<div class="vc-fixbar warn"><span>${target} is held by a session${blockerHtml ? `: ${blockerHtml}` : ''} — ${queued ? 'this request starts' : 'queueing it starts it'} when that session closes (a platform request is never injected).</span></div>`
       : (canInject
         ? `<div class="vc-fixbar warn"><span>${target} has a change session open${rec.targetTab ? ` (<code>${escHtml(rec.targetTab)}</code>)` : ''}. ${queued ? 'This request is waiting for it to close; you can inject it now.' : 'Inject the request into that session as a new message (it waits for the current turn), or queue it until the session closes.'}</span></div>`
         : `<div class="vc-fixbar warn"><span>${target} is being opened for another request — this one starts when that session closes.</span></div>`);
@@ -1099,7 +1106,7 @@
         </div>
         <div class="app-tools-footer app-cr-footer">
           ${queued
-            ? `<button class="app-cr-cancel">Cancel request</button>${canInject ? '<button class="app-cr-inject primary">Inject now</button>' : ''}`
+            ? `<button class="app-cr-cancel">Cancel request</button>${canInject ? '<button class="app-cr-inject primary">Inject now</button>' : ''}${canStartNow ? '<button class="app-cr-start primary">Start now</button>' : ''}`
             : `<button class="app-cr-deny">Deny</button>${busy
               ? `<button class="app-cr-queue${canInject ? '' : ' primary'}">Queue until it closes</button>${canInject ? '<button class="app-cr-inject primary">Inject into the open session</button>' : ''}`
               : `<button class="app-cr-open primary">Open change on ${target}</button>`}`}
@@ -1116,6 +1123,7 @@
     on('.app-cr-queue', () => sendWs({ type: 'app:changeRequest:decide', id: rec.id, ok: true, mode: 'queue', prompt: promptText() }));
     on('.app-cr-deny', () => sendWs({ type: 'app:changeRequest:decide', id: rec.id, ok: false, reason: modal.querySelector('.app-cr-deny-reason').value }));
     on('.app-cr-cancel', () => sendWs({ type: 'app:changeRequest:cancel', id: rec.id }));
+    on('.app-cr-start', () => sendWs({ type: 'app:changeRequest:startNow', id: rec.id }));
     // The click is the confirm: a pending request is decided and written in one
     // step, a queued one is written now.
     on('.app-cr-inject', () => sendWs(queued

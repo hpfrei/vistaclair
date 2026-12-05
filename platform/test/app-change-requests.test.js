@@ -1632,3 +1632,73 @@ test('an async relaunch whose resume core refuses falls back to a fresh session'
   await flush();
   assert.equal(cr.list().find((r) => r.id === r2.id).deliveredVia, 'none');
 });
+
+// --- a platform request stuck behind a pro tab -----------------------------
+// The owner clicked Open, the platform looked busy, the request queued and
+// nothing ever happened: the blocking tab was invisible, and its release (the
+// exit hook) can be lost, so the request waited for ever behind nothing.
+
+test('a queued platform request names the tab that holds the platform', (t) => {
+  const h = harness({ running: ['tg-pro'] });
+  t.after(h.cleanup);
+  const { id } = askPlatform();
+  cr.decide(id, { ok: true });
+  const r = shown(id);
+  assert.equal(r.state, 'queued');
+  assert.equal(r.targetBusy, true);
+  assert.deepEqual(r.blockers.map((b) => b.tabId), ['tg-pro']);
+  assert.equal(r.blockers[0].title, 'TG: platform');
+  assert.match(r.queueNote, /"TG: platform" \(tg-pro\)/);
+  assert.match(r.queueNote, /never injected/);
+  assert.match(cr.status(id).note, /tg-pro/, 'the asking session is told what holds it');
+  assert.equal(r.canStartNow, false);
+  assert.match(cr.startNow(id).error, /still held.*tg-pro/);
+  assert.equal(h.proLaunches.length, 0, 'a held platform is never taken over');
+});
+
+test('an idle pro tab of a finished request is named as a leftover', (t) => {
+  const h = harness();
+  t.after(h.cleanup);
+  const first = askPlatform();
+  cr.decide(first.id, { ok: true });
+  h.proSession(first.id);
+  cr.done({ instanceId: 'cli-pro', id: first.id, summary: 'done' });
+  assert.equal(cr.status(first.id).state, 'done');
+  // The tab is still open (an idle orchestrator): it still holds the platform.
+  const second = askPlatform({ instanceId: 'cli-beta', adds: ['limit'] });
+  cr.decide(second.id, { ok: true });
+  const r = shown(second.id);
+  assert.equal(r.state, 'queued');
+  assert.equal(r.blockers[0].tabId, `pro-change-${first.id}`);
+  assert.equal(r.blockers[0].requestState, 'done');
+  assert.match(r.queueNote, /already done, so this is an idle leftover: close that tab/);
+});
+
+test('a queued platform request whose release was lost starts by itself and by Start now', async (t) => {
+  const h = harness({ running: ['tg-pro'] });
+  t.after(h.cleanup);
+  const { id } = askPlatform();
+  assert.equal(cr.decide(id, { ok: true }).state, 'queued');
+  // The tab goes away WITHOUT its exit hook firing (a paused / refreshed tab,
+  // a restart between the close and the re-arm): nothing holds the platform.
+  h.running.delete('tg-pro');
+  const r = shown(id);
+  assert.equal(r.state, 'queued');
+  assert.equal(r.targetBusy, false);
+  assert.equal(r.canStartNow, true, 'the owner is offered Start now');
+  assert.match(r.queueNote, /Nothing is blocking the platform/);
+  // The read itself armed the release: it launches after the exit grace.
+  await afterGrace();
+  assert.equal(cr.status(id).state, 'launched', 'a lost release no longer waits for ever');
+  assert.equal(h.proLaunches.length, 1);
+
+  // Start now does the same at once, before the sweep fires.
+  const h2 = harness({ running: ['tg-pro'] });
+  t.after(h2.cleanup);
+  const q = askPlatform();
+  cr.decide(q.id, { ok: true });
+  h2.running.delete('tg-pro');
+  assert.equal(cr.startNow(q.id).state, 'launched');
+  assert.equal(h2.proLaunches.length, 1);
+  assert.match(cr.startNow(q.id).error, /only a queued one/);
+});

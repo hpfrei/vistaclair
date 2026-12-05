@@ -112,6 +112,20 @@ choices: **Inject into the open session** (primary; the click is the confirm),
 - **Platform targets are queue-only**: the pro tab is bound to its own request
   id (`callerOf`), and `tg-pro` is the Telegram session, so `inject` refuses
   with `injectError` and the request waits as before, visibly.
+- **What holds the platform is named.** `list()` carries `blockers`
+  (`proBlockers()`: tab id, title, the request it was opened for and that
+  request's state) and `queueNote` / `note` spell them out, e.g. "TG: platform"
+  (`tg-pro`) or `pro-change-<id>`. Every platform request's `targetTabId` counts
+  while its session runs, so the idle tab of a finished request still holds the
+  platform; the note says so ("an idle leftover: close that tab").
+- **A lost release does not wait for ever.** The exit hook can be lost (a tab
+  closed without exit callbacks, a restart between close and re-arm).
+  `ensureArmed()` (every `list()`, and a 60 s timer) drops armed ids whose
+  session is gone, re-arms the rest and runs `sweepQueued()`: a queued request
+  whose target nothing holds is launched after the exit grace. The shape then
+  has `canStartNow` (queued and not held) and the modal / chip offer **Start
+  now** (`startNow(id)`, ws `app:changeRequest:startNow`): launches at once, or
+  refuses naming what still holds the target.
 
 Every outcome — including deny — reaches the asking session through the same
 three-tier ladder (`deliver`, recorded as `deliveredVia`):
