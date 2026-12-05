@@ -1,0 +1,1 @@
+{ "name": "bc-opt-out", "version": "1.0.0", "bootCheck": "renders only inside the Telegram webview" }

@@ -67,10 +67,13 @@ These hold for every session in this app directory; the rest of this prompt adds
 - Run the gate; every `ERROR` must be zero:
   ```
   node ../../platform/src/apps/capabilities-infer.js . --write
-  node ../../platform/src/apps/app-lint.js .
+  node ../../platform/src/apps/app-lint.js . --boot
   ```
   It needs no running app and is your only self-verification; runtime
-  confirmation is the user's step.
+  confirmation is the user's step. `--boot` also loads `public/index.html`
+  headlessly with the real runtime and mounts `routes.js` on a throwaway
+  schema (rule `boot-check`): load-order errors, 404 scripts, failing DDL and
+  setup throws are errors there.
 - Verify once, proportionally: the gate plus at most the one check your change
   needs. No independent reviewer, no re-running a subagent's or another
   session's checks, no ad-hoc probe scripts — unless the owner asks. What a
@@ -184,7 +187,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `email` — `accounts.email.*`, `email.list/get/send/…` — always-synced master mail store
 - `calendar` — `calendar.events/get/create/update/delete` — synced Google Calendar
 - `todos` — `todos.list/create/complete/…` — platform-owned user todos/reminders
-- `browser` — `browser.screenshot` — headless page render
+- `browser` — `browser.screenshot` — headless page render; `browser.bootCheck` — boot check
 - `telegram` — `telegram.status/send/…` + Web App (mini-app)
 - `whatsapp` — `whatsapp.status/send/sendButtons/sendList/…`
 - `apps` — `ctx.apps.access(app)` — another app's bot/number/URL

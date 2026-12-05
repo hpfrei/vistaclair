@@ -34,7 +34,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `email` — `accounts.email.*`, `email.list/get/send/…` — always-synced master mail store
 - `calendar` — `calendar.events/get/create/update/delete` — synced Google Calendar
 - `todos` — `todos.list/create/complete/…` — platform-owned user todos/reminders
-- `browser` — `browser.screenshot` — headless page render
+- `browser` — `browser.screenshot` — headless page render; `browser.bootCheck` — boot check
 - `telegram` — `telegram.status/send/…` + Web App (mini-app)
 - `whatsapp` — `whatsapp.status/send/sendButtons/sendList/…`
 - `apps` — `ctx.apps.access(app)` — another app's bot/number/URL

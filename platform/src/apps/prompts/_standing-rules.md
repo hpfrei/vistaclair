@@ -37,10 +37,13 @@
 - Run the gate; every `ERROR` must be zero:
   ```
   node ../../platform/src/apps/capabilities-infer.js . --write
-  node ../../platform/src/apps/app-lint.js .
+  node ../../platform/src/apps/app-lint.js . --boot
   ```
   It needs no running app and is your only self-verification; runtime
-  confirmation is the user's step.
+  confirmation is the user's step. `--boot` also loads `public/index.html`
+  headlessly with the real runtime and mounts `routes.js` on a throwaway
+  schema (rule `boot-check`): load-order errors, 404 scripts, failing DDL and
+  setup throws are errors there.
 - Verify once, proportionally: the gate plus at most the one check your change
   needs. No independent reviewer, no re-running a subagent's or another
   session's checks, no ad-hoc probe scripts — unless the owner asks. What a

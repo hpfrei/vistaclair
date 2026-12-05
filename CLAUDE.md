@@ -42,6 +42,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `docs/tool-jobs-artifacts.md` | long-running job tools (ledger, routes, the Horst route), the artifact store, `/pro/artifacts/:id` and the artifact agent tools |
 | `docs/sessions.md` | the build/change sessions: the launcher, the generated prompt, the `.vistaclair/` sidecars, the read ledger, the CLI / Agent SDK engines |
 | `docs/change-requests.md` | cross-app and platform change requests (`app-change-requests.js`): asking another app or the platform for a change, depth and cycle limits |
+| `docs/app-boot.md` | the boot check (`app-boot.js`, `browser.bootCheck`, `app-lint --boot`): the child process, the fake host and Bridge, the throwaway `vc_bootcheck_*` schema, the findings, manifest `bootCheck` |
 | `docs/capabilities.md` | `src/apps/capabilities/*` (ctx, Bridge, manifest, kinds), the registry, fixtures, app-lint, the one-duty rule |
 | `docs/horst.md` | the agent core: principles, genome, how Horst acts (routines, email triage, missions, chat), memory, security invariants, module map |
 | `docs/bus.md` | the platform bus: envelope, kinds, guardrails, subscriptions, policies, `src/apps/agent/horst-events.js` |

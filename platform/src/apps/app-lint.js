@@ -4,6 +4,7 @@
 //
 //   node src/apps/app-lint.js <appDir>        # defaults to cwd
 //   node src/apps/app-lint.js <appDir> --json
+//   node src/apps/app-lint.js <appDir> --boot [--settle ms]   # + the headless boot check (app-boot.js)
 //
 // Why: those rules used to live only as prose in the build/change prompts, with no
 // way for an agent to confirm it had followed them — and agents are (correctly)
@@ -982,7 +983,8 @@ function lint(appDir) {
 // ---- CLI --------------------------------------------------------------------
 
 function main(argv) {
-  const args = argv.filter((a) => !a.startsWith('--'));
+  const flagsWithValue = new Set(['--settle']);
+  const args = argv.filter((a, i) => !a.startsWith('--') && !flagsWithValue.has(argv[i - 1]));
   const json = argv.includes('--json');
   const appDir = path.resolve(args[0] || process.cwd());
 
@@ -992,6 +994,19 @@ function main(argv) {
   }
 
   const findings = lint(appDir);
+  // --boot: the static rules above plus the headless boot check (rule
+  // `boot-check`, app-boot.js) — async, so main answers a promise then. The
+  // programmatic lint() never boots anything.
+  if (argv.includes('--boot')) {
+    const i = argv.indexOf('--settle');
+    const settleMs = i !== -1 ? argv[i + 1] : undefined;
+    return require('./app-boot').bootCheck(appDir, { settleMs })
+      .then((res) => report(appDir, findings.concat(res.findings), json));
+  }
+  return report(appDir, findings, json);
+}
+
+function report(appDir, findings, json) {
   const errors = findings.filter((f) => f.level === 'error');
   const warns = findings.filter((f) => f.level === 'warn');
 
@@ -1022,4 +1037,9 @@ function main(argv) {
 // two rules silently did nothing.
 module.exports = { lint, isVendored, dutyOverlaps };
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
+if (require.main === module) {
+  Promise.resolve(main(process.argv.slice(2))).then((code) => process.exit(code), (err) => {
+    console.error(`app-lint: ${err.message}`);
+    process.exit(2);
+  });
+}

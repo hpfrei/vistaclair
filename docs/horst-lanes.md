@@ -98,7 +98,7 @@ Model, voice and size default to the configured media defaults
 | email | list, sent → `email_search`; get → `email_get`; attachment → `email_attachment`; rules.list → `email_rules`; draftReply → `email_draft_reply`; 8 reads deferred | send → `email.send`; modify, markRead, star, move, delete → `email.modify`; createFolder → `email.folder.create`; rules.add/remove → `email.rule.add/remove`; tags.set/assign → `email.tags.set`; syncNow → `email.sync.reconnect`; rules.apply, reclassify, annotate, labels.add/update/remove (missing) | accounts.email.credentials, email.subscribe |
 | calendar | events, get → `calendar_list`; listCalendars, defaultCalendarId → `calendar_calendars`; freeBusy, availability → `calendar_freebusy`; annotations, syncStatus (deferred) | create, update, move, delete → `calendar.*`; selectCalendars, setDefaultCalendar, annotate, syncNow (missing) | colors, subscribe |
 | todos | list, get, counts, similar → `todo_list` | create → `todo.create`; update, complete, snooze, reopen, delete → `todo.update` | subscribe |
-| browser | browser.screenshot → `page_render` | — | — |
+| browser | browser.screenshot → `page_render` | — | browser.bootCheck |
 | telegram | status → `telegram_status` | send, sendPhoto, sendAudio, sendDocument → `telegram.send` (text or media) | call, downloadFile |
 | whatsapp | status → `whatsapp_status` | send → `whatsapp.send`; sendMedia, sendPhoto, sendLocation (missing) | sendButtons, sendList, sendCta, requestLocation, react, markRead, call |
 | apps | apps.access (deferred) | — | — |
