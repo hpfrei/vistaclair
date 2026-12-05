@@ -132,56 +132,7 @@ const AUTH_EXEMPT_PATHS = [
 // Minted MCP broker sessions only.
 const AUTH_EXEMPT_PATTERNS = MCP_EXEMPT_PATTERNS;
 
-// The `vc-*` Web Component library. Order matters: vc-core must load first
-// (components assert `Vc.Element` at definition time). The bundle /pro/vc.js is
-// core + every component in this order; an individual /pro/vc-<name>.js is served
-// with core prepended so a component is never delivered without its base. Core is
-// idempotent (redefine-guarded), so loading it repeatedly is harmless.
-const VC_COMPONENTS = [
-  'vc-input-bar', 'vc-chat-log', 'vc-progress', 'vc-empty-state',
-  'vc-model-picker', 'vc-media-viewer', 'vc-markdown', 'vc-dialog', 'vc-sysmon',
-  'vc-gauge', 'vc-stage-graph', 'vc-site-status', 'vc-analytics',
-];
-
-// Inter-component deps: a single-component request (/pro/vc-<name>.js) also gets
-// these prepended (after core, before the component) so a dependency is never
-// missing when a component is loaded on its own. The full bundle already includes
-// everything in order. vc-markdown opens previews in the shared media viewer.
-const VC_DEPS = { 'vc-markdown': ['vc-media-viewer'] };
-
-// Concatenate vc-* source files, caching by combined mtime so edits are picked up
-// without a restart but repeat requests don't re-read disk.
-function makeVcBundler(publicDir) {
-  const fs = require('fs');
-  const cache = new Map(); // key -> { mtime, body }
-  const readWithCore = (names) => {
-    const files = ['vc-core', ...names].map((n) => path.join(publicDir, n + '.js'));
-    let mtime = 0;
-    for (const f of files) mtime = Math.max(mtime, fs.statSync(f).mtimeMs);
-    const key = names.join(',');
-    const hit = cache.get(key);
-    if (hit && hit.mtime === mtime) return hit.body;
-    const body = files.map((f) => fs.readFileSync(f, 'utf8')).join('\n;\n');
-    cache.set(key, { mtime, body });
-    return body;
-  };
-  return (req, res, next) => {
-    const m = req.path.match(/^\/pro\/(vc(?:-[a-z-]+)?)\.js$/);
-    if (!m) return next();
-    const name = m[1];
-    let names;
-    if (name === 'vc') names = VC_COMPONENTS;            // full bundle
-    else if (name === 'vc-core') names = [];             // core alone
-    else if (VC_COMPONENTS.includes(name)) names = [...(VC_DEPS[name] || []), name]; // component + deps + core
-    else return next();
-    let body;
-    try { body = readWithCore(names); }
-    catch (err) { return next(); } // missing file → fall through to static/404
-    res.type('application/javascript');
-    res.set('Cache-Control', 'no-cache');
-    res.send(body);
-  };
-}
+const { makeVcBundler } = require('./src/vc-bundle');
 
 function init(ctx) {
   // Seam guard: the fields below are additive (see docs/seam.md).

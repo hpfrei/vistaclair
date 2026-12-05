@@ -2109,6 +2109,45 @@ await ctx.telegram.sendPhoto({ chatId, photo: png, caption: 'Your report' });
 Advertise the `browser` capability when you use it (see Capabilities). Built on a bundled headless
 Chromium, so it works on a server with no display and no system Chrome.
 
+#### Boot check (`browser.bootCheck`)
+
+Your app's real boot path, headless: the check that runs when you call
+`node ../../platform/src/apps/app-lint.js . --boot` (the gate) or `node ../../platform/src/apps/app-boot.js . [--settle ms] [--json]`.
+
+`browser.bootCheck`
+`boot-check`
+
+- Frontend: `Bridge.call('browser.bootCheck', { settleMs?, timeoutMs? })`; routes.js:
+  `await ctx.browser.bootCheck({ settleMs?, timeoutMs? })`. Both → `{ ok, findings: [{ level, rule:
+  'boot-check', file, line, message }], ms, skipped? }`. `ctx.browser.bootCheck` is absent in an own-process app (`isStandalone`); use the Bridge. `ok` is false when any finding has `level`
+  `'error'`. The app checked is always your own app dir.
+- `settleMs` (default 3000, max 30000): how long after `DOMContentLoaded` errors still count.
+  `timeoutMs` (default 15000, 5000–120000): a hard limit; the run is killed when it passes it, and
+  that is an error.
+- It runs in a separate process (`app-boot.js`). That process mounts your `routes.js` the way the
+  dashboard does, with a ctx of the real shape. The db members (`ensureSchema`, `dbQuery`, `getDb`,
+  `dbName`) use a throwaway schema on the platform MariaDB, dropped afterwards. Every other member
+  does nothing: it resolves `null`, or `[]` for `list*`. It then loads `public/index.html` in a
+  dashboard-shaped iframe with the real `/pro/app-runtime.js`, `/pro/vc.js` and
+  `/pro/app-theme.css`. `apiFetch` reaches your routes.
+- Bridge calls answer fakes for the reads `state.*`, `settings.*`, `capabilities.list`,
+  `jobs.list`/`get`, `ai.models`, `ai.mediaModels` and `toast.show`. `db.*` runs on the throwaway
+  schema. Any other method rejects with `<method>: not available in the boot check`; that rejection
+  is never a finding. An unknown method rejects with the real `Unknown bridge method` error, which
+  is a finding. There is no network: other origins are blocked (a warn).
+- **Errors:**
+  - an uncaught exception or unhandled rejection while the page loads or settles (file:line from
+    the stack);
+  - a `<script>` or stylesheet answering 404;
+  - `ctx.ensureSchema` failing ("statement 2 of 13 failed: <SQL error> — <statement>");
+  - `routes.js` failing to load, or its setup throwing;
+  - a boot-time API call answering 5xx.
+- **Warns:** `schema not checked: <why>` when the database is unreachable. Console warnings,
+  handled 4xx and the ResizeObserver loop messages are not findings.
+- Opt out only for a page that cannot load outside its real host (for example, one that renders
+  only in the Telegram webview): manifest `"bootCheck": "<reason>"` (or `false`). The skip is
+  reported as the warn `boot check skipped by manifest: <reason>`.
+
 <!-- /API:SECTION -->
 <!-- API:SECTION key=telegram -->
 ### Telegram (Per-App Bot)

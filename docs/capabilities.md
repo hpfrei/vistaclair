@@ -250,3 +250,10 @@ call without `allowedTools` (`ai-no-allowed-tools`), on a list naming `Bash`,
 `Write` or `Edit` (`ai-risky-allowed-tools`), and — when the app has an outside
 door — on tools its manifest `aiExternal.tools` does not cover
 (`ai-external-undeclared`, docs/ai-read-scope.md).
+
+
+## The boot check
+
+`browser.bootCheck` and `app-lint --boot` run `src/apps/app-boot.js`, an app's
+real boot in a child process. Its manifest key `bootCheck` is owned by
+`capabilities/browser.js` (`docs/app-boot.md`).

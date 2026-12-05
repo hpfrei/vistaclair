@@ -58,6 +58,7 @@
     "browser": {
       "kind": "object",
       "keys": {
+        "bootCheck": "function",
         "screenshot": "function"
       }
     },

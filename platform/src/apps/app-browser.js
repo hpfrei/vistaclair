@@ -57,6 +57,27 @@ let _idleTimer = null;
 let _active = 0;
 const IDLE_MS = 60_000;
 
+// The one Chromium launch configuration. `getBrowser` keeps a shared instance
+// for screenshots; the boot check (app-boot.js) launches its own through this
+// same function in its child process, adding only `extraArgs`.
+const BASE_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  // Software-rendered WebGL via ANGLE + SwiftShader: full WebGL with NO GPU
+  // and no display. This is what lets three.js / WebGL canvases render in the
+  // headless capture. (Do NOT add --disable-gpu — it suppresses this path and
+  // makes getContext('webgl') return null.)
+  '--use-gl=angle',
+  '--use-angle=swiftshader',
+  '--hide-scrollbars',
+];
+
+function launchBrowser(extraArgs = []) {
+  const puppeteer = require('puppeteer');
+  return puppeteer.launch({ headless: true, args: [...BASE_ARGS, ...extraArgs] });
+}
+
 async function getBrowser() {
   if (_idleTimer) { clearTimeout(_idleTimer); _idleTimer = null; }
   if (_browserPromise) {
@@ -66,22 +87,7 @@ async function getBrowser() {
     } catch { /* fall through to relaunch */ }
     _browserPromise = null;
   }
-  const puppeteer = require('puppeteer');
-  _browserPromise = puppeteer.launch({
-    headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      // Software-rendered WebGL via ANGLE + SwiftShader: full WebGL with NO GPU
-      // and no display. This is what lets three.js / WebGL canvases render in the
-      // headless capture. (Do NOT add --disable-gpu — it suppresses this path and
-      // makes getContext('webgl') return null.)
-      '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--hide-scrollbars',
-    ],
-  });
+  _browserPromise = launchBrowser();
   return _browserPromise;
 }
 
@@ -179,4 +185,4 @@ async function shutdown() {
   try { const b = await p; await b.close(); } catch { /* ignore */ }
 }
 
-module.exports = { screenshot, shutdown };
+module.exports = { screenshot, shutdown, launchBrowser, mimeFor };

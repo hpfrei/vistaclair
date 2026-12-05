@@ -122,6 +122,10 @@ app-lint rule `appdoc-size`: an `APP_<TOPIC>.md` in the app root over 50 KB
 is a warn, over 100 KB an error ("split it by topic"); `APP.md` has its own
 `appmd-budget`.
 
+`app-lint --boot` adds the headless boot check (rule `boot-check`, `app-boot.js`):
+the app's page with the real runtime and its `routes.js` on a throwaway schema,
+in a child process (`app-boot.md`).
+
 An app's `ctx.aiPrompt` / `ai.prompt` call gets no tools unless it lists them in
 `allowedTools` (omitted = `[]`); see `docs/capabilities.md`.
 
