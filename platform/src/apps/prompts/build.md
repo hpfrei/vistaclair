@@ -224,6 +224,7 @@ The app runs inside an iframe served under `/apps/<name>/`. This has critical im
 - Build WORKING apps. Every button must trigger a real action via bridge calls.
 - Use `Bridge.call('ai.prompt', ...)` or `askAI(...)` for any AI analysis/interpretation — it routes through the proxy and shows in Inspector.
 - Handle errors gracefully — show error messages in the UI log, don't silently swallow failures.
+- When a defect is reported, read the app's error log first: `.vistaclair/errors.json` or `node ../../platform/scripts/app-errors.js . --since 1h`.
 
 ## APP.md — Mandatory Final Step
 

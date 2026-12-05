@@ -762,6 +762,10 @@ Bridge.subscribe('job:update', (job) => { /* persisted job record (see Jobs sect
 const off = Bridge.subscribe('item:created', (data) => addItemToList(data.item)); // custom broadcast
 ```
 
+### Reading the app's own runtime errors (`events.errors`)
+
+`Bridge.call('events.errors', { since?, source?, limit? })` returns the app's OWN recorded runtime errors (never another app's): `{ entries, total }`, newest first (by `lastAt`). `since`: epoch ms or a relative string (`"30m"`, `"1h"`, `"7d"`); `source`: `'browser'` | `'server'` (default both); `limit`: default 50, max 200. An entry is `{ source, kind, message, location, stack, method?, path?, status?, job?, count, firstAt, lastAt }` — `location` is `file:line:col` when known, repeats of the same (source, kind, message, location) are ONE row with a higher `count`, at most 200 rows kept for 7 days, values already redacted. Browser errors and server errors (routes answering ≥500, failed jobs, `ensureSchema`, start/setup failures) are recorded by the platform's app guard in `app-errors.js`; nothing to wire. Build/change sessions read the same log in `.vistaclair/errors.json` or with `node ../../platform/scripts/app-errors.js . --since 1h [--source browser|server] [--limit N] [--json]`. Not recorded: `console.error` / `console.warn` output.
+
 `Bridge.on(event, handler)` / `Bridge.off(event, handler)` are the lower-level named-event primitives (`Bridge.on` also returns an unsubscribe function); `subscribe` covers both named and broadcast delivery, so use it unless you have a reason not to.
 
 ### The platform bus (cross-app events)

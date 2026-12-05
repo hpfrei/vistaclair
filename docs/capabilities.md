@@ -231,6 +231,12 @@ hold while each duty has a single implementation.
   (caller-scoped, idempotent by `name`), `platform.cron.*` and per-app `cron.*`
   all store, schedule and run through the one `platform-cron.js` scheduler;
   the capability module only narrows what the caller may see and touch.
+- **The app's error log is app-guard's, read through `events`.** `events.errors`
+  (`capabilities/events.js`) answers from `app-errors.js`, the persisted,
+  redacted, per-app log that `app-guard.record` feeds; the sidecar
+  `.vistaclair/errors.json` and `scripts/app-errors.js` read that same store.
+  No capability, kind or app keeps a second error collector (`apps.md`,
+  "Failures").
 - **Editing a staged proposal** goes through `ctx.governance.update(id,
   payload)` + `decide`, never by dismissing the proposal and performing the act
   — that leaves the decision, the edit diff and the proposer-health signal out

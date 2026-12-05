@@ -33,9 +33,15 @@ module.exports = {
       // boilerplate: const ready = ctx.ensureSchema([...]); await ready in routes
       // (or router.use(async (req,res,next)=>{ await ready; next(); })).
       async ensureSchema(statements) {
-        await members.provisionDb();
-        for (const sql of statements || []) {
-          await members.dbQuery(sql);
+        try {
+          await members.provisionDb();
+          for (const sql of statements || []) {
+            await members.dbQuery(sql);
+          }
+        } catch (err) {
+          // Into the app's persisted error log (events.errors), then on to the caller.
+          try { require('../app-errors').add(name, { source: 'server', kind: 'schema', message: err && err.message ? err.message : String(err), stack: err && err.stack }); } catch { /* log only */ }
+          throw err;
         }
       },
     };

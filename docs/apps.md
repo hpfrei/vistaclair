@@ -50,6 +50,32 @@ own-process exit handler, `phase: 'start'`; a throwing `routes.setup`) and
 browser errors from app iframes (`app:clientError` from `reportError` in
 `public/apps.js`, surface `browser`). One error object is recorded once.
 
+**The error log** (`app-errors.js`, the store half of that same duty). Every
+`record` also lands in a persisted per-app log, `<dataHome>/app-errors/<app>.json`
+(in memory only when the platform did not `init` it), written coalesced and
+atomically. One row per distinct (source, kind, message, location, method, path);
+a repeat bumps `count` / `lastAt`. At most 200 rows per app (least recently seen
+goes first), none older than 7 days. Entry: `{ source: 'browser'|'server', kind,
+message, location ('file:line:col'), stack, method?, path?, status?, job?, count,
+firstAt, lastAt }`. Feeds:
+
+| source | what | where it comes from |
+|---|---|---|
+| browser | window `error` and `unhandledrejection` (kind `error` / `unhandledrejection`), location `public/x.js:27:9`, stack; a repeat of a card the dashboard already shows only bumps `count` | `app-runtime.js` → `app:clientError` (`app/index.js`) |
+| server | `route` (an error reaching the router's error middleware, or any response with status ≥ 500 — `routeWatcher`), `job` (a failed job run, `job` = its name), `setup` / `start` / `process`, `tool`, and the other attributed surfaces | `app-guard.record`; `routeWatcher` in `app-manager.mountRoutes` |
+| server | `schema` — a failed `ctx.ensureSchema` | `capabilities/db.js` |
+
+Redaction before storing (`redact`): every `process.env` value of 12+ chars (6+
+for names that look secret; paths and shell/locale variables are skipped), the
+app's stored secrets, `Authorization` / `Cookie` / `x-goog-api-key` header
+values, `Bearer …`, and `key=` / `token=` / `secret=` / `password=` style query
+values become `[redacted]`. Readers: Bridge `events.errors` (the page), the
+sidecar `.vistaclair/errors.json` (rewritten at every launch, `sessions.md`) and
+`node platform/scripts/app-errors.js <appDir>` (reads the file, no server).
+Not built: `console.error` / `console.warn` capture (no existing hook), uncaught
+exceptions and unhandled rejections outside an attributed call, an own-process
+app's HTTP failures (only its exits are recorded).
+
 | Header alert (`toast:push`, level `error`, sender = app) | Coalescing |
 |---|---|
 | **Start failed** | one per app per `ALERT_EVERY_MS` (60 s) |

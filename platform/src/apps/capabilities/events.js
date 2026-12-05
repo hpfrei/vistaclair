@@ -59,7 +59,7 @@ module.exports = {
   headings: ['Receiving Events', 'The platform bus (cross-app events)', 'Publishing events'],
   core: true,
   gated: false,
-  methods: ['events.subscribe', 'events.unsubscribe', 'events.history'],
+  methods: ['events.subscribe', 'events.unsubscribe', 'events.history', 'events.errors'],
   prefixes: ['events.'],
   runtime: ['Bridge'],
   ctx: ['broadcaster', 'sse', 'events'],
@@ -117,13 +117,16 @@ module.exports = {
     'events.subscribe': async (app, p) => require('../agent/horst-events').leaseSubscribe(app.name, p?.kinds, p?.ttlMs),
     'events.unsubscribe': async (app) => require('../agent/horst-events').unlease(app.name),
     'events.history': async (app, p) => require('../agent/horst-events').history(p || {}),
+    // The app's OWN runtime errors (app-errors.js, fed by app-guard): `{ since?, source?, limit? }`
+    // → `{ entries, total }`, newest first. Scoped to the calling app by construction.
+    'events.errors': async (app, p) => require('../app-errors').query(app.name, p || {}),
   },
 
   horst: {
     lane: {
       direct: { 'events.history': 'events_history' },
-      never: ['events.subscribe', 'events.unsubscribe'],
-      why: 'an app\'s own subscriptions; Horst\'s senses are the bus policies',
+      never: ['events.subscribe', 'events.unsubscribe', 'events.errors'],
+      why: 'an app\'s own subscriptions and error log; Horst\'s senses are the bus policies, its error view is apps_logs',
     },
     brief: 'events: the platform bus — every envelope apps and the platform publish, who listens, and the recent log (events_history)',
     tools: [

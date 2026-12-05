@@ -3379,8 +3379,10 @@
       e.appName === appName && e.error.message === error.message
       && e.error.source === error.source && e.error.lineno === error.lineno
     );
-    if (dup) return;
-    sendWs({ type: 'app:clientError', name: appName, error: { message: error.message, source: error.source, lineno: error.lineno, colno: error.colno } });
+    // A repeat is not a new card and not a new alert, but the app's error log
+    // (events.errors) counts it: `repeat` tells the server to bump the count only.
+    if (dup) { sendWs({ type: 'app:clientError', name: appName, error: { message: error.message, source: error.source, lineno: error.lineno, colno: error.colno, stack: error.stack, kind: error.kind, repeat: true } }); return; }
+    sendWs({ type: 'app:clientError', name: appName, error: { message: error.message, source: error.source, lineno: error.lineno, colno: error.colno, stack: error.stack, kind: error.kind } });
     apps.errors.push({ id: ++errorSeq, appName, error, timestamp: error.timestamp || Date.now() });
     if (apps.errors.length > 50) apps.errors.shift();
     refreshGrid();
