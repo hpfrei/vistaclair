@@ -1,9 +1,12 @@
-// Capability: audio — `ai.transcribe`, `ai.tts`, `ai.ttsRender`, `ai.image`, `ai.sfx`, `ai.translate`, `ai.detect`, `ai.mediaModels`, `ai.voiceSample` (speech/voice/image/sound effects/text translation/language detection, the media model catalog)
+// Capability: audio — `ai.transcribe`, `ai.tts`, `ai.ttsRender`, `ai.image`, `ai.sfx`, `ai.translate`, `ai.detect`, `ai.mediaModels`, `ai.voiceSample`, `ai.video.generate` (speech/voice/image/sound effects/video/text translation/language detection, the media model catalog)
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
 // methods it dispatches (bridge). See src/apps/capabilities.js for the
 // contract and docs/capabilities.md.
+
+const path = require('path');
+const { safeJoin } = require('../../utils');
 
 module.exports = {
   key: 'audio',
@@ -16,13 +19,16 @@ module.exports = {
   // ai.voiceSample is free to the app: a sample is generated once (metered to
   // 'platform') and cached for every picker after that. ai.ttsRender's LLM pass
   // meters itself as the app's ai.prompt.
-  spend: { service: 'ai-media', units: { 'ai.transcribe': 'audioMinute', 'ai.tts': 'kChars', 'ai.ttsRender': 'free', 'ai.image': 'image', 'ai.sfx': 'second', 'ai.translate': 'kChars', 'ai.detect': 'kChars', 'ai.mediaModels': 'free', 'ai.voiceSample': 'free' } },
-  methods: ['ai.transcribe', 'ai.tts', 'ai.ttsRender', 'ai.image', 'ai.sfx', 'ai.translate', 'ai.detect', 'ai.mediaModels', 'ai.voiceSample'],
+  spend: { service: 'ai-media', units: { 'ai.transcribe': 'audioMinute', 'ai.tts': 'kChars', 'ai.ttsRender': 'free', 'ai.image': 'image', 'ai.sfx': 'second', 'ai.translate': 'kChars', 'ai.detect': 'kChars', 'ai.mediaModels': 'free', 'ai.voiceSample': 'free', 'ai.video.generate': 'second' } },
+  methods: ['ai.transcribe', 'ai.tts', 'ai.ttsRender', 'ai.image', 'ai.sfx', 'ai.translate', 'ai.detect', 'ai.mediaModels', 'ai.voiceSample', 'ai.video.generate'],
   impliedBy: ['ai'],
-  aliases: ['image', 'sfx', 'translate', 'detect', 'microphone'],
+  aliases: ['image', 'sfx', 'translate', 'detect', 'microphone', 'video'],
+  // `ctx.capabilities.has('audio.video')`: video generation is here (has('video') is not
+  // possible — has() knows module keys and flags, not manifest aliases).
+  flags: { 'audio.video': () => true },
   runtime: ['transcribe', 'speak', 'generateImage', 'generateSound', 'translate', 'detectLanguage', 'getMediaModels'],
-  ctx: ['transcribe', 'tts', 'ttsRender', 'image', 'sfx', 'translate', 'detect', 'mediaModels', 'voiceSample'],
-  keywords: /\b(audio|voice|speech|transcrib|tts|text-to-speech|speech-to-text|whisper|image gen|generate (an? )?image|dall|gemini image|sound effect|sfx|foley|elevenlabs|translat|localiz|localis|multilingual|language|i18n)/i,
+  ctx: ['transcribe', 'tts', 'ttsRender', 'image', 'sfx', 'translate', 'detect', 'mediaModels', 'voiceSample', 'video'],
+  keywords: /\b(audio|voice|speech|transcrib|tts|text-to-speech|speech-to-text|whisper|image gen|generate (an? )?image|dall|gemini image|sound effect|sfx|foley|elevenlabs|video gen|text-to-video|image-to-video|veo|omni|translat|localiz|localis|multilingual|language|i18n)/i,
   summary: '`ai.transcribe/tts/image/sfx/translate/detect` — speech, sfx, images',
   migration: 'Direct OpenAI Whisper/TTS, Gemini/DALL·E image, or Google/DeepL translation calls via `http.fetch` with an app-held key → `ai.transcribe` / `ai.tts` / `ai.image` / `ai.translate` / `ai.detect` (platform-managed keys). Remove the app\'s own key.',
 
@@ -46,6 +52,23 @@ module.exports = {
       // — what an app's own model/voice chooser lists.
       mediaModels: async (params) => require('../media-catalog').list(params || {}),
       voiceSample: (params) => require('../media-samples').sample(params || {}),
+      // Text- or image-to-video (Gemini Omni). A direct promise for the finished
+      // file — a minute or more, so call it inside a ctx.jobs run (the Bridge
+      // method is already job-shaped). Paths are app-relative; `out` is required
+      // (not for `estimateOnly: true`, which returns the price and generates nothing).
+      video: {
+        generate: (params) => {
+          const p = params || {};
+          if (p.estimateOnly !== true && !p.out) throw Object.assign(new Error('video.generate requires an app-relative "out" path'), { code: 'E_BAD_PARAMS' });
+          const { signal, timeout, onProgress, ...rest } = p;
+          return require('../ai-video').generate(name, rest, {
+            outHint: p.out,
+            outFile: p.out ? safeJoin(app.dir, p.out) : undefined,
+            resolvePath: (rel) => safeJoin(app.dir, rel),
+            signal, timeout, onProgress,
+          });
+        },
+      },
     };
   },
 
@@ -59,6 +82,30 @@ module.exports = {
     'ai.detect': (app, params) => require('../ai-media').aiDetect(app.name, params),
     'ai.mediaModels': async (app, params) => require('../media-catalog').list(params || {}),
     'ai.voiceSample': (app, params) => require('../media-samples').sample(params || {}),
+    // Job-shaped like ai.music.generate: { jobId }, progress and the result flow
+    // through jobs.*; the file lands inside the app's sandbox, never as base64.
+    // Validation, the model choice, the cost cap and the spend gate run before
+    // the job starts, so a bad call throws here. `estimateOnly: true` answers at
+    // once with the price and starts nothing.
+    'ai.video.generate': async (app, params) => {
+      const video = require('../ai-video');
+      const p = params || {};
+      const plan = video.prepare(app.name, p, { outHint: p.out, resolvePath: (rel) => app.resolvePath(rel) });
+      if (plan.estimateOnly) return plan.estimate;
+      const rel = p.out || path.join('.data', 'video', Date.now().toString(36) + '.mp4');
+      const outFile = app.resolvePath(rel);
+      const job = require('../app-jobs').startJob(app.name, {
+        name: 'ai.video.generate',
+        meta: { prompt: String(p.prompt || '').slice(0, 120), out: rel, model: plan.model, provider: plan.adapter.provider, durationSeconds: plan.g.durationSeconds, resolution: plan.g.resolution },
+        run: async (job) => {
+          job.setProgress(1, `generating (${plan.adapter.label})`);
+          const res = await video.execute(plan, { outFile, signal: job.signal, onProgress: (pct, msg) => job.setProgress(pct, msg) });
+          const { ok, out, ...rest } = res; // eslint-disable-line no-unused-vars
+          return { out: rel, ...rest };
+        },
+      });
+      return { jobId: job.id };
+    },
   },
 
   // ---- Horst facet: pictures and speech, direct --------------------------------
@@ -74,6 +121,7 @@ module.exports = {
         'ai.sfx': 'sound_generate',
         'ai.transcribe': 'audio_transcribe',
         'ai.mediaModels': 'media_models',
+        'ai.video.generate': { deferred: 'a minutes-long job costing cents per second; no chat request behind it yet (apps call it as a job)' },
         'ai.ttsRender': { deferred: 'batch tag rendering for multi-line scripts; speech_generate speaks one text' },
         'ai.translate': { deferred: 'the chat model translates and detects language itself; no document-scale need yet' },
         'ai.detect': { deferred: 'the chat model translates and detects language itself; no document-scale need yet' },

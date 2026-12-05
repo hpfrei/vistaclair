@@ -27,13 +27,14 @@ const ADAPTERS = [
   require('./adapters/sfx-elevenlabs'),
   require('./adapters/music-local'),
   require('./adapters/music-lyria'),
+  require('./adapters/video-omni'),
 ];
 
 // The catalog `kind` each method serves, and the vendor whose default model is
 // the platform's built-in default for it (what a call gets with nothing set).
-const METHOD_KIND = { 'ai.tts': 'speech', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sfx', 'ai.music.generate': 'music' };
-const BUILTIN_PROVIDER = { 'ai.tts': 'openai', 'ai.transcribe': 'openai', 'ai.image': 'google', 'ai.sfx': 'elevenlabs', 'ai.music.generate': 'local' };
-const METHOD_LABEL = { 'ai.tts': 'TTS', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sound effect', 'ai.music.generate': 'music' };
+const METHOD_KIND = { 'ai.tts': 'speech', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sfx', 'ai.music.generate': 'music', 'ai.video.generate': 'video' };
+const BUILTIN_PROVIDER = { 'ai.tts': 'openai', 'ai.transcribe': 'openai', 'ai.image': 'google', 'ai.sfx': 'elevenlabs', 'ai.music.generate': 'local', 'ai.video.generate': 'google' };
+const METHOD_LABEL = { 'ai.tts': 'TTS', 'ai.transcribe': 'transcription', 'ai.image': 'image', 'ai.sfx': 'sound effect', 'ai.music.generate': 'music', 'ai.video.generate': 'video' };
 
 // Generic params per method, beyond the payload itself (input / audio / prompt).
 // A caller-supplied one the resolved model does not honour comes back in
@@ -44,6 +45,7 @@ const GENERIC_PARAMS = {
   'ai.image': ['image', 'aspectRatio', 'size', 'quality'],
   'ai.sfx': ['durationSeconds', 'loop', 'promptInfluence', 'format', 'sampleRate'],
   'ai.music.generate': ['duration', 'seed', 'continueFrom', 'instrumental', 'lyrics', 'negativePrompt', 'format', 'bpm', 'key'],
+  'ai.video.generate': ['durationSeconds', 'aspectRatio', 'resolution', 'audio', 'negativePrompt', 'seed', 'fps'],
 };
 
 function adapter(method, provider) {

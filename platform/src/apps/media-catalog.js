@@ -108,7 +108,14 @@ function unusableOf(a, exists) {
 function unitPriceOf(row) {
   try {
     const r = require('./spend-pricing').rateFor(row.method, row.modelId);
-    return r.priced && r.rate != null && r.unit !== 'tokens' ? { unit: r.unit, usd: r.rate } : null;
+    if (!(r.priced && r.rate != null && r.unit !== 'tokens')) return null;
+    // A model priced per tier (video: per resolution) lists every tier.
+    const tiers = require('./spend-pricing').DEFAULTS[row.method].byVariant;
+    const byVariant = tiers && tiers[row.modelId];
+    if (!byVariant) return { unit: r.unit, usd: r.rate };
+    const byResolution = {};
+    for (const k of Object.keys(byVariant)) byResolution[k] = require('./spend-pricing').rateFor(row.method, row.modelId, k).rate;
+    return { unit: r.unit, usd: r.rate, byResolution };
   } catch { return null; }
 }
 

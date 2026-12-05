@@ -20,7 +20,8 @@ const DEFAULTS = {
   // { 'ai.tts': { model, voice, format, speed, language, instructions },
   //   'ai.transcribe': { model, language }, 'ai.image': { model, aspectRatio, size },
   //   'ai.sfx': { model, format, durationSeconds, promptInfluence },
-  //   'ai.music.generate': { model, format, instrumental } }.
+  //   'ai.music.generate': { model, format, instrumental },
+  //   'ai.video.generate': { model, resolution, aspectRatio, durationSeconds, audio } }.
   // Empty = the built-in default per method (media/index.js BUILTIN_PROVIDER).
   // A call's own params always win; see ai-media.resolveMediaModel.
   mediaDefaults: {},

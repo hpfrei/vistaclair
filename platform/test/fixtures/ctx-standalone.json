@@ -247,6 +247,12 @@
     "vectorLiteral": {
       "kind": "function"
     },
+    "video": {
+      "kind": "object",
+      "keys": {
+        "generate": "function"
+      }
+    },
     "voiceSample": {
       "kind": "function"
     },

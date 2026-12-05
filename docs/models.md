@@ -56,6 +56,7 @@ One file per (method, vendor) in `adapters/`; `index.js` lists them
 | ai.sfx | `sfx-elevenlabs` | `POST /v1/sound-generation?output_format=…` (`xi-api-key`) | none (ElevenLabs lists no sound-effect models) — existence stays null; seeds carry the two ids |
 | ai.music.generate | `music-lyria` | Gemini `POST /v1beta/interactions` (`docs/music.md`) | `/v1beta/models` |
 | ai.music.generate | `music-local` | none: `music-ml.js` (MusicGen); `keyProvider: null`, `unavailable()` → `not-installed` | none |
+| ai.video.generate | `video-omni` | Gemini `POST /v1beta/interactions` (`docs/video.md`) | `/v1beta/models` |
 
 Adapter shape: `method`, `provider`, `label`, `keyProvider`, `defaultModel`,
 `seedModels`, `classify(id)`, `describe(model)` → `{ params[], formats, speed,
@@ -72,7 +73,7 @@ and comes back in `result.ignored`.
 
 1. `params.model` (also `provider/model`); 2. `params.provider` → that
 adapter's default; 3. the platform default `mediaDefaults[method].model`;
-4. the built-in default (`BUILTIN_PROVIDER`: tts/transcribe → openai, image → google, sfx → elevenlabs, music → local MusicGen).
+4. the built-in default (`BUILTIN_PROVIDER`: tts/transcribe → openai, image → google, sfx → elevenlabs, music → local MusicGen, video → google).
 
 - Unknown model, wrong kind, or a provider contradicting the model → throws
   (lists the valid ids) and `notifyModelUnavailable`.
@@ -87,7 +88,7 @@ adapter's default; 3. the platform default `mediaDefaults[method].model`;
   a byModel `null` is metered unpriced. A test fails when an adapter-served
   model has no byModel key (`test/media-resolve.test.js`).
 
-Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`.
+Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`; video (`ai.video.generate`, `ai-video.js`: Gemini Omni, per-second pricing by resolution) in `docs/video.md`.
 
 ## Sound effects (`ai.sfx`, `ai-media.aiSfx`)
 
@@ -155,7 +156,7 @@ mode follows the resolved model's descriptor (`modeFor`):
 |---|---|
 | `platform.directModel`, `platform.memoryModel` | `platform-settings` |
 | `horst.chatModel` (`''` = platform default, skipped), `horst.briefingModel`, `horst.triageModel`, `horst.directiveModel` | `agent/horst-settings` |
-| `media.ai.tts` (model, voice, format, speed, language, instructions), `media.ai.transcribe` (model, language), `media.ai.image` (model, aspectRatio, size, quality), `media.ai.sfx` (model, format, durationSeconds, promptInfluence), `media.ai.music.generate` (model, format) | `platform-settings` `mediaDefaults` |
+| `media.ai.tts` (model, voice, format, speed, language, instructions), `media.ai.transcribe` (model, language), `media.ai.image` (model, aspectRatio, size, quality), `media.ai.sfx` (model, format, durationSeconds, promptInfluence), `media.ai.music.generate` (model, format), `media.ai.video.generate` (model, resolution, aspectRatio, durationSeconds, audio) | `platform-settings` `mediaDefaults` |
 
 `read(target)` / `write(target, { model, voice })` are the only writers the
 review's kind uses; Setup writes `mediaDefaults` through `app:settings:set`.
