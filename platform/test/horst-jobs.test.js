@@ -24,6 +24,11 @@ const capabilities = require('../src/apps/capabilities');
 const governance = require('../src/apps/governance/horst-governance');
 const horstJobs = require('../src/apps/agent/horst-jobs');
 const horstDeliveries = require('../src/apps/agent/horst-deliveries');
+// The Map's live feed (agent/horst-trace.js): every job step is a hop.
+const horstTrace = require('../src/apps/agent/horst-trace');
+const hopsSeen = [];
+horstTrace.init({ broadcaster: { broadcast: (m) => { if (m.type === 'horst:hop') hopsSeen.push(m.hop); } } });
+const hopPairs = (kind) => hopsSeen.filter((h) => !kind || h.kind === kind).map((h) => `${h.from}>${h.to}`);
 
 const appsDir = makeAppsDir({ 'blender-app': {} });
 appManager.setAppsDir(appsDir);
@@ -120,6 +125,7 @@ const record = (id) => JSON.parse(fs.readFileSync(path.join(tmp, 'tool-jobs', `$
 const textOf = (r) => r.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 const reset = () => {
   convs.clear(); seen.length = 0;
+  hopsSeen.length = 0; horstTrace.watch('jobs-test');
   tg.messages.length = 0; tg.edits.length = 0; tg.photos.length = 0; tg.documents.length = 0;
 };
 
@@ -324,6 +330,12 @@ test('approval starts exactly the stored call and returns without blocking; the 
   assert.ok(!tg.messages.some((m) => /^✅ blender-app/.test(m.text)), 'the outcome is the photo, not a second message');
   // The progress message was closed with the outcome line.
   assert.ok(tg.edits.some((e) => e.method === 'editMessageText' && /^✅ blender-app › make_model done/.test(e.text)));
+  // The Map's hops, in order, under the conversation's trace.
+  const hp = hopPairs();
+  for (const p of ['chat>t:jobs', 'hjobs>chat', 'hjobs>tg:out', 'hjobs>deliveries', 'deliveries>tg:out']) assert.ok(hp.includes(p), `${p} in ${hp.join(', ')}`);
+  assert.ok(hp.indexOf('hjobs>deliveries') < hp.indexOf('deliveries>tg:out'));
+  assert.deepEqual(hopPairs('job.done'), ['hjobs>chat']);
+  assert.ok(hopsSeen.filter((h) => h.kind.startsWith('job.')).every((h) => h.trace === 'tg42'));
 });
 
 test('a question reaches Telegram and the chat; a reply to it answers the job; horst_job_reply answers from chat', async () => {
@@ -339,6 +351,7 @@ test('a question reaches Telegram and the chat; a reply to it answers the job; h
   await until(() => record(id).delivered === true);
   assert.match(convs.get('tg42').at(-1).text, /roof is red/);
   assert.equal(horstJobs.answerFromTelegram(CHAT, q.messageId, 'blue'), null, 'answered once');
+  assert.deepEqual(hopPairs('job.question'), ['hjobs>chat', 'hjobs>tg:out'], 'the question: into the chat and out to Telegram');
 
   // The Horst tab path: Horst passes the owner's answer with the chat tool.
   reset();
@@ -375,6 +388,7 @@ test('progress is one Telegram message edited in place, throttled to the latest 
   await sleep(200);
   assert.equal(editsOf().length, 2);
   assert.equal(tg.messages.filter((m) => m.text.startsWith('⏳')).length, 1, 'one progress message per job');
+  assert.equal(hopPairs('job.progress').length, 3, 'the progress message and its two edits: one hop each');
   open({ content: [{ type: 'text', text: 'done' }] });
   await until(() => record(id).delivered === true);
 });

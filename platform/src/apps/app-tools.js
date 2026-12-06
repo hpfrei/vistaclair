@@ -577,6 +577,19 @@ function callerRecord(caller) {
   return out;
 }
 
+// The Map's live feed: a Horst turn's tool call as one hop, to the box that
+// draws that tool (agent/horst-trace.js). A brain pull tool travels the other
+// way: its answer flows into the turn.
+function traceHorstTool(caller, appName, toolName, tool) {
+  try {
+    const trace = require('./agent/horst-trace');
+    const t = caller.conversationId || caller.sessionTag;
+    const node = trace.toolNode(appName, toolName, { job: tool?.kind === 'job' });
+    if (node === 'brain:tools') trace.hop(t, 'brain:tools', 'chat', 'tool.brain');
+    else trace.hop(t, 'chat', node, 'tool');
+  } catch { /* the map's feed never breaks a call */ }
+}
+
 // --- Tool-call audit (in-memory ring, newest last) ---
 const TOOL_AUDIT_MAX = 200;
 const toolAudit = []; // { ts, callerType, callerApp, caller, appName, toolName, durationMs, ok, error?, undeclared? }
@@ -642,7 +655,10 @@ async function callAppToolHandler(appName, toolName, args, caller = { type: 'sel
     throw new Error(authz.reason);
   }
   grantArgArtifacts(appName, args, caller);
-  if (caller.type === 'horst') horstTurnCalls.get(caller.sessionTag)?.push({ app: appName, tool: toolName });
+  if (caller.type === 'horst') {
+    horstTurnCalls.get(caller.sessionTag)?.push({ app: appName, tool: toolName });
+    traceHorstTool(caller, appName, toolName, tool);
+  }
   const startedAt = Date.now();
   const audit = { ts: startedAt, callerType: caller.type, callerApp: caller.appName || null, caller: who, appName, toolName, ...flag };
   if (tool.kind === 'job' && caller.type === 'horst' && !opts.approved) {

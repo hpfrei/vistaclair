@@ -182,6 +182,7 @@
       try { off(); } catch { /* already gone */ }
     }
     if (ui.mapStopReplay) { try { ui.mapStopReplay(); } catch {} ui.mapStopReplay = null; }
+    if (ui.mapLiveStop) { try { ui.mapLiveStop(); } catch {} ui.mapLiveStop = null; }
     ui.map = null;
   }
 
@@ -294,6 +295,7 @@
           <button class="hbtn" id="mapZoomFit" title="Fit the height, scroll sideways">Fit</button>
           <button class="hbtn icon" id="mapZoomIn" title="Zoom in">+</button>
         </span>
+        <span class="map-live" id="mapLive" title="Live: every path Horst takes plays here as it happens"></span>
         <button class="hbtn" id="mapReplay">▶ Replay recent activity</button>
       </div>
       <div class="map-wrap"><div id="mapHost" class="map-host"></div></div>
@@ -333,10 +335,10 @@
 
     // Live traffic animates the map as it happens.
     live('horst:event', (msg) => {
-      if (!ui.map || !msg.entry) return;
+      if (!ui.map || !msg.entry || document.hidden) return;
       window.HorstMap.flow(ui.map, msg.entry);
     });
-    live('horst:proposal', () => { if (ui.map) window.HorstMap.pulse(ui.map, 'approvals'); });
+    startMapLive();
     // Brain traffic animates the Brains section too.
     live('horst:todos', () => { if (ui.map) { window.HorstMap.pulse(ui.map, 'brain:prospective'); window.HorstMap.pulse(ui.map, 'brain:hub'); } });
     live('horst:missions', () => { if (ui.map) { window.HorstMap.pulse(ui.map, 'brain:goal'); window.HorstMap.pulse(ui.map, 'brain:hub'); } });
@@ -351,6 +353,61 @@
         onDone: () => { ui.mapStopReplay = null; btn.textContent = '▶ Replay recent activity'; },
       });
     });
+  }
+
+  // The live feed: while the Map is on screen and the tab visible, the server
+  // broadcasts every hop of every path (`horst:hop`, agent/horst-trace.js) and
+  // the player plays them in order. A watch heartbeat tells the server someone
+  // is looking — it broadcasts nothing otherwise. Hidden: no animation, no
+  // heartbeat; back: what happened meanwhile plays compressed (each edge once,
+  // ×n), fetched from the server's ring.
+  function startMapLive() {
+    const badge = document.getElementById('mapLive');
+    let folded = 0;
+    let note = '';
+    const paint = () => {
+      if (!badge) return;
+      badge.classList.toggle('on', !player.paused);
+      badge.innerHTML = `${player.paused ? 'paused' : 'live'}${note ? ` · ${escHtml(note)}` : ''}`
+        + (folded ? `<span class="map-folded" title="Signals folded into one animation per edge while a burst plays">+${folded} folded</span>` : '');
+    };
+    const player = window.HorstMap.player(ui.map, { onBacklog: (n) => { folded = n; paint(); } });
+    player.lastSeq = Number(ui.mapSummary?.hops?.seq) || 0;
+    let timer = null;
+    let stopped = false;
+    const viewer = Math.random().toString(36).slice(2, 12);
+    const watch = () => {
+      if (stopped || document.hidden) return;
+      api('/map/watch', { method: 'POST', body: JSON.stringify({ viewer }) }).catch(() => {});
+      timer = setTimeout(watch, 20000);
+    };
+    const onVis = async () => {
+      if (stopped) return;
+      if (document.hidden) {
+        clearTimeout(timer); timer = null;
+        api('/map/watch', { method: 'POST', body: JSON.stringify({ viewer, stop: true }) }).catch(() => {});
+        player.pause(); note = ''; paint();
+        return;
+      }
+      let fetched = [];
+      try { fetched = (await api(`/map/hops?since=${player.lastSeq}`)).hops || []; } catch { /* catch-up is best effort */ }
+      if (stopped) return;
+      const r = player.resume(fetched);
+      note = r.hops ? `${r.hops} while away` : '';
+      paint();
+      watch();
+    };
+    live('horst:hop', (msg) => { if (msg.hop) player.push(msg.hop); });
+    document.addEventListener('visibilitychange', onVis);
+    if (document.hidden) player.pause();
+    watch();
+    paint();
+    ui.mapLiveStop = () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      api('/map/watch', { method: 'POST', body: JSON.stringify({ viewer, stop: true }) }).catch(() => {});
+    };
   }
 
   function renderMapLegend(s) {

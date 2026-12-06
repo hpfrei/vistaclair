@@ -122,6 +122,7 @@ function render(rec, closing) {
 // Telegram answers an identical text with "message is not modified" — that is
 // success, not an error.
 async function edit(rec, text) {
+  require('./horst-trace').hop(rec.key, 'run:reminders', 'tg:out', 'reminder.edit');
   let res;
   try {
     res = await deps.telegram.call('editMessageText', { chat_id: rec.chatId, message_id: rec.messageId, text });
@@ -226,6 +227,7 @@ async function sendOne(ev, chatId) {
     title: ev.summary || '(untitled event)', location: ev.location || null,
   };
   rec.text = render(rec);
+  require('./horst-trace').hop(rec.key, 'run:reminders', 'tg:out', 'reminder');
   const sent = await deps.sendControlMessage(chatId, rec.text);
   const last = sent && sent[sent.length - 1];
   if (!last) return null;

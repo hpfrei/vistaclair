@@ -117,6 +117,9 @@ function record(links, meta = {}) {
     changed = true;
   }
   if (changed) save();
+  if (out.length) {
+    require('./horst-trace').hop(meta.conversationId || meta.jobId || batch, meta.source === 'job' ? 'hjobs' : 'chat', 'deliveries', 'delivery');
+  }
   return out;
 }
 

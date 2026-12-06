@@ -339,6 +339,7 @@ async function handleMessage(msg) {
   // back (2026-08; absorbed from the retired my-dashboard TG assistant).
   let effectiveText = text && !text.startsWith('/') ? text : '';
   let spokenTurn = false;
+  let mediaTurn = false; // the Map draws this turn through "Voice & files"
   if (priv && !effectiveText && msg && (msg.voice || msg.audio || msg.video_note || msg.photo || msg.document)) {
     telegram.call(KEY, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
     const enriched = await platformHorst.enrichTelegramMedia(msg);
@@ -349,6 +350,7 @@ async function handleMessage(msg) {
       }
       effectiveText = enriched.text;
       spokenTurn = !!enriched.spoken;
+      mediaTurn = true;
     }
   }
 
@@ -358,7 +360,7 @@ async function handleMessage(msg) {
   if (priv && effectiveText) {
     telegram.call(KEY, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
     try {
-      const r = await platformHorst.chatFromTelegram(chatId, effectiveText);
+      const r = await platformHorst.chatFromTelegram(chatId, effectiveText, { media: mediaTurn });
       const markupRows = [
         ...r.pendingDirectives.map((d) => ([
           { text: `✅ Confirm directive #${d.id}`, callback_data: `horst_dir:${d.id}:active` },

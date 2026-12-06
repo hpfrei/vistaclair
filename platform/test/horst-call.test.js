@@ -311,6 +311,21 @@ test('taint: an untainted $0.04 picture runs at once and returns the file', asyn
   assert.equal(fetched.length, 1);
 });
 
+test('the Map hops: every batch goes platform_call → Quote & taint; a quick run\'s files are one delivery from the turn', async () => {
+  const trace = require('../src/apps/agent/horst-trace');
+  const hops = [];
+  trace.init({ broadcaster: { broadcast: (m) => { if (m.type === 'horst:hop') hops.push(m.hop); } } });
+  trace.watch('call-test');
+  const cid = newConv();
+  await horstCall.platformCall(image(GEMINI_IMG), callerOf(cid));
+  assert.deepEqual(hops.map((h) => `${h.from}>${h.to}`), ['t:call>quote', 'chat>deliveries']);
+  assert.ok(hops.every((h) => h.trace === cid));
+  hops.length = 0;
+  await horstCall.platformCall({ calls: [video(GROK, 8, '720p'), video(OMNI, 8, '720p')] }, callerOf(cid));
+  assert.deepEqual(hops.map((h) => `${h.from}>${h.to}`), ['t:call>quote'], 'a card: the proposal broadcast carries it on (quote → Approvals)');
+  trace.watch('call-test', { stop: true });
+});
+
 test('taint: a prompt-window message carrying taint cards even a $0.04 call', async () => {
   const cid = newConv();
   windows.set(cid, [{ role: 'assistant', status: 'done', text: 'summary', taint: ['read an email (email_read)'] }]);
