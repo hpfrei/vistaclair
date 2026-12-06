@@ -59,7 +59,7 @@ const tabRuns = new Map();    // tabId → runId (a tab that exited keeps its ru
 let sweepTimer = null;
 
 // init({ orchestration, cliSessionManager, store, broadcaster, pendingQuestions,
-//        state: { get() → { runs }, save() }, isOwnerRequest?, controlChatId?,
+//        state: { get() → { runs }, save() }, controlChatId?,
 //        tgCall?(method, params), remoteStatus?(tabId), now?, cardEditMs?, settleMs?,
 //        refreshDebounceMs?, sweepMs? })
 function init(options = {}) {
@@ -381,7 +381,6 @@ async function bind(chatId, runId) {
   freshEvents(d, b); // no history replay
   runs()[runId] = b;
   save();
-  broadcastBinding(runId, true);
   await serial(runId, () => refresh(runId, { resend: true }));
   // Questions already waiting reach the chat now.
   for (const a of pendingAsks(runId)) await postQuestion(runId, a.askId);
@@ -405,13 +404,7 @@ async function unbind(runId, { note = '⏏ Disconnected from Telegram.' } = {}) 
   save();
   cards.delete(runId);
   candidates.delete(runId);
-  broadcastBinding(runId, false, b.name);
   return true;
-}
-
-function broadcastBinding(runId, bound, name) {
-  const b = getBinding(runId);
-  try { deps.broadcaster?.broadcast({ type: 'tg:binding', runId, name: name || b?.name || `orch-${runId}`, bound }); } catch {}
 }
 
 // ---------------------------------------------------------------------------
@@ -628,7 +621,6 @@ async function refresh(runId, { resend = false } = {}) {
     await push(runId, `🗑 ${b.title || b.name}: the run no longer exists — disconnected.`);
     delete runs()[runId];
     save();
-    broadcastBinding(runId, false, b.name);
     return;
   }
   const title = titleOf(d, b);
@@ -1012,54 +1004,13 @@ function mountApi(router, base, authed) {
   router.post(`${base}/run/:runId/refresh`, guard(async (req, res) => { res.json(await refreshOrchestrator(runIdOf(req))); }));
 }
 
-function ownerChat() {
-  if (deps.controlChatId) return deps.controlChatId();
-  return require('./platform-horst').controlChatId();
-}
-
-// The dashboard's "continue on Telegram" (owner only). Mounted on the Pro
-// router outside the auth-exempt /pro/tg-session subtree, so core's auth
-// middleware guards it; the handler re-checks isOwnerRequest regardless.
-function mountHandoff(router) {
-  const base = '/pro/tg-handoff';
-  const owner = (handler) => async (req, res) => {
-    if (typeof deps.isOwnerRequest !== 'function' || !deps.isOwnerRequest(req)) return res.status(403).json({ error: 'owner only' });
-    if (!enabled()) return res.status(404).json({ error: 'Orchestration runs are not available on this server' });
-    try { await handler(req, res); } catch (err) { res.status(400).json({ error: err.message }); }
-  };
-  const chat = () => {
-    const id = ownerChat();
-    if (id == null) throw new Error('Telegram is not configured: set up the control bot in restricted mode and claim its chat');
-    return id;
-  };
-  const runIdOf = (req) => {
-    const id = String((req.body && req.body.runId) || '');
-    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw new Error('runId required');
-    return id;
-  };
-
-  router.post(`${base}/bind`, owner(async (req, res) => {
-    const runId = runIdOf(req);
-    await bind(chat(), runId);
-    res.json({ ok: true, runId, bound: true });
-  }));
-  router.post(`${base}/unbind`, owner(async (req, res) => {
-    const runId = runIdOf(req);
-    await unbind(runId);
-    res.json({ ok: true, runId, bound: false });
-  }));
-  router.get(`${base}/bindings`, owner(async (req, res) => {
-    res.json({ runs: boundRuns(ownerChat()) });
-  }));
-}
-
 // Tests: wait for every queued refresh / Telegram op.
 async function _settled() {
   for (let i = 0; i < 5; i++) await Promise.all([...chains.values()]);
 }
 
 module.exports = {
-  init, enabled, handleBroadcast, handleCallback, sessionsView, mountApi, mountHandoff,
+  init, enabled, handleBroadcast, handleCallback, sessionsView, mountApi,
   bind, unbind, send, interrupt, answerAsk, answerRemote, remoteSessions, pauseRun, resumeRun, refreshOrchestrator,
   getBinding, boundRuns, runOfTab, askRun, orchestratorTabOf, inlineOptions, runDetail,
   refresh: (runId) => serial(runId, () => refresh(runId)), _settled,

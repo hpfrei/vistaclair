@@ -69,7 +69,7 @@ function world({ runsOptions = {} } = {}) {
   const pendingQuestions = new Map();
   const w = {
     appsDir, sessions, run, orchestration, sent, broadcasts, broadcaster, pendingQuestions, statePath,
-    owner: true, controlChat: CHAT,
+    controlChat: CHAT,
     init() {
       listeners.length = 0;
       tgSession.init({
@@ -77,7 +77,7 @@ function world({ runsOptions = {} } = {}) {
         store: { getAll: () => [], loadSessionIntoMemory: () => [] },
         secretStore, broadcaster, appsDir, proDir: appsDir, pendingQuestions,
         clearPendingQuestionsForTab: () => {}, orchestration,
-        isOwnerRequest: () => w.owner, controlChatId: () => w.controlChat,
+        controlChatId: () => w.controlChat,
         runsOptions: { tgCall, cardEditMs: 0, settleMs: 0, refreshDebounceMs: 0, sweepMs: 0, ...runsOptions },
       });
     },
@@ -322,13 +322,12 @@ test('without events in describeRun, a failed or blocked last report is pushed o
   assert.match(card.params.text, /⛔ w1 — API: blocked/);
 });
 
-test('disconnect drops the binding and tells the dashboard', async () => {
+test('disconnect drops the binding', async () => {
   const w = world();
   await tgRuns.bind(CHAT, 'r1');
   await tgRuns.handleCallback(CHAT, 'vr:x:r1');
   await settle();
   assert.equal(w.saved().runs.r1, undefined);
-  assert.deepEqual(w.broadcasts.filter((b) => b.type === 'tg:binding').map((b) => [b.runId, b.name, b.bound]), [['r1', 'orch-r1', true], ['r1', 'orch-r1', false]]);
 });
 
 // --- Transcript -------------------------------------------------------------
@@ -481,32 +480,6 @@ function call(router, key, body = {}) {
   });
 }
 
-test('the handoff routes are the owner\'s, outside the exempt Mini App subtree', async () => {
-  const w = world();
-  const router = fakeRouter();
-  tgRuns.mountHandoff(router);
-  for (const key of router.routes.keys()) assert.doesNotMatch(key, /\/pro\/tg-session/);
-
-  w.owner = false;
-  assert.equal((await call(router, 'POST /pro/tg-handoff/bind', { runId: 'r1' })).status, 403);
-  assert.equal((await call(router, 'GET /pro/tg-handoff/bindings')).status, 403);
-  assert.equal(tgRuns.getBinding('r1'), null);
-
-  w.owner = true;
-  w.controlChat = null;
-  const noBot = await call(router, 'POST /pro/tg-handoff/bind', { runId: 'r1' });
-  assert.equal(noBot.status, 400);
-  assert.match(noBot.body.error, /Telegram is not configured/);
-
-  w.controlChat = CHAT;
-  assert.deepEqual((await call(router, 'POST /pro/tg-handoff/bind', { runId: 'r1' })).body, { ok: true, runId: 'r1', bound: true });
-  assert.deepEqual((await call(router, 'GET /pro/tg-handoff/bindings')).body, { runs: ['r1'] });
-  assert.ok(w.broadcasts.some((b) => b.type === 'tg:binding' && b.runId === 'r1' && b.bound === true && b.name === 'orch-r1'));
-  assert.deepEqual((await call(router, 'POST /pro/tg-handoff/unbind', { runId: 'r1' })).body, { ok: true, runId: 'r1', bound: false });
-  assert.deepEqual((await call(router, 'GET /pro/tg-handoff/bindings')).body, { runs: [] });
-  await settle();
-});
-
 test('a mirror run (orchestrator on the master) is skipped: no list entry, no bind, pause, resume or refresh', async () => {
   const w = world();
   const mirror = { key: 'k1', host: 'master', orchestrator: 'orch-m1', closed: false };
@@ -554,9 +527,6 @@ test('without ctx.orchestration the run features are off', async () => {
   const w = world();
   tgRuns.init({ state: { get: () => ({}), save() {} } });
   assert.equal(tgRuns.enabled(), false);
-  const router = fakeRouter();
-  tgRuns.mountHandoff(router);
-  assert.equal((await call(router, 'POST /pro/tg-handoff/bind', { runId: 'r1' })).status, 403);
   assert.ok(w);
 });
 

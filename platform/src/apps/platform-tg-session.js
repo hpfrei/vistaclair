@@ -53,7 +53,6 @@ function init(options) {
     store: deps.store,
     broadcaster: deps.broadcaster,
     pendingQuestions: deps.pendingQuestions,
-    isOwnerRequest: deps.isOwnerRequest,
     controlChatId: deps.controlChatId,
     state: { get: () => state, save: saveState },
     ...(deps.runsOptions || {}), // tests: timing knobs, tgCall
@@ -399,10 +398,8 @@ function mountApi(router) {
     res.json(result);
   }));
 
-  // Orchestration runs: <base>/runs, <base>/run/:runId[/…] (same auth), and
-  // the owner-authed /pro/tg-handoff/* outside this exempt subtree.
+  // Orchestration runs: <base>/runs, <base>/run/:runId[/…] (same auth).
   tgRuns.mountApi(router, base, authed);
-  tgRuns.mountHandoff(router);
 }
 
 module.exports = {
