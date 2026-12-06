@@ -201,6 +201,7 @@ module.exports = {
       {
         def: {
           name: 'calendar_list',
+          untrusted: 'calendar events (invites and descriptions outsiders wrote)',
           description: 'List the user\'s calendar events in a time window. Returns title, when, end, location, attendee emails, account, eventId, calendarId. Read-only — event changes go through governance proposals.',
           inputSchema: { type: 'object', properties: {
             timeMin: { type: 'string', description: 'ISO start (default: now).' },

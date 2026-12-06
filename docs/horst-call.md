@@ -74,7 +74,8 @@ and every other caller are refused; routines, triage and missions have no tools.
    model does not offer) → `E_BAD_PARAMS` with the options.
 4. **Card or run** — ONE `platform.call` proposal when any call is unpriced,
    the batch total plus what ran without a tap in this conversation in the last
-   15 minutes (`WINDOW_MS`, in memory) is above $0.50 (`THRESHOLD_USD`), or the
+   15 minutes (`WINDOW_MS`; kept in `.horst/platform-call-spend.json`, written
+   atomically, older entries dropped on load, so a restart keeps it) is above $0.50 (`THRESHOLD_USD`), or the
    conversation is tainted and the batch costs anything. The result tells
    Horst to say the warning (price and why) in his reply. Else it runs now and
    its price joins the window.
@@ -121,7 +122,7 @@ A conversation is tainted while its prompt can still carry untrusted content:
 
 | Source | Seen by |
 |---|---|
-| a facet tool marked `untrusted` (the email reads: `email_search`, `email_get`, `email_contacts`, `email_attachment`, `email_draft_reply`) | `app-tools.horstTurnTools(sessionTag)` |
+| a facet tool marked `untrusted`: the email reads (`email_search`, `email_get`, `email_contacts`, `email_attachment`, `email_draft_reply`), `calendar_list` (outsiders' invites and descriptions), `app_log` (app- and visitor-provided text), `analytics_query` (visitor paths, referrers, agents) | `app-tools.horstTurnTools(sessionTag)` |
 | any non-`__platform__` app tool called in the turn | same |
 | `WebFetch` / `WebSearch` | `ai-service.runToolUses(instanceId)`: the run's live stream-json (kept a minute after it ends) |
 | an owner's Telegram attachment (`[attached: vc-artifact://…]`) | the user message text |
@@ -136,11 +137,13 @@ attachment) taints every call while it is inside that window; 24 newer
 messages push it out. Tainted → every call that costs anything is a card that
 names the reason; outward acts are cards anyway.
 
+Memory recall (the brain context in the system prompt, `memory_search`) does
+not taint, on purpose: recall rides on nearly every turn, so tainting it would
+card every paid call; its facts are curated (provenance, contradiction checks)
+rather than raw third-party text.
+
 ## Not built
 
-- `calendar_list`, `app_log`, `analytics_query` do not taint (third-party text
-  in invites, logs and visitor data): one `untrusted` line each when wanted.
-- Memory recall in the system prompt does not taint (curated facts).
-- The no-tap spend window survives no restart; vendor polling does not resume
-  after one (the batch job ends `interrupted`).
+- Vendor polling does not resume after a restart (the batch job ends
+  `interrupted`).
 - Members beyond the six above (maps, transcription, translation) have no contract yet.

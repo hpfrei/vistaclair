@@ -64,6 +64,7 @@ module.exports = {
       {
         def: {
           name: 'analytics_query',
+          untrusted: 'site visitor data (paths, referrers, user agents)',
           description: 'Read-only. Site analytics of one app\'s site (opt-in per site): visitors, pageviews, hits, bounce rate and more, grouped by day, page, referrer, utm campaign, country, browser, os, device, language, status or event. Also the live visitor count (live:true).',
           inputSchema: { type: 'object', properties: {
             app: { type: 'string' },

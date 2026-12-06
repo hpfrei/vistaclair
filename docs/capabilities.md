@@ -68,7 +68,8 @@ capability or service module (cycle).
     `{ tool?, call }` carries the contract `platform_call` runs it by — asks,
     quote, job, files (`docs/horst-call.md`, rule 27 `horst-call`).
     A tool def's `untrusted: '<what>'` marks output that is third-party
-    content (the email reads): calling it taints the chat turn.
+    content (the email reads, `calendar_list`, `app_log`, `analytics_query`):
+    calling it taints the chat turn.
   - `kinds` — governance action kinds (below). `helpers.launcher(kind)` reaches
     executors that higher-level modules registered; use it rather than
     requiring an agent-side module.

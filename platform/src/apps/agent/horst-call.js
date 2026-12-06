@@ -52,14 +52,16 @@ const EXT_MIME = { mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav:
 const MIME_EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/pcm': 'pcm', 'audio/L16': 'pcm', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 let deps = {};
-const spent = new Map(); // conversationId → [{ at, usd }] — runs without a tap (in memory)
+const spent = new Map(); // conversationId → [{ at, usd }] — runs without a tap
+const SPENT_FILE = 'platform-call-spend.json';
 
-// init({ dataHome, governance, appendMessage(conversationId, text, extra),
+// init({ dir, dataHome, governance, appendMessage(conversationId, text, extra),
 //        loadConversation(id), promptWindow(conv) → [message], onStaged?(caller, p),
-//        now?, pollMs? }) — sweeps the scratch root (a restart leaves no half run).
+//        now?, pollMs? }) — sweeps the scratch root (a restart leaves no half run)
+// and reloads the no-tap spend window from <dir>/platform-call-spend.json.
 function init(options = {}) {
   deps = options;
-  spent.clear();
+  loadSpent();
   if (deps.dataHome) {
     try { fs.rmSync(scratchRoot(), { recursive: true, force: true }); } catch {}
     try { fs.mkdirSync(scratchRoot(), { recursive: true }); } catch {}
@@ -218,6 +220,43 @@ function taintOf(caller) {
 // The spend window (anti-splitting)
 // ---------------------------------------------------------------------------
 
+// The window persists in the Horst state dir (atomic write), so a restart
+// does not reset it; entries older than WINDOW_MS are dropped on load and save.
+function spentPath() { return deps.dir ? path.join(deps.dir, SPENT_FILE) : null; }
+
+function prunedSpent() {
+  const cutoff = now() - WINDOW_MS;
+  const out = {};
+  for (const [id, list] of spent) {
+    const kept = list.filter((e) => e && Number.isFinite(e.at) && e.at >= cutoff && Number.isFinite(e.usd));
+    if (kept.length) out[id] = kept;
+  }
+  return out;
+}
+
+function loadSpent() {
+  spent.clear();
+  const file = spentPath();
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  for (const [id, list] of Object.entries((data && data.conversations) || {})) if (Array.isArray(list)) spent.set(id, list);
+  const kept = prunedSpent();
+  spent.clear();
+  for (const [id, list] of Object.entries(kept)) spent.set(id, list);
+}
+
+function saveSpent() {
+  const file = spentPath();
+  if (!file) return;
+  try {
+    fs.mkdirSync(deps.dir, { recursive: true });
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ conversations: prunedSpent() }, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (err) { console.warn('[horst-call] spend window write failed:', err.message); }
+}
+
 function windowUsd(conversationId) {
   const cutoff = now() - WINDOW_MS;
   const list = (spent.get(conversationId) || []).filter((e) => e.at >= cutoff);
@@ -229,6 +268,7 @@ function noteSpent(conversationId, usd) {
   if (!conversationId) return;
   windowUsd(conversationId);
   spent.get(conversationId).push({ at: now(), usd: Number(usd) || 0 });
+  saveSpent();
 }
 
 // ---------------------------------------------------------------------------

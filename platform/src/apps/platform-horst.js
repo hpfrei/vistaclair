@@ -2272,6 +2272,7 @@ function init(options) {
   // platform_call: the platform methods Horst runs as apps do (agent/horst-call.js);
   // a costly, unpriced or tainted batch is a platform.call card.
   horstCall.init({
+    dir: horstDir(),
     dataHome: options.dataHome || path.join(options.appsDir, '..', 'data'),
     governance,
     appendMessage: appendAssistantMessage,
