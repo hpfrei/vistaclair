@@ -31,7 +31,7 @@ function actor(req, res) {
 // owner caller is not restricted, an unknown id falls through to the module.
 function allowed(req, res, id, sides, verb) {
   if (!req.vcSession) return true;
-  const rec = changeRequests._internals.byId(id);
+  const rec = changeRequests._internals.lookup(id);   // an archived record keeps its parties
   if (!rec) return true;
   const party = changeRequests.partyOf(req.vcSession.instanceId, rec);
   if (sides.some((side) => party[side])) return true;
