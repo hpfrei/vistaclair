@@ -101,6 +101,7 @@ governance.init({
 });
 const convs = new Map();   // conversationId → [{ text, ...extra }]
 const windows = new Map(); // conversationId → the prompt window's messages
+const OWNER_NAMED = { role: 'user', status: 'done', text: 'compare grok and gemini (omni), also gpt and eleven' };
 const appendMessage = (id, text, extra) => {
   if (!convs.has(id)) convs.set(id, []);
   const msg = { text, ...extra };
@@ -116,7 +117,9 @@ const horstCallDeps = {
   governance,
   appendMessage,
   now: () => Date.now() + clock,
-  loadConversation: (id) => ({ id, messages: windows.get(id) || [] }),
+  // The owner named the models in this conversation (the model is the owner's
+  // choice: horst-call ownerNamed); a test that sets a window says it itself.
+  loadConversation: (id) => ({ id, messages: windows.get(id) || [OWNER_NAMED] }),
   promptWindow: (conv) => conv.messages,
 };
 horstCall.init(horstCallDeps);
@@ -216,6 +219,43 @@ test('E_INCOMPLETE: a batch of two video models offers the options both accept',
   assert.match(o.note, /every chosen model accepts/);
   assert.equal(pendingFor(cid).length, 0);
   assert.deepEqual(videoRuns, []);
+});
+
+test('E_INCOMPLETE: models the owner never named (the live test of 2026-12-06) are the owner\'s choice, not Horst\'s', async () => {
+  const cid = newConv();
+  // The owner's words: a list question, then "one each" without a model or provider.
+  windows.set(cid, [
+    { role: 'user', status: 'done', text: 'Welche Video Generation Modelle hast du?' },
+    { role: 'assistant', status: 'done', text: `I have ${GROK}, grok-imagine-video, grok-imagine-video-1.5-lite and ${OMNI}. Which ones?` },
+    { role: 'user', text: 'Mach mir je ein 8 sec video, damit ich vergleichen kann, 720p, 9:16, über: Vogelperspektive, St. Moritz, Meta Quest' },
+  ]);
+  const four = [video('grok-imagine-video-1.5-lite', 8, '720p'), video('grok-imagine-video', 8, '720p'), video(GROK, 8, '720p'), video(OMNI, 8, '720p')];
+  const r = await horstCall.platformCall({ calls: four }, callerOf(cid));
+  assert.equal(r.structuredContent.code, 'E_INCOMPLETE');
+  assert.deepEqual(r.structuredContent.missing.map((m) => [m.call, m.fields, m.modelNotNamedByOwner]), [1, 2, 3, 4].map((n) => [n, ['model'], true]));
+  assert.match(textOf(r), /never pick one/);
+  const values = r.structuredContent.options['ai.video.generate'].model.values;
+  assert.equal(values.find((v) => v.id === GROK).quoteUsd, 0.64, 'the price of one clip per model');
+  assert.equal(values.find((v) => v.id === OMNI).quoteUsd, 0.56);
+  assert.equal(pendingFor(cid).length, 0, 'no card');
+  assert.deepEqual(videoRuns, []);
+
+  // The owner names a provider: its models count, the other provider's do not.
+  windows.get(cid).push({ role: 'user', text: 'nimm xAI' });
+  const one = await horstCall.platformCall({ calls: [video(GROK, 8, '720p'), video(OMNI, 8, '720p')] }, callerOf(cid));
+  assert.equal(one.structuredContent.code, 'E_INCOMPLETE');
+  assert.deepEqual(one.structuredContent.missing.map((m) => m.call), [2]);
+
+  // Named in the owner's words (a family word of the id): staged as one card.
+  windows.get(cid).push({ role: 'user', text: 'und Gemini Omni' });
+  const ok = await horstCall.platformCall({ calls: [video(GROK, 8, '720p'), video(OMNI, 8, '720p')] }, callerOf(cid));
+  assert.ok(!ok.isError, textOf(ok));
+  assert.equal(pendingFor(cid).length, 1);
+  // Horst's own words never count: a model only he mentioned stays missing.
+  const cid2 = newConv();
+  windows.set(cid2, [{ role: 'assistant', status: 'done', text: `I suggest ${GROK}` }, { role: 'user', text: 'ok, 8 s 720p' }]);
+  const his = await horstCall.platformCall({ calls: [video(GROK, 8, '720p')] }, callerOf(cid2));
+  assert.equal(his.structuredContent.code, 'E_INCOMPLETE');
 });
 
 // ---- 2. the threshold --------------------------------------------------------
@@ -328,7 +368,7 @@ test('the Map hops: every batch goes platform_call → Quote & taint; a quick ru
 
 test('taint: a prompt-window message carrying taint cards even a $0.04 call', async () => {
   const cid = newConv();
-  windows.set(cid, [{ role: 'assistant', status: 'done', text: 'summary', taint: ['read an email (email_read)'] }]);
+  windows.set(cid, [OWNER_NAMED, { role: 'assistant', status: 'done', text: 'summary', taint: ['read an email (email_read)'] }]);
   const r = await horstCall.platformCall(image(GEMINI_IMG), callerOf(cid));
   const [p] = pendingFor(cid);
   assert.ok(p, 'carded');
@@ -340,7 +380,7 @@ test('taint: a prompt-window message carrying taint cards even a $0.04 call', as
 
 test('taint: a Telegram attachment in a user message cards the call', async () => {
   const cid = newConv();
-  windows.set(cid, [{ role: 'user', status: 'done', text: 'draw this [attached: vc-artifact://art_abc photo.jpg]' }]);
+  windows.set(cid, [OWNER_NAMED, { role: 'user', status: 'done', text: 'draw this [attached: vc-artifact://art_abc photo.jpg]' }]);
   await horstCall.platformCall(image(GEMINI_IMG), callerOf(cid));
   const [p] = pendingFor(cid);
   assert.ok(p, 'carded');
@@ -391,7 +431,7 @@ test('taint: WebFetch in the run\'s live trace cards the call', async () => {
 
 test('taint: a free call is never carded for taint', async () => {
   const cid = newConv();
-  windows.set(cid, [{ role: 'assistant', status: 'done', text: 'x', taint: ['read an email'] }]);
+  windows.set(cid, [OWNER_NAMED, { role: 'assistant', status: 'done', text: 'x', taint: ['read an email'] }]);
   setPrices({ [`ai.image@${GEMINI_IMG}`]: 0 });
   const r = await horstCall.platformCall(image(GEMINI_IMG), callerOf(cid));
   assert.equal(pendingFor(cid).length, 0);

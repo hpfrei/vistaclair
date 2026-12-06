@@ -100,7 +100,11 @@ module.exports = {
         meta: { prompt: String(p.prompt || '').slice(0, 120), out: rel, model: plan.model, provider: plan.adapter.provider, durationSeconds: plan.g.durationSeconds, resolution: plan.g.resolution },
         run: async (job) => {
           job.setProgress(1, `generating (${plan.adapter.label})`);
-          const res = await video.execute(plan, { outFile, signal: job.signal, onProgress: (pct, msg) => job.setProgress(pct, msg) });
+          const res = await video.execute(plan, {
+            outFile, signal: job.signal,
+            onProgress: (pct, msg) => job.setProgress(pct, msg),
+            onSubmitted: (vendorRequestId) => job.setMeta({ vendorRequestId, submittedAt: Date.now() }),
+          });
           const { ok, out, ...rest } = res; // eslint-disable-line no-unused-vars
           return { out: rel, ...rest };
         },

@@ -1,21 +1,28 @@
 // ai.video.generate → Google Gemini Omni (text/image-to-video) via the Gemini
-// Interactions API — the endpoint Lyria uses.
+// Interactions API — the endpoint Lyria uses. Synchronous: the create call
+// answers with the finished video.
 //   POST https://generativelanguage.googleapis.com/v1beta/interactions
 //   headers x-goog-api-key, Content-Type, Api-Revision: 2026-05-20
 //   body { model, input, response_format: { type: 'video', aspect_ratio,
-//          resolution, duration, delivery } }
+//          resolution, duration: '<n>s', delivery?: 'uri' } }
 // `input` is the prompt string, or typed parts when frames are given:
-//   [{ type: 'image', mime_type, data (base64), role? }, { type: 'text', text }].
+//   [{ type: 'image', mime_type, data (base64) } (first, then last frame),
+//    { type: 'text', text }] — the order says which frame is which.
+// Source: aistudio.google.com/docs/omni (ai.google.dev/gemini-api/docs/omni):
+// `duration` is a string of whole seconds ("15s"; a number is refused with
+// HTTP 400 "Invalid input at 'response_format'", seen live 2026-12-06),
+// `delivery` has the one value 'uri' (without it the video comes inline), the
+// frames carry no role, the REST answer is `steps[]` of type `model_output`
+// whose `content[]` holds `{ type: 'video', mime_type, data }` or, with
+// `delivery: 'uri'`, `{ type: 'video', mime_type, uri }`.
 //
-// ASSUMED, NOT MEASURED (the video answer is not documented and no real call
-// is made by the platform's tests — docs/video.md "Wire format"): the answer
-// follows Lyria's shape, `steps[]` of type `model_output` whose `content[]`
-// holds `{ type: 'video', mime_type, data }` (inline base64) or, with
-// `delivery: 'uri'`, `{ type: 'video', mime_type, uri }`; the image parts carry
-// `role: 'first_frame'` (only with a last frame) and the last frame's `role: 'last_frame'`. A refusal is HTTP 400 { error: { code: 'prohibited_content' } }
-// as for Lyria, or an answer without a video block whose status / text names a
-// block. Everything this file assumes is in one place so a measured shape
-// changes only this file.
+// ASSUMED, NOT MEASURED (no real call is made by the platform's tests —
+// docs/video.md "Wire format"): the Api-Revision header (Lyria's), a refusal
+// as HTTP 400 { error: { code: 'prohibited_content' } } as for Lyria, or an
+// answer without a video block whose status / text names a block; an
+// in_progress answer with an id that GET /interactions/<id> finishes.
+// Everything this file assumes is in one place so a measured shape changes
+// only this file.
 const { googleHeaders, listGemini } = require('../http');
 const { licence } = require('../licences');
 
@@ -70,7 +77,7 @@ module.exports = {
   },
   licence: () => licence('google-genai'),
 
-  // The delivery the call asks for.
+  // The delivery the call asks for ('inline' is the default and is not sent).
   delivery: (g) => (estimatedBytes(g) > INLINE_LIMIT_BYTES ? 'uri' : 'inline'),
 
   // g: { prompt, durationSeconds, aspectRatio, resolution, image?, lastImage? }
@@ -78,11 +85,10 @@ module.exports = {
   buildRequest(g, model, key) {
     let input = g.prompt;
     if (g.image || g.lastImage) {
-      const part = (im, role) => ({ type: 'image', mime_type: im.mimeType, data: im.data, ...(role ? { role } : {}) });
-      const both = !!(g.image && g.lastImage);
+      const part = (im) => ({ type: 'image', mime_type: im.mimeType, data: im.data });
       input = [
-        ...(g.image ? [part(g.image, both ? 'first_frame' : null)] : []),
-        ...(g.lastImage ? [part(g.lastImage, 'last_frame')] : []),
+        ...(g.image ? [part(g.image)] : []),
+        ...(g.lastImage ? [part(g.lastImage)] : []),
         { type: 'text', text: g.prompt },
       ];
     }
@@ -90,9 +96,9 @@ module.exports = {
       type: 'video',
       aspect_ratio: g.aspectRatio,
       resolution: g.resolution,
-      duration: g.durationSeconds,
-      delivery: this.delivery(g),
+      duration: `${g.durationSeconds}s`,
     };
+    if (this.delivery(g) === 'uri') response_format.delivery = 'uri';
     return {
       url: INTERACTIONS,
       init: {

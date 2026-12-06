@@ -173,6 +173,61 @@ function optionsFor(call, chosen) {
   return out;
 }
 
+// The price of the call with each usable model, when the other fields allow a
+// quote (sync, no network): `quoteUsd` on options.model.values[] (a clip at
+// the asked length and resolution, an image …).
+function pricePerModel(c, opts) {
+  const values = opts && opts.model && opts.model.values;
+  if (!Array.isArray(values)) return;
+  for (const v of values) {
+    if (!v.usable) continue;
+    const q = safe(() => quoteOf(c.call, { ...c.params, model: v.id }), null);
+    if (q && q.usd != null) v.quoteUsd = Math.round(q.usd * 10000) / 10000;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The owner's model choice
+// ---------------------------------------------------------------------------
+// `model` is an ask field: the owner chooses it, Horst never does. A chosen
+// model counts only when the owner's own messages in the prompt window
+// (promptWindow, the same 24 messages the model sees, this turn's request
+// included) name it: its id, a family word of the id (`grok`, `gemini`,
+// `omni` — not generic words like `video` or `flash`) or its provider
+// (`xai`, `google`). Else the call is E_INCOMPLETE with `model` missing.
+
+const GENERIC_WORDS = new Set([
+  'video', 'videos', 'image', 'images', 'imagine', 'flash', 'lite', 'preview', 'pro', 'mini', 'nano', 'turbo', 'fast',
+  'tts', 'audio', 'music', 'sound', 'speech', 'voice', 'sfx', 'effects', 'model', 'generate', 'generation', 'latest',
+  'standard', 'large', 'small', 'medium', 'text', 'chat', 'exp', 'experimental', 'multilingual', 'english', 'stable',
+]);
+const words = (t) => ` ${String(t || '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ').replace(/\.(?![0-9])/g, ' ').replace(/\s+/g, ' ').trim()} `;
+
+// The phrases that name a model row { id, provider }.
+function namesOf(row) {
+  const id = String(row.id || '');
+  const out = new Set([words(id).trim()]);
+  for (const t of words(id).trim().split(' ')) if (/^[a-z]{3,}$/.test(t) && !GENERIC_WORDS.has(t)) out.add(t);
+  if (row.provider) out.add(words(row.provider).trim());
+  out.delete('');
+  return [...out];
+}
+
+// The owner's own words in the prompt window, normalized; null when the
+// conversation cannot be read (fail closed: nothing counts as named).
+function ownerWords(caller) {
+  const conv = deps.loadConversation && caller && caller.conversationId ? safe(() => deps.loadConversation(caller.conversationId), null) : null;
+  const window = conv && deps.promptWindow ? safe(() => deps.promptWindow(conv), []) : [];
+  const said = (Array.isArray(window) ? window : []).filter((m) => m && m.role === 'user').map((m) => String(m.text || '').replace(ATTACHED_RE, ' '));
+  return said.length ? words(said.join(' \n ')) : null;
+}
+
+function ownerNamed(call, model, said) {
+  if (!said) return false;
+  const row = modelsOf(call).find((m) => m.id === model) || { id: model };
+  return namesOf(row).some((n) => said.includes(` ${n} `));
+}
+
 // ---------------------------------------------------------------------------
 // Taint
 // ---------------------------------------------------------------------------
@@ -276,7 +331,7 @@ function noteSpent(conversationId, usd) {
 // ---------------------------------------------------------------------------
 
 // The calls of one platform_call → { calls } | { result } (a refusal, nothing ran).
-function plan(args) {
+function plan(args, caller) {
   const a = args && typeof args === 'object' ? args : {};
   let list;
   if (Array.isArray(a.calls)) list = a.calls;
@@ -292,23 +347,39 @@ function plan(args) {
     calls.push({ index: i + 1, member: c.member, cap: r.cap, call: r.call, params, dropped });
   }
 
-  // Completeness, every call at once.
-  const missing = calls.map((c) => ({ c, fields: askOf(c.call, c.params).filter((f) => !given(c.params[f])) })).filter((x) => x.fields.length);
+  // Completeness, every call at once. A model the owner did not name is missing too.
+  const said = ownerWords(caller);
+  const unnamed = new Set();
+  for (const c of calls) {
+    if (!askOf(c.call, c.params).includes('model') || !given(c.params.model)) continue;
+    const known = modelsOf(c.call);
+    if (known.length && !known.some((m) => m.id === c.params.model)) continue; // an unknown model is E_BAD_PARAMS below
+    if (!ownerNamed(c.call, c.params.model, said)) unnamed.add(c.index);
+  }
+  const missing = calls.map((c) => ({
+    c,
+    fields: askOf(c.call, c.params).filter((f) => !given(c.params[f]) || (f === 'model' && unnamed.has(c.index))),
+  })).filter((x) => x.fields.length);
   if (missing.length) {
     const byMember = {};
-    for (const c of calls) (byMember[c.member] = byMember[c.member] || []).push(c.params.model);
+    for (const c of calls) (byMember[c.member] = byMember[c.member] || []).push(unnamed.has(c.index) ? null : c.params.model);
     const options = {};
-    for (const [m, models] of Object.entries(byMember)) options[m] = optionsFor(calls.find((c) => c.member === m).call, models);
-    const lines = missing.map(({ c, fields }) => `- call ${c.index} ${c.member}${c.params.model ? ` (${c.params.model})` : ''}: missing ${fields.join(', ')}`);
+    for (const [m, models] of Object.entries(byMember)) {
+      const first = calls.find((c) => c.member === m);
+      options[m] = optionsFor(first.call, models);
+      pricePerModel(first, options[m]);
+    }
+    const lines = missing.map(({ c, fields }) => `- call ${c.index} ${c.member}${c.params.model ? ` (${c.params.model})` : ''}: missing ${fields.join(', ')}${unnamed.has(c.index) ? ` — the owner did not name ${c.params.model} or its provider` : ''}`);
     return {
       result: {
         isError: true,
         content: [{ type: 'text', text: [
           'E_INCOMPLETE — nothing ran and nothing was staged. No default fills these for your call: ask the owner for ALL of them in ONE message (offer the options below), then call platform_call again with every field.',
+          ...(unnamed.size ? ['The model is the owner\'s choice: never pick one. Ask which models (or providers) to use and have the owner name them in the reply.'] : []),
           ...lines,
           `Options: ${JSON.stringify(options)}`,
         ].join('\n') }],
-        structuredContent: { code: 'E_INCOMPLETE', missing: missing.map(({ c, fields }) => ({ call: c.index, member: c.member, model: c.params.model || null, fields })), options },
+        structuredContent: { code: 'E_INCOMPLETE', missing: missing.map(({ c, fields }) => ({ call: c.index, member: c.member, model: c.params.model || null, fields, ...(unnamed.has(c.index) ? { modelNotNamedByOwner: true } : {}) })), options },
       },
     };
   }
@@ -352,7 +423,7 @@ function frozenCalls(calls) {
 async function platformCall(args, caller) {
   if (!caller || caller.type !== 'horst') return errorResult('E_REFUSED', 'platform_call is Horst\'s, from the owner\'s own chat only');
   if (!OWNER_SURFACES.has(caller.surface)) return errorResult('E_REFUSED', 'platform_call runs only from the owner\'s own chat (the Horst tab or the Telegram control chat), never from an app\'s chat');
-  const p = plan(args);
+  const p = plan(args, caller);
   if (p.result) return p.result;
   const { calls } = p;
   const planText = typeof args.plan === 'string' && args.plan.trim() ? args.plan.trim().slice(0, PLAN_MAX) : null;
@@ -730,7 +801,7 @@ function tools() {
   return [{
     def: {
       name: TOOL,
-      description: 'Call a platform capability method the way apps do — video (ai.video.generate), pictures (ai.image), speech (ai.tts), sound effects (ai.sfx), music (ai.music.generate), another text model (ai.prompt, no tools). Look the member up first (capabilities_list { key, member }): it lists the fields to ask for and their options. Every asked field must come from the owner — none is filled from a default; missing ones come back as E_INCOMPLETE (ask for all of them at once). The server prices the call: above $0.50 (with what ran without a tap in the last 15 minutes), unpriced, or in a conversation that read untrusted content (an email, the web, an app tool, an attachment) it is staged as ONE card the owner taps — warn the owner. To compare models, batch them: { calls: [{ member, params }, …] } (up to 4) → one card or one run, one set of files. Long ones (video, music) run as a job whose result arrives in this conversation.',
+      description: 'Call a platform capability method the way apps do — video (ai.video.generate), pictures (ai.image), speech (ai.tts), sound effects (ai.sfx), music (ai.music.generate), another text model (ai.prompt, no tools). Look the member up first (capabilities_list { key, member }): it lists the fields to ask for and their options. Every asked field must come from the owner — none is filled from a default; missing ones come back as E_INCOMPLETE (ask for all of them at once). The model is the owner\'s choice: a model the owner\'s own messages do not name (its id, its family like grok / gemini, or its provider) is missing too — ask, never pick. The server prices the call: above $0.50 (with what ran without a tap in the last 15 minutes), unpriced, or in a conversation that read untrusted content (an email, the web, an app tool, an attachment) it is staged as ONE card the owner taps — warn the owner. To compare models, batch them: { calls: [{ member, params }, …] } (up to 4) → one card or one run, one set of files. Long ones (video, music) run as a job whose result arrives in this conversation.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -115,6 +115,23 @@ links (`google-api.redirectUri()`, `docs/engines.md`).
   own Mini App lives on its gate site's domain (`apps.md` "Mini App URL"), the
   owner's Mini Apps on the platform address. Chat
   messages, commands and callback-button taps do not.
+- **Once per update**: `dispatchUpdate` drops an `update_id` it already
+  dispatched (the last 1000 per bot, in memory): Telegram delivers an update
+  again when our webhook 200 was lost, or after a webhook ↔ poll switch with
+  it still pending. Log `Telegram [<app>]: update <id> delivered again — dropped`.
+
+## Outbound retries (`telegram.js` `withRetry`, `net-retry.js`)
+
+`send`, `call`, `sendPhoto`, `sendAudio`, `sendDocument` (every bot; Horst's
+replies, cards, job progress and deliveries go through them) retry for up to
+5 min (`setRetryPolicy`): a network failure that never left (DNS, refused,
+connect timeout), a 429 (after `retry_after`, ≤ 60 s) and a 5xx (a non-JSON
+answer becomes `{ ok: false, error_code: <status> }`). A failure after the
+request may have reached Telegram (a reset, a timeout) is retried only for an
+idempotent method (`editMessage*`, `deleteMessage`, `answerCallbackQuery`, …);
+a send is not repeated, so a drop never posts a message twice. Tests:
+`platform/test/network-drops.test.js`. getUpdates and the delivery monitor keep
+their own loops.
 
 ## Agent sessions in the chat (`tg-hub.js`)
 
@@ -133,6 +150,8 @@ same presence), so it is never announced twice. No reply to any message reaches 
 its lane (`docs/voice-clients.md` "Text mode").
 
 ## Not built
+
+- An outbox that survives a restart or an outage longer than the 5 min retry budget: such a message stays in the conversation (dashboard, Mini App) but not in the chat.
 
 - A catch-up message for an event that happened while a Mini App page was open (its badge stays in the hub).
 - Replying to a session from the chat; presence for the `/pro/vista` Mini App (only `/pro/tg-session` pages count).
