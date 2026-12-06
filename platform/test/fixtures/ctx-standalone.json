@@ -6,6 +6,9 @@
     "aiPrompt": {
       "kind": "function"
     },
+    "aiReadGrants": {
+      "kind": "function"
+    },
     "aiUsage": {
       "kind": "function"
     },

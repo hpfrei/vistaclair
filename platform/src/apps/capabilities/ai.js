@@ -1,9 +1,18 @@
-// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`/`effort`/`maxOutputTokens`/`images`), `ai.models`, `ai.usage`, `pickModel`, `askAI`, `parseAIResponse`
+// Capability: ai — `ai.prompt` (with `sessionTag`/`meterKey`/`effort`/`maxOutputTokens`/`images`/`readRoots`), `ai.models`, `ai.usage`, `fs.requestReadGrant`, `fs.readGrants`, `pickModel`, `askAI`, `parseAIResponse`
 //
 // One file per capability: the metadata the registry/prompts read, the
 // routes.js ctx members it contributes (buildCtx) and the iframe bridge
 // methods it dispatches (bridge). See src/apps/capabilities.js for the
 // contract and docs/capabilities.md.
+
+// fs.requestReadGrant args: ({ app } | { path }, reason?); the object may
+// also carry `reason` and `includeData` (the Bridge's one params object).
+function readGrantArgs(target, reason) {
+  const t = target && typeof target === 'object' && !Array.isArray(target) ? target : {};
+  const pick = t.app !== undefined && t.app !== null ? { app: t.app } : { path: t.path };
+  if (t.app !== undefined && t.app !== null && t.path !== undefined && t.path !== null) pick.path = t.path;
+  return [target && typeof target === 'object' ? pick : target, reason ?? t.reason, { includeData: t.includeData ?? false }];
+}
 
 module.exports = {
   key: 'ai',
@@ -13,10 +22,16 @@ module.exports = {
   cost: 'metered',
   revocable: true,
   audiences: ['owner', 'user'],
-  spend: { service: 'ai-service', units: { 'ai.prompt': 'tokens', 'ai.models': 'free', 'ai.usage': 'free' } },
-  methods: ['ai.prompt', 'ai.models', 'ai.usage'],
+  spend: { service: 'ai-service', units: { 'ai.prompt': 'tokens', 'ai.models': 'free', 'ai.usage': 'free', 'fs.requestReadGrant': 'free', 'fs.readGrants': 'free' } },
+  // fs.requestReadGrant / fs.readGrants: owner-granted, read-only roots for
+  // `readRoots` (exact names; fs.js keeps the `fs.` prefix). The engine is
+  // ai-read-grants.js; the path rules are ai-read-scope.js (docs/ai-read-scope.md).
+  methods: ['ai.prompt', 'ai.models', 'ai.usage', 'fs.requestReadGrant', 'fs.readGrants'],
   runtime: ['askAI', 'getModels', 'pickModel', 'parseAIResponse'],
-  ctx: ['aiPrompt', 'aiUsage'],
+  ctx: ['aiPrompt', 'aiUsage', 'aiRequestReadGrant', 'aiReadGrants'],
+  // aiRequestReadGrant stages a governance card, which an own-process app's
+  // runner does not hold.
+  visibility: { standalone: 'partial' },
   // ai.prompt params beyond message/model/…: `effort` ('low'|'medium'|'high'|'xhigh'|'max' → `claude --effort`)
   // and `maxOutputTokens` (1–128000 → CLAUDE_CODE_MAX_OUTPUT_TOKENS), validated in ai-run-output.js
   // `runControls`, both off by default. A result may carry `continued` / `truncated` / `stopReason`
@@ -50,13 +65,19 @@ module.exports = {
 
   buildCtx(app) {
     const ai = require('../ai-service');
-    return {
+    const grants = require('../ai-read-grants');
+    const out = {
       aiPrompt: (params) => ai.aiPrompt(app.name, app.dir, params),
       // Per-app spend ledger (fed automatically by every metered call; pass
       // meterKey on aiPrompt to attribute spend to an end user). Read-only;
       // takes the params of `ai.usage` ({ meterKey?, days?, from?, to?, groupBy? }).
       aiUsage: (params) => ai.aiUsageQuery(app.name, app.dir, params),
+      // Owner-granted read-only roots: ask (the owner decides on a card) and list.
+      aiRequestReadGrant: (target, reason) => grants.request(app.name, ...readGrantArgs(target, reason)),
+      aiReadGrants: () => grants.list(app.name),
     };
+    if (app.profile === 'standalone') delete out.aiRequestReadGrant;
+    return out;
   },
 
   bridge: {
@@ -64,14 +85,17 @@ module.exports = {
     // Same function as ctx.aiUsage: one code path, so routes.js and the iframe read the same ledger answer.
     'ai.usage': async (app, params) => require('../ai-service').aiUsageQuery(app.name, app.dir, params),
     'ai.models': async (app, params) => require('../ai-service').modelsPayload(params),
+    // Same engine functions as ctx.aiRequestReadGrant / ctx.aiReadGrants.
+    'fs.requestReadGrant': (app, params) => require('../ai-read-grants').request(app.name, ...readGrantArgs(params, params?.reason)),
+    'fs.readGrants': async (app) => require('../ai-read-grants').list(app.name),
   },
 
   // ---- Horst facet: senses ---------------------------------------------------
   horst: {
     lane: {
       direct: { 'ai.models': { deferred: 'the daily model review reads the registry; no chat question needs the list yet' } },
-      never: ['ai.prompt', 'ai.usage'],
-      why: 'Horst is himself a model call — a nested prompt is an app\'s tool; ai.usage is the calling app\'s own ledger (Horst reads spend_status)',
+      never: ['ai.prompt', 'ai.usage', 'fs.requestReadGrant', 'fs.readGrants'],
+      why: 'Horst is himself a model call — a nested prompt is an app\'s tool; ai.usage is the calling app\'s own ledger (Horst reads spend_status); read grants are an app asking the owner, decided on the ai.readGrant card',
     },
     brief: 'ai: one-shot model calls for apps and for Horst himself (the proxy meters every call)',
     senses: [
@@ -116,6 +140,37 @@ module.exports = {
       });
     },
     kinds: {
+      // An app's fs.requestReadGrant (ai-read-grants.js stages it; never an
+      // app's own proposal): the owner lets the app's AI calls read one root.
+      'ai.readGrant': {
+        // Only the owner's own surfaces; an app deciding as `app:<name>` is refused.
+        approveFrom: (proposal, via) => (require('../peer-security').OWNER_SURFACES.has(via) ? null
+          : `A read grant is approved only by the owner from the dashboard or Telegram, not via "${via}".`),
+        identity: (p) => `ai-read-grant:${p.app}:${p.root}:${p.includesData === true}:${p.generation || 0}`,
+        label: 'Let an app\'s AI read a directory',
+        about: 'Lets the AI calls (ai.prompt) of one app read a directory outside its own: another app, or a path. Read only; .env, keys, certificates, secrets, .git/ and .data/ (unless ticked) stay refused. Revoke in the app\'s Access & limits.',
+        pinNote: 'What an app\'s AI may read outside its own folder is the owner\'s decision — always human-approved.',
+        ceiling: 'propose',
+        defaultLevel: 'propose',
+        validate: (p) => require('../ai-read-grants').validatePayload(p),
+        describe: (p) => require('../ai-read-grants').describe(p),
+        card: (p) => ({
+          render: 'generic',
+          icon: '📂',
+          title: `Read access for "${p.app}"`,
+          subtitle: p.targetApp ? `app ${p.targetApp}` : 'a directory',
+          accent: null,
+          fields: [
+            { label: 'App asking', kind: 'text', value: String(p.app) },
+            { label: 'Directory (read only)', kind: 'code', value: String(p.root) },
+            ...(p.targetApp ? [{ label: 'Of app', kind: 'text', value: String(p.targetApp) }] : []),
+            { label: 'Include .data/', kind: 'bool', value: p.includesData === true },
+            { label: 'Reason', kind: 'text', value: String(p.reason || '—') },
+          ],
+          footer: 'Approving lets this app\'s AI calls read the directory (never write). .env, keys, certificates, secrets and .git/ stay refused. Revoke in the app\'s Access & limits.',
+        }),
+        execute: (p, proposal) => require('../ai-read-grants').add(p, proposal),
+      },
       // The remedy the daily model review stages for a dead default; one kind
       // for text and media targets (model-defaults.js names them).
       'ai.setDefault': {

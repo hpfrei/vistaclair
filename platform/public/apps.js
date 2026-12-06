@@ -6924,6 +6924,12 @@
       case 'app:setup:status':
         updateSetupStatus(msg);
         break;
+      case 'app:aiReadGrants':
+        if (apps._onAiReadGrants) apps._onAiReadGrants(msg);
+        break;
+      case 'app:aiReadGrants:changed':
+        if (apps._onAiReadGrants) apps._onAiReadGrants(null);
+        break;
       case 'app:deps':
         apps.deps = { mode: msg.mode, edges: msg.edges || [], health: msg.health || {}, agentGrants: msg.agentGrants || [] };
         renderAppDeps();
@@ -8569,6 +8575,7 @@
         ${mirror ? '<div class="vc-callout">Published here from the master. What you set here is stored for <strong>this host</strong> only and survives the next publish; anything you leave unchanged keeps following the master.</div>' : ''}
         <div class="vc-panel acl-card" data-acl="card"><div class="vc-row col"><span class="vc-hint">Loading&hellip;</span></div></div>
         <section class="acl-sec" data-acl="who"></section>
+        <section class="acl-sec" data-acl="read-grants"></section>
         <section class="acl-sec" data-acl="limits">
           <div><h4>Limits</h4><p class="vc-intro">What this app may spend: one profile, stored on this host outside the app folder.</p></div>
           <div data-acl="limits-body"></div>
@@ -8807,9 +8814,42 @@
     drawForm();
     sendWs({ type: 'app:getEmailAccounts' });
 
+    // --- AI read grants: one row per owner-approved root, revoke + .data tick --
+    const renderReadGrants = (grants) => {
+      const el = q('[data-acl="read-grants"]');
+      if (!el) return;
+      const rows = (grants || []).map((g) => `
+        <div class="vc-row" data-rg="${escHtml(g.id)}"><div class="t"><b><code>${escHtml(g.root)}</code></b><span>${g.app ? `app ${escHtml(g.app)} &middot; ` : ''}granted ${escHtml(String(g.at || '').slice(0, 10))}</span></div>
+          <label class="vc-hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-rg-data ${g.includesData ? 'checked' : ''}> include .data/</label>
+          <button class="vc-btn ghost sm" type="button" data-rg-revoke>Revoke</button>
+        </div>`).join('');
+      el.innerHTML = `<div><h4>AI read grants</h4><p class="vc-intro">Directories outside this app that its AI calls may read (never write), each approved by you on a card. .env, keys, certificates, secrets and .git/ stay refused. A revoke applies to the next call.</p></div>
+        <div class="vc-panel">${rows || '<div class="vc-row col"><span class="vc-hint">None. The app asks with <code>fs.requestReadGrant</code>; you decide on the card.</span></div>'}</div>`;
+    };
+    apps._onAiReadGrants = (msg) => {
+      if (gone) return;
+      if (!msg) { sendWs({ type: 'app:aiReadGrants:get', name }); return; }
+      if (msg.name === name) renderReadGrants(msg.grants);
+    };
+    q('[data-acl="read-grants"]').addEventListener('click', async (e) => {
+      const btn = e.target.closest && e.target.closest('[data-rg-revoke]');
+      if (!btn) return;
+      const id = btn.closest('[data-rg]')?.dataset.rg;
+      const root = btn.closest('[data-rg]')?.querySelector('code')?.textContent || id;
+      if (!id || !(await showConfirm(`Revoke the AI read grant on ${root}?`))) return;
+      sendWs({ type: 'app:aiReadGrants:revoke', name, id });
+    });
+    q('[data-acl="read-grants"]').addEventListener('change', (e) => {
+      const box = e.target.closest && e.target.closest('[data-rg-data]');
+      const id = box && box.closest('[data-rg]')?.dataset.rg;
+      if (id) sendWs({ type: 'app:aiReadGrants:setData', name, id, on: box.checked });
+    });
+    sendWs({ type: 'app:aiReadGrants:get', name });
+
     return {
       detach: () => {
         gone = true;
+        apps._onAiReadGrants = null;
         apps._onEmailAccounts = null; apps._onWaysIn = null;
         apps._onConfigSaved = null; apps._onConfigError = null; apps._onFileContent = null;
         if (detachPolicy) detachPolicy();

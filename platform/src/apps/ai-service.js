@@ -16,6 +16,7 @@ const appTools = require('./app-tools');
 const { killWithTimeout } = require('../utils');
 const { core } = require('./core-services');
 const readScopeLib = require('./ai-read-scope');
+const aiReadGrants = require('./ai-read-grants');
 const aiPower = require('./ai-power');
 const { buildRunResult, runControls } = require('./ai-run-output');
 const aiImages = require('./ai-images');
@@ -540,6 +541,8 @@ async function aiPrompt(appName, appDir, params) {
     appName, appDir, appsDir: appManager.APPS_DIR,
     allowedTools: power.allowedTools, readRoots: power.readRoots,
     writeRoots: power.writeRoots, denyPaths: power.denyPaths,
+    // Owner-granted read-only roots (fs.requestReadGrant): the owner's work only.
+    readGrants: aiReadGrants.grantsFor(appName, audience),
   });
   readScope.power = power;
   if (readScope.scoped && readScope.reason) console.warn(`[ai-read-scope] ${appName}: ${readScope.reason}`);
