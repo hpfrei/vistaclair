@@ -52,7 +52,7 @@ module.exports = {
       // — what an app's own model/voice chooser lists.
       mediaModels: async (params) => require('../media-catalog').list(params || {}),
       voiceSample: (params) => require('../media-samples').sample(params || {}),
-      // Text- or image-to-video (Gemini Omni). A direct promise for the finished
+      // Text- or image-to-video (Gemini Omni, xAI Grok Imagine Video). A direct promise for the finished
       // file — a minute or more, so call it inside a ctx.jobs run (the Bridge
       // method is already job-shaped). Paths are app-relative; `out` is required
       // (not for `estimateOnly: true`, which returns the price and generates nothing).

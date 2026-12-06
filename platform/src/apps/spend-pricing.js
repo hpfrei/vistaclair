@@ -53,8 +53,13 @@ const DEFAULTS = {
     'musicgen-small': 0, 'musicgen-medium': 0,
   } },
   // Gemini Omni bills per generated second, by resolution (byVariant; the
-  // byModel rate is the 720p default). An unknown model is metered unpriced.
-  'ai.video.generate': { unit: 'second', byModel: { 'gemini-omni-1.2-flash': 0.07 }, byVariant: {
+  // byModel rate is the 720p default). xAI Grok Imagine Video is one flat rate
+  // per second per model (docs.grok.com/developers/pricing publishes no
+  // resolution tiers). An unknown model is metered unpriced.
+  'ai.video.generate': { unit: 'second', byModel: {
+    'gemini-omni-1.2-flash': 0.07,
+    'grok-imagine-video-1.5': 0.08, 'grok-imagine-video-1.5-lite': 0.02, 'grok-imagine-video': 0.05,
+  }, byVariant: {
     'gemini-omni-1.2-flash': { '360p': 0.023, '720p': 0.07, '1080p': 0.104, '4k': 0.209 },
   } },
   'ai.translate':   { unit: 'kChars', price: 0.02 },

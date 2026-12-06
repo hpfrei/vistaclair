@@ -57,13 +57,14 @@ One file per (method, vendor) in `adapters/`; `index.js` lists them
 | ai.music.generate | `music-lyria` | Gemini `POST /v1beta/interactions` (`docs/music.md`) | `/v1beta/models` |
 | ai.music.generate | `music-local` | none: `music-ml.js` (MusicGen); `keyProvider: null`, `unavailable()` → `not-installed` | none |
 | ai.video.generate | `video-omni` | Gemini `POST /v1beta/interactions` (`docs/video.md`) | `/v1beta/models` |
+| ai.video.generate | `video-xai` | xAI `POST /v1/videos/generations`, poll `GET /v1/videos/<id>` (`docs/video.md`) | `/v1/video-generation-models` |
 
 Adapter shape: `method`, `provider`, `label`, `keyProvider`, `defaultModel`,
 `seedModels`, `classify(id)`, `describe(model)` → `{ params[], formats, speed,
 maxChars, aspectRatios, sizes, qualities, … }`, `voices(model)`,
 `defaultVoice(model)`, `buildRequest(generic, model, key)` → `{ url, init }`,
 `parseResponse(res, generic, model)`, `listModels(key, memo)` | null,
-`listVoices(key, memo)` | null. Generic params translate per vendor (`voice` →
+`listVoices(key, memo)` | null. Video adapters (async) add `readAnswer(body)`, `pollRequest(id, key)`, `downloadHeaders(key)`, `isBlocked(status, text)`, `licence()` and optional `pollMs`; `ai-video.js` drives them (`docs/video.md`). Generic params translate per vendor (`voice` →
 `voice` / `voice_id` / `voiceName`, `format` → `response_format` /
 `output_format.codec`, `aspectRatio` + `size` → `imageConfig` / `WxH` (`image-size.js`) /
 `aspect_ratio` + `resolution`). A param the model does not honour is not sent
@@ -98,7 +99,7 @@ platform cannot see), Google's is `google-genai` (SynthID). `ai.ttsRender` is fr
 its `costUsd` is `0`, or `null` when an LLM pass ran (settled later as `ai.prompt`).
 Transcribe / translate / detect results have `costUsd` but no `licence`.
 
-Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`; video (`ai.video.generate`, `ai-video.js`: Gemini Omni, per-second pricing by resolution) in `docs/video.md`.
+Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`; video (`ai.video.generate`, `ai-video.js`: Gemini Omni and xAI Grok Imagine Video, per-second pricing) in `docs/video.md`.
 
 ## Sound effects (`ai.sfx`, `ai-media.aiSfx`)
 
