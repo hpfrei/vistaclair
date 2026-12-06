@@ -47,7 +47,6 @@ const triage = require('./agent/horst-triage');
 const reminders = require('./agent/horst-reminders');
 const horstJobs = require('./agent/horst-jobs');
 const horstCall = require('./agent/horst-call');
-const horstVoiceTg = require('./agent/horst-voice-tg');
 const sessionLaunch = require('./session-launch');
 const modelReview = require('./agent/horst-model-review');
 const bus = require('./agent/horst-events');
@@ -2281,8 +2280,7 @@ function init(options) {
     },
     onStaged: (caller, p) => { turnStaged.get(caller.sessionTag)?.push(p); },
   });
-  // Voice sessions (session-launch.js): the session.launch kind's executor, and the
-  // middleman's text fallback — its lines to the control chat, a reply back in.
+  // Voice sessions (session-launch.js): the session.launch kind's executor.
   const voiceOf = () => options.voice || null;
   sessionLaunch.init({
     launchChangeSession: options.launchChangeSession,
@@ -2291,13 +2289,6 @@ function init(options) {
     appendMessage: appendAssistantMessage,
     sendControlMessage,
     controlChatId,
-  });
-  horstVoiceTg.init({
-    dir: horstDir(),
-    voice: voiceOf,
-    controlChatId,
-    isOwnerAct: (chat, from) => telegram.isOwnerAct(CONTROL_BOT_KEY, chat, from),
-    telegram: { call: (method, params) => telegram.call(CONTROL_BOT_KEY, method, params) },
   });
   // Every file delivered to the owner (job outcomes, chat-turn tool files) →
   // the deliveries ledger behind Vista › Files; Telegram gets a link to it.
@@ -3098,9 +3089,7 @@ module.exports = {
   chatFromApp,
   // Telegram integration (consumed by platform-telegram.js)
   chatFromTelegram, sendTurnReply, sendTurnCards, controlChatId, sendControlMessage, sendControlPayload,
-  // A Telegram reply to one of the voice middleman's text lines (null = not one),
-  // and the Mini App's approve of a voice session (session-launch.js).
-  answerVoiceReply: (msg) => horstVoiceTg.replyFromTelegram(msg),
+  // The Mini App's approve of a voice session (session-launch.js).
   decideLaunch: (id, version) => sessionLaunch.approveFromMiniApp(id, version, decideProposal),
   // A Telegram reply to a long-running tool's question (null = not one).
   // `msg` is the inbound message (chat + sender): only the owner's answer counts.

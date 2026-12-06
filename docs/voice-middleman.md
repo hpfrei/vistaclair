@@ -217,7 +217,7 @@ POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-
 | Client → server | |
 |---|---|
 | `voice:get` | `voice:state` to the sender |
-| `voice:on { sessId }` | audio on, this socket becomes the voice client (on a session already on: takes the audio over, no new line) |
+| `voice:on { sessId }` | audio on, this socket becomes the voice client (on a session already on: takes the audio over, no new line); a session this socket was the client of stays on, in text mode |
 | `voice:off { sessId }` | off everywhere |
 | `voice:bargein { sessId }` | bumps `gen`, flushes the client |
 | `voice:text { sessId, text }` | typed words (`docs/voice-clients.md`) |
@@ -253,7 +253,8 @@ and the platform services.
 - **Heartbeat** line: "Next check in 42 s" (`heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks". **Pending question** card: "Session asks", the worker's name or "Middleman asks" (`clarify`), with the options.
 - **Open requests**: the ledger ("sent · waiting for turn end", "asked the session · waiting", "asked you · …"). **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
 - **Lane**, newest first: 🎙 heard (⌨ typed), 🔊 said (💬 as text), ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
-- One audio-on session per browser (turning on B sends `voice:off` for A first); a reload sends `voice:get`; off from any window is off everywhere.
+- One audio session per window: turning on (or taking over) B moves this window's audio to B; A stays on, in text mode, its lines
+  in its lane (`docs/voice-clients.md` "Clients"); a reload sends `voice:get`; off from any window is off everywhere.
 
 ## Not built
 

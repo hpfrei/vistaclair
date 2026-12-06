@@ -1232,12 +1232,23 @@ function createMiddleman(opts = {}) {
   }
 
   // A client (a socket or an API client) becomes the session's voice client; the one before it is replaced.
+  // A client hears ONE session: every other session it was the client of keeps voice on and goes to text mode
+  // (switching the audio never turns a session off; its lines keep landing in its lane).
   function setClient(A, c) {
     if (!c) return;
     if (!c.ws) externals.set(c.id, c);
     else trackSocket(c.ws);
+    for (const B of sessions.values()) {
+      if (B !== A && B.client && (B.client === c || B.client.id === c.id)) {
+        B.client = null;
+        toClientFlush(c, B);
+      }
+    }
     A.client = c;
   }
+
+  // The client left session B for another one: whatever it still had queued for B is stale.
+  function toClientFlush(c, B) { deliverTo(c, { type: 'voice:flush', sessId: B.sessId, gen: B.gen }); }
 
   // Voice on, the sender (a socket, an API client, or null: text mode) the voice client. Already on: the
   // sender takes the audio over (a reload, a second window); null keeps the client there is.

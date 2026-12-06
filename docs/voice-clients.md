@@ -27,6 +27,9 @@ say `client: 'you'`), `voice:say` (with audio), `voice:tick`, `voice:flush`, `vo
   the first. Registered until `detach(id)`: meanwhile it gets every `voice:state` broadcast (also after off, or after another
   client took the audio), and `voice:lane` of the session it is the client of. A throwing `deliver` is logged, nothing more.
 - One client per session; the latest `voice:on` / `attach` / `on(sessId, client)` wins (the old one sees `client: 'other'`).
+- One session per client (`setClient`): a client that becomes the client of session B leaves every other session it was the
+  client of. Those stay ON, in text mode (their lines land in their lanes); the client gets `voice:flush` for each. Switching the
+  audio never turns a session off, for a dashboard socket and an API client alike.
 
 ## Text mode
 
@@ -41,11 +44,12 @@ Voice on and no live client (`on(sessId, null)`, never attached, the last client
 | the middleman's `clarify` | `clarify` |
 | a question of the session or a worker (the template, not tag-stripped, ≤ 2000 characters) | `ask`, with `askId` |
 
-Lane only (entry `said`, `mode: 'text'`; `forwarded: true` when a consumer took it): the audio-on line, "Still working…",
-a heartbeat `say`, and every line while no consumer is registered. No heartbeat check runs without a client (no tick, no
-model call), as with audio. Owner's decision behind this: "when no miniapp is connected: only output the text of the
-audio instead, same text though, just not tts-ed". When a client attaches, speech resumes with the next line; nothing is
-replayed. A consumer that throws or rejects is logged.
+Every line lands in the lane (entry `said`, `mode: 'text'`; `forwarded: true` when a consumer took it); the audio-on line,
+"Still working…" and a heartbeat `say` go to the lane only. No heartbeat check runs without a client (no tick, no
+model call), as with audio. When a client attaches, speech resumes with the next line; nothing is replayed. A consumer that
+throws or rejects is logged. The platform registers no consumer: text-mode lines are read in the Mini App (the session's lane,
+the hub's last line), and Telegram gets only a question or a finished session while no Mini App is open (`docs/horst-surfaces.md`
+"Agent sessions on Telegram").
 
 ## The API (`ctx.voice`, frozen; dashboard profile only)
 
@@ -63,8 +67,7 @@ replayed. A consumer that throws or rejects is logged.
 
 A malformed client throws (`.status` 400). Tests: `test/voice-text-mode.test.js`.
 
-Clients built on it: the Telegram Mini App's voice view (an SSE stream per client, `docs/miniapp-voice.md`); Telegram delivery of
-`onTextOut` lines and replies: `docs/horst-surfaces.md` "Voice session card".
+Clients built on it: the Telegram Mini App's session view (one SSE stream, for the session in view, `docs/miniapp-voice.md`).
 
 ## Not built
 

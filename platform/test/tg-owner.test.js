@@ -17,7 +17,6 @@ const path = require('path');
 const telegram = require('../src/apps/telegram');
 const platformTelegram = require('../src/apps/platform-telegram');
 const platformHorst = require('../src/apps/platform-horst');
-const tgSession = require('../src/apps/platform-tg-session');
 const horstJobs = require('../src/apps/agent/horst-jobs');
 const miniAppAuth = require('../src/apps/tg-miniapp-auth');
 
@@ -102,69 +101,70 @@ test('isPrivileged: only the claimed owner, in their private chat, on a restrict
 
 test('group chats (owner or not) and non-owner private chats get nothing', async () => {
   world(claimed({ allowedChatIds: [OWNER, GROUP, OTHER] })); // a legacy allowlist that also holds a group and a stranger
-  const launches = [];
-  const orig = { launch: tgSession.launch };
-  tgSession.launch = (...a) => { launches.push(a); };
-  try {
-    for (const u of [
-      groupMsg(OWNER, '/menu'), groupMsg(OTHER, '/menu'), groupMsg(OTHER, 'hello Horst'), groupMsg(OWNER, 'hello Horst'),
-      privateMsg(OTHER, 'hello Horst'),
-    ]) await direct(u);
-    assert.deepEqual(sends().filter((s) => s.chat_id === GROUP), [], 'no reply in a group');
-    for (const s of sends()) assert.equal(s.reply_markup, undefined, 'no buttons for a non-owner');
-    for (const s of sends()) assert.doesNotMatch(s.text, /Horst here|token/i, 'no control menu, no Horst chat');
+  for (const u of [
+    groupMsg(OWNER, '/menu'), groupMsg(OTHER, '/menu'), groupMsg(OTHER, 'hello Horst'), groupMsg(OWNER, 'hello Horst'),
+    privateMsg(OTHER, 'hello Horst'),
+  ]) await direct(u);
+  assert.deepEqual(sends().filter((s) => s.chat_id === GROUP), [], 'no reply in a group');
+  for (const s of sends()) assert.equal(s.reply_markup, undefined, 'no buttons for a non-owner');
+  for (const s of sends()) assert.doesNotMatch(s.text, /Horst here|token/i, 'no control menu, no Horst chat');
 
-    tg.length = 0;
-    for (const [chat, from] of [[{ id: GROUP, type: 'group' }, OWNER], [{ id: GROUP, type: 'group' }, OTHER], [{ id: OTHER, type: 'private' }, OTHER], [{ id: OWNER, type: 'private' }, OTHER]]) {
-      for (const data of ['vc_restart_confirm', 'vc_directives', 'vc_app:my-gym', 'vc_pro_cli', 'vc_get_auth_token', 'horst_prop:p1:approve:1', 'vr_list', 'vc_end_force']) {
-        await direct(tap(chat, from, data));
-      }
+  tg.length = 0;
+  for (const [chat, from] of [[{ id: GROUP, type: 'group' }, OWNER], [{ id: GROUP, type: 'group' }, OTHER], [{ id: OTHER, type: 'private' }, OTHER], [{ id: OWNER, type: 'private' }, OTHER]]) {
+    for (const data of ['vc_restart_confirm', 'vc_directives', 'vc_get_auth_token', 'horst_prop:p1:approve:1', 'vr_list']) {
+      await direct(tap(chat, from, data));
     }
-    assert.deepEqual(tg, [], 'every callback from a non-owner is dropped silently');
-    assert.deepEqual(launches, []);
-  } finally {
-    tgSession.launch = orig.launch;
   }
+  assert.deepEqual(tg, [], 'every callback from a non-owner is dropped silently');
 });
 
-test('proposal decide and session launch from a non-owner are refused; the owner still can', async () => {
+test('proposal decide from a non-owner is refused; the owner still can; the bot menu starts no session', async () => {
   world(claimed());
   const decided = [];
-  const launched = [];
-  const orig = { decide: platformHorst.decideProposal, launch: tgSession.launch };
+  const chats = [];
+  const orig = { decide: platformHorst.decideProposal, chat: platformHorst.chatFromTelegram, reply: platformHorst.sendTurnReply, cards: platformHorst.sendTurnCards };
   platformHorst.decideProposal = async (...a) => { decided.push(a); return { status: 'executed', summary: 's' }; };
-  tgSession.launch = (...a) => { launched.push(a); };
+  platformHorst.chatFromTelegram = async (chatId, text) => { chats.push([chatId, text]); return { text: 'ok', pendingDirectives: [] }; };
+  platformHorst.sendTurnReply = async () => {};
+  platformHorst.sendTurnCards = async () => {};
   try {
     const ownerChat = { id: OWNER, type: 'private' };
     // A forwarded proposal card tapped by someone else, in the owner's chat or elsewhere.
     await direct(tap(ownerChat, OTHER, 'horst_prop:p1:approve:1'));
     await direct(tap({ id: GROUP, type: 'group' }, OWNER, 'horst_prop:p1:approve:1'));
     assert.deepEqual(decided, []);
-
-    // Launch: the prompt reply of a non-owner in the owner's pending state goes nowhere.
-    await direct(tap(ownerChat, OWNER, 'vc_pro_cli'));
-    await direct(groupMsg(OTHER, 'rm -rf everything'));
-    await direct(privateMsg(OTHER, 'rm -rf everything'));
-    assert.deepEqual(launched, [], 'a pending launch prompt is the owner\'s alone');
-
     await direct(tap(ownerChat, OWNER, 'horst_prop:p1:approve:1'));
     assert.equal(decided.length, 1, 'the owner decides');
+
+    // The bot menu has no session launch: its old buttons do nothing, and the
+    // owner's next text is Horst's, not a session prompt.
+    tg.length = 0;
+    await direct(privateMsg(OWNER, '/menu'));
+    const menu = JSON.stringify(sends().at(-1).reply_markup);
+    assert.doesNotMatch(menu, /vc_pro_cli|vc_change_app|vc_end_session|Change app|Vistaclair-pro CLI|End session/);
+    tg.length = 0;
+    await direct(tap(ownerChat, OWNER, 'vc_pro_cli'));
+    await direct(tap(ownerChat, OWNER, 'vc_app:my-gym'));
+    assert.equal(sends().filter((m) => /Reply with/.test(m.text)).length, 0, 'no launch prompt');
     await direct(privateMsg(OWNER, 'check the repo'));
-    assert.equal(launched.length, 1, 'the owner launches');
+    assert.deepEqual(chats, [[OWNER, 'check the repo']], 'plain text goes to Horst');
   } finally {
-    platformHorst.decideProposal = orig.decide;
-    tgSession.launch = orig.launch;
+    Object.assign(platformHorst, { decideProposal: orig.decide, chatFromTelegram: orig.chat, sendTurnReply: orig.reply, sendTurnCards: orig.cards });
   }
 });
 
-test('a non-owner cannot answer a long-running tool\'s question; text is not relayed into a bound session', async () => {
+test('a non-owner cannot answer a long-running tool\'s question; a reply to a 🎧 message reaches Horst, never a session', async () => {
   world(claimed());
   const answers = [];
-  const relayed = [];
-  const orig = { answer: horstJobs.answerFromTelegram, sendTurn: tgSession.sendTurn, binding: tgSession.getBinding };
+  const chats = [];
+  const voiceReplies = [];
+  const orig = { answer: horstJobs.answerFromTelegram, chat: platformHorst.chatFromTelegram, reply: platformHorst.sendTurnReply, cards: platformHorst.sendTurnCards, voice: platformHorst.answerVoiceReply };
   horstJobs.answerFromTelegram = (...a) => { answers.push(a); return { ok: true, text: 'sent' }; };
-  tgSession.sendTurn = (...a) => { relayed.push(a); };
-  tgSession.getBinding = () => ({ target: { type: 'pro' } });
+  platformHorst.chatFromTelegram = async (chatId, text) => { chats.push([chatId, text]); return { text: 'ok', pendingDirectives: [] }; };
+  platformHorst.sendTurnReply = async () => {};
+  platformHorst.sendTurnCards = async () => {};
+  // What used to route a reply into a session: it must never be asked.
+  platformHorst.answerVoiceReply = async (m) => { voiceReplies.push(m); return { ok: true, text: '→ Sent to the session.' }; };
   try {
     const q = { reply_to_message: { message_id: 9 } };
     await direct(groupMsg(OTHER, 'blue', q));
@@ -172,15 +172,20 @@ test('a non-owner cannot answer a long-running tool\'s question; text is not rel
     await direct(privateMsg(OTHER, 'blue', q));
     await direct(privateMsg(OTHER, 'also this'));
     assert.deepEqual(answers, []);
-    assert.deepEqual(relayed, []);
+    assert.deepEqual(chats, []);
     await direct(privateMsg(OWNER, 'blue', q));
-    assert.equal(answers.length, 1);
-    await direct(privateMsg(OWNER, 'next step'));
-    assert.deepEqual(relayed, [[OWNER, 'next step']]);
+    assert.equal(answers.length, 1, 'the owner answers the job question');
+
+    horstJobs.answerFromTelegram = () => null;   // not a job question
+    tg.length = 0;
+    const voiceMsg = { reply_to_message: { message_id: 12, text: '🎧 my-gym · Sent. [pause] Fine.' } };
+    await direct(privateMsg(OWNER, 'and add tests', voiceMsg));
+    assert.deepEqual(voiceReplies, [], 'no reply routing into a session');
+    assert.deepEqual(chats, [[OWNER, 'and add tests']], 'the reply is Horst\'s');
+    assert.equal(sends().some((m) => /Sent to the session/.test(m.text)), false);
   } finally {
+    Object.assign(platformHorst, { chatFromTelegram: orig.chat, sendTurnReply: orig.reply, sendTurnCards: orig.cards, answerVoiceReply: orig.voice });
     horstJobs.answerFromTelegram = orig.answer;
-    tgSession.sendTurn = orig.sendTurn;
-    tgSession.getBinding = orig.binding;
   }
 });
 

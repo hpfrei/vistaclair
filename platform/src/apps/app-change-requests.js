@@ -17,8 +17,8 @@ const FILE = 'change-requests.json';
 const ARCHIVE_FILE = 'change-requests-archive.jsonl';
 // The one reserved target name. `--to platform` never means an installed app.
 const PLATFORM = 'platform';
-// The pro repository's sessions. `tg-pro` is the Telegram control session
-// (platform-tg-session.js); `pro-change-<id>` is a session opened BY a request.
+// The pro repository's sessions. `tg-pro` is a platform session's tab id that
+// counts as one too; `pro-change-<id>` is a session opened BY a request.
 const PRO_TAB = 'tg-pro';
 const PRO_TAB_PREFIX = 'pro-change-';
 // Settings keys a launch stamps on its session. A tab id is not durable: core

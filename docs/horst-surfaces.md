@@ -20,9 +20,12 @@
   `version` its render showed (`data-version`; after a modal edit, the one
   `/payload` returned); a stale one is refused and the card re-renders.
 - **Telegram** (`platform-telegram.js`, key `__platform__`): Horst's chat IS
-  the control bot — session launch/bind/relay, apps and bots, restart with
-  confirm, directive and clarification buttons, gate confirmations, batched
-  digests, voice notes. There is NO button that hands out the dashboard auth
+  the control bot — chat and enquiries, starting agent sessions (the
+  `session.launch` card below), `🎧 Sessions` (a `web_app` button on the Mini
+  App's hub), `💻 Runs` (follow a run), apps and bots, restart with confirm,
+  directive and clarification buttons, gate confirmations, batched digests,
+  voice notes. The chat binds no session: plain text is Horst's, except a
+  reply to a long-running job's question. There is NO button that hands out the dashboard auth
   token: the owner logs in with the QR login below.
   **Owner, claim code, privilege, QR login, sessions, Mini App bearers**:
   `docs/telegram-control.md`.
@@ -74,7 +77,7 @@
   pct label`, the latest note), edited in place at most every 5 s with a
   trailing edit, closed with the outcome line; a job's question is a
   force-reply message, and a reply to it is the answer (`answerJobQuestion`,
-  checked before the session relay and the chat). State in
+  checked before Horst's chat). State in
   `.horst/tool-jobs-tg.json` (atomic), so a restart keeps editing the same
   message.
 - **Mini App** (`platform-miniapp.js`, `/pro/vista`): five tabs inside a
@@ -109,21 +112,21 @@
 - **Runs on Telegram** (`platform-tg-runs.js`, transcript
   `tg-run-transcript.js`; tests `test/tg-runs.test.js`): the control chat
   follows any number of orchestration runs. On only with
-  `ctx.orchestration` (`docs/seam.md`); absent, nothing below exists and
-  the legacy tg-session launch works as before. Shared: the dashboard stays
-  live, no lock.
-  **Binding** = a runId (`runs[runId] = { chatId, name: 'orch-<runId>', … }`
-  in `.tg-sessions.enc`, next to the legacy `sessions`, written atomically).
+  `ctx.orchestration` (`docs/seam.md`); absent, nothing below exists.
+  Shared: the dashboard stays live, no lock.
+  **Binding** (following) = a runId (`runs[runId] = { chatId, name: 'orch-<runId>', … }`
+  in `.tg-sessions.enc`, written atomically; `followOf(runId)`).
   The orchestrator's tab is resolved from the run on every use
   (`describeRun().orchestratorTabId`, else the stamp among open sessions).
-  Bound from the bot's `💻 Sessions` list (live + paused runs; a paused one
-  offers Resume, which binds) or from the Mini App.
+  Followed from the bot's `💻 Runs` list (live + paused runs; a paused one
+  offers Resume, which binds) or the Mini App's session view (📌 Follow in
+  chat); opening a run in the Mini App does not follow it.
   A **mirror run** (a slave's run whose orchestrator is on the master; core's
   `listRuns` / `describeRun` carry `mirror`) is left out of every list and
   refused for bind, Pause, Resume and Refresh, as core refuses them: it is run
   from the master.
   **Messages to a run go only through the Mini App**: plain chat text never
-  reaches a run (it stays Horst's, or a legacy binding's). Turns use the
+  reaches a run (it stays Horst's). Turns use the
   session's `submit()` / `interrupt()`; refused while the run is pausing or
   paused.
   **Card**: one message per bound run, edited in place (≤ every 5 s, trailing
@@ -132,7 +135,8 @@
   landed / done · ❌ not landed / failed · ⛔ blocked · ⏹ exited), the last
   event; buttons ▶ Open (`web_app` `/pro/tg-session/?run=<runId>`), ⏸ Pause
   run / ▶ Resume, ⏏ Disconnect (`vr:<b|p|r|x>:<runId>`).
-  **Pushes** (a new message) only for: a question; the run truly idle
+  **Pushes** (a new message), only while no Mini App page is open
+  (`tg-hub.present()`; the card is edited either way), only for: a question; the run truly idle
   (orchestrator idle, no pending event, no worker in a turn — held 10 s;
   `interaction:complete` is not used, the orchestration hook blocks Stop);
   a worker event `not landed`, or a `failed` / `blocked` report; the run
@@ -157,9 +161,10 @@
   name its tab (`remoteTabOf`: the entry's `tabId`, `ctx.tabId`, message
   `tabId`, `remote.tabId`), else it is refused (`tabRefusal`); a chat button
   names the tab its message was posted for.
-  **Mini App API** (`/pro/tg-session/api`, the initData bearer; the legacy
-  `state` / `send` / `answer` / `esc` / `end` stay; every run route is 404
-  without `ctx.orchestration`, `GET run/:runId` is 404 for an unknown run):
+  **Mini App API** (`/pro/tg-session/api`, the initData bearer; the hub,
+  `hub/seen`, `presence` and `voice/*` routes: `docs/miniapp-voice.md`;
+  every run route is 404 without `ctx.orchestration`, `GET run/:runId` is
+  404 for an unknown run):
 
   | Route | Shape |
   |---|---|
@@ -179,25 +184,10 @@
   between two texts. `cursor` `<tag>.<n>`; `reset: true` → replace (last
   200), else append — an `open: true` tools entry comes again with the same
   id, grown.
-  **Mini App UI** (`public/tg-session/`, `test/tg-session-assets.test.js`):
-  boots on `GET runs`; a 404 there → the legacy single bound session. Picker:
-  bound runs first, then runs with a waiting question, then by `updatedAt`;
-  `?run=<runId>` opens one directly, the title switches runs. Above the
-  runs, **Remote sessions** (`#remote-list`, from `remote`): a head per peer,
-  a card per session (its title, `state · $cost`), its first question with
-  the remote look below; rebuilt only when the set of questions changes (a
-  half-filled answer survives the polls), the state lines updated in place;
-  all of it as text. Every remote answer sends `tabId`. Run view:
-  workers strip (state, last report, progress bar), transcript bubbles in
-  markdown (`/pro/marked.min.js` + `/pro/purify.min.js`, exempt exact paths;
-  else an escape-first renderer), tool rows collapsed, run events inline, the
-  first pending question pinned above the input (all ask data as text; a
-  `remote` ask gets a `.q-remote` border, a `Remote · <host> · <session>`
-  line and its `mdText` escapes undone; images only as
-  `data:image/(png|jpeg|gif|webp);base64`). Polls `run/:runId?since=`
-  (none at first), upserting transcript entries by `id` and events by `seq`;
-  opening an unbound live run binds it. The only client state is the open
-  run, its cursor and the unsent draft (localStorage).
+  **Mini App UI**: the sessions hub and one session view per session
+  (`docs/miniapp-voice.md`); a run's view is its orchestrator's middleman
+  view with the workers strip. `GET runs` and `run/:runId` (its transcript)
+  have no view of their own.
 - **Files view** (Horst tab rail): the same ledger over `GET
   /pro/horst/api/files?kind=&artifact=` and `POST
   /pro/horst/api/files/:id/remove` (owner-checked in the handler), bytes from
@@ -216,7 +206,7 @@
 
 The owner asks Horst (Horst tab, or the control chat as text or a voice note) for a "session" / "CLI session" /
 "agent session" on an app with voice. Code: `src/apps/session-launch.js` (declared in `capabilities/apps.js`),
-`agent/horst-voice-tg.js`.
+the Mini App (`docs/miniapp-voice.md`).
 
 - **Stage**: `<horst-propose kind="session.launch">{ app, mode?: 'simple', model? }`. `createChatProposals` builds the payload
   `{ app, mode: 'simple', model|null, request, voice: true, origin: { kind: 'horst', conversationId, chatId? } }`: `request` is
@@ -240,11 +230,8 @@ The owner asks Horst (Horst tab, or the control chat as text or a voice note) fo
   409 stale version, 400 other refusal, 404 as above).
 - **Mini App voice** (`?launch=<proposalId>` → one "Start with voice" tap → `?voice=<sessId>`): transport, keep-awake and
   the diagnostics line in `docs/miniapp-voice.md`.
-- **Text fallback** (`ctx.voice.onTextOut`, one consumer): each line of the middleman while no Mini App listens goes to
-  the control chat as plain text `🎧 <app> · <text>` (`🎧 <app> asks · ` for a question): no TTS, no buttons, no voice
-  message. `message_id → sessId` in `.horst/voice-tg.json` (atomic, 24 h). A Telegram TEXT reply to one →
-  `ctx.voice.text(sessId, text, { via: 'telegram' })`, checked before the job questions, the session relay and Horst's chat
-  (`platform-telegram.handleMessage`); a non-text reply gets "Reply with text".
+- **Agent sessions on Telegram**: at most one message per question or finished session, only while no Mini App page is open:
+  `docs/telegram-control.md` "Agent sessions in the chat".
 
 ## Not built
 

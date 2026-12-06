@@ -302,6 +302,153 @@ test('voice view opened by URL: audio locked until a tap, which turns voice on w
   assert.equal(view.micWrap.hidden, false);
 });
 
+const offState = (sessId = 'S1', extra = {}) => ({
+  type: 'voice:state', available: true, settings: { heartbeatSec: 60 },
+  sessions: [{ sessId, on: false, client: 'none', mode: 'off', gen: 0, lane: [], ledger: [], ...extra }],
+});
+
+test('session view whose voice is off: voice/on is posted after the stream opens, with no tap', async () => {
+  const { c, log } = harness();
+  c.openVoice('S1', 'demo');
+  await until(() => log.es.length === 1);
+  log.es[0].open();
+  assert.equal(log.api.some((a) => a[0] === 'voice/on'), false, 'nothing before the stream says the voice is off');
+  log.es[0].emit(offState());
+  await until(() => log.api.some((a) => a[0] === 'voice/on'));
+  assert.deepEqual(log.api.find((a) => a[0] === 'voice/on'), ['voice/on', 'POST', { sessId: 'S1' }]);
+  assert.ok(log.api.findIndex((a) => a[0] === 'voice/ticket') < log.api.findIndex((a) => a[0] === 'voice/on'));
+  // Once per view: the next state (still off) does not ask again.
+  log.es[0].emit(offState());
+  await tick();
+  assert.equal(log.api.filter((a) => a[0] === 'voice/on').length, 1);
+  // The owner's Off stays off.
+  log.es[0].emit(liveState());
+  c._views().V.off.click();
+  await tick();
+  log.es[0].emit(offState());
+  await tick();
+  assert.equal(log.api.filter((a) => a[0] === 'voice/on').length, 1);
+  assert.deepEqual(log.api.at(-1), ['voice/off', 'POST', { sessId: 'S1' }]);
+});
+
+test('session view: voice not available → the reason, no automatic voice/on; a refused voice/on leaves the button', async () => {
+  const a = harness();
+  a.c.openVoice('S1', 'demo');
+  await until(() => a.log.es.length === 1);
+  a.log.es[0].emit({ type: 'voice:state', available: false, reason: 'No speech key', settings: {}, sessions: [] });
+  await tick();
+  assert.match(a.c._views().V.status.textContent, /No speech key/);
+  assert.equal(a.log.api.some((x) => x[0] === 'voice/on'), false);
+
+  const b = harness();
+  const api = b.log.api;
+  b.c.openVoice('S2', 'demo');
+  await until(() => b.log.es.length === 1);
+  const origPush = api.push.bind(api);
+  api.push = (e) => { if (e[0] === 'voice/on') throw Object.assign(new Error('Voice is busy'), { status: 409 }); return origPush(e); };
+  b.log.es[0].emit(offState('S2'));
+  await until(() => /Voice is busy/.test(b.c._views().V.note.textContent));
+  assert.equal(b.c._views().V.action.hidden, false, 'the Turn voice on button is the fallback');
+});
+
+test('close() closes the stream and never posts voice/off; the queue is emptied and a recording discarded', async () => {
+  const { c, log } = harness();
+  c.openVoice('S1', 'demo');
+  await until(() => log.es.length === 1);
+  const es = log.es[0];
+  es.open();
+  es.emit(liveState());
+  es.emit({ type: 'voice:say', sessId: 'S1', sayId: 's1', gen: 1, seq: 0, last: true, text: 'Hi', mimeType: 'audio/mpeg', audio: Buffer.from('ID3').toString('base64') });
+  c._views().V.action.hidden === false && c._views().V.action.click();
+  await tick();
+  c.close();
+  assert.equal(es.closed, true);
+  assert.equal(c._stream(), null);
+  assert.equal(log.api.some((a) => a[0] === 'voice/off'), false, 'leaving never turns the session off');
+  assert.equal(c._queue.size(), 0);
+  assert.equal(c._diag.stream, 'closed');
+  // Nothing reconnects when the page comes back to the foreground.
+  const n = log.es.length;
+  c._hidden(); c._visible();
+  await tick();
+  assert.equal(log.es.length, n);
+});
+
+test('openVoice of another session closes the first stream and asks a ticket for the new one', async () => {
+  const { c, log } = harness();
+  c.openVoice('A', 'demo');
+  await until(() => log.es.length === 1);
+  log.es[0].open();
+  c.openVoice('B', 'other');
+  assert.equal(log.es[0].closed, true, "A's stream is closed");
+  await until(() => log.es.length === 2);
+  assert.deepEqual(log.api.filter((a) => a[0] === 'voice/ticket').map((a) => a[2]), [{ sessId: 'A' }, { sessId: 'B' }]);
+  assert.match(log.es[1].url, /sessId=B&k=/);
+  assert.equal(log.api.some((a) => a[0] === 'voice/off'), false);
+  // A state about A no longer touches the view of B.
+  log.es[1].emit(liveState());
+  assert.equal(c._model().sessions.has('S1'), true);
+  assert.equal(c._views().V.micWrap.hidden, true, 'B has no state of its own yet');
+});
+
+test('openVoice while the ticket for the previous session is still in flight drops the old ticket', async () => {
+  const { c, log } = harness();
+  c.openVoice('A', 'demo');
+  c.openVoice('B', 'demo');          // A's ticket answer arrives after this
+  await until(() => log.es.length >= 1);
+  await tick(); await tick();
+  assert.equal(log.es.length, 1, 'one stream only');
+  assert.match(log.es[0].url, /sessId=B&k=/);
+});
+
+test('a card tap: unlock() does the audio part without asking the microphone', () => {
+  const { c, log, doc } = harness();
+  c.unlock();
+  assert.equal(log.audioCtx, 1);
+  const audioEl = doc.created.find((e) => e.tagName === 'AUDIO');
+  assert.ok(audioEl && audioEl.plays === 1, 'the <audio> unlocked with silence');
+  assert.equal(log.gum, 0, 'no microphone prompt');
+  assert.equal(c._diag.audio, 'unlocked');
+});
+
+test('a run: workers strip, follow toggle through bind / unbind, a run without a session shows Resume', async () => {
+  const { c, log } = harness();
+  const item = { key: 'r:R1', kind: 'run', sessId: 'S1', runId: 'R1', app: null, title: 'Big refactor', state: 'busy', followed: false };
+  c.openRun(item);
+  await until(() => log.es.length === 1);
+  const { V: view } = c._views();
+  assert.equal(view.run.hidden, false);
+  assert.equal(view.follow.textContent, '📌 Follow in chat');
+  log.es[0].emit(liveState({ workers: [{ name: 'w1', sessId: 'W1', state: 'busy', doing: 'edits <b>x</b>', remote: true, agy: true }] }));
+  assert.match(view.workers.textContent, /w1/);
+  assert.match(view.workers.textContent, /edits <b>x<\/b>/, 'server text as text');
+  assert.match(view.workers.textContent, /remote/);
+  assert.match(view.workers.textContent, /agy/);
+  view.follow.click();
+  await tick(); await tick();
+  assert.deepEqual(log.api.find((a) => a[0] === 'run/R1/bind'), ['run/R1/bind', 'POST', {}]);
+  assert.equal(view.follow.textContent, 'Unfollow');
+  view.follow.click();
+  await tick(); await tick();
+  assert.ok(log.api.some((a) => a[0] === 'run/R1/unbind'));
+
+  // The run paused: no session → its state and Resume; the hub item getting a sessId opens the session.
+  c.setItem({ ...item, sessId: null, state: 'paused' });
+  assert.equal(log.es[0].closed, true);
+  const paused = c._views();
+  assert.equal(paused.V.mic, undefined);
+  const resume = doc_all(c).find((e) => e.tagName === 'BUTTON');
+  assert.match(doc_text(c), /This run is paused\./);
+  resume.click();
+  await tick(); await tick();
+  assert.deepEqual(log.api.find((a) => a[0] === 'run/R1/resume'), ['run/R1/resume', 'POST', {}]);
+  c.setItem({ ...item, sessId: 'S2', state: 'busy' });
+  await until(() => log.es.length === 2);
+  assert.match(log.es[1].url, /sessId=S2&k=/);
+});
+function doc_all(c) { return c._mount().all(); }
+function doc_text(c) { return c._mount().textContent; }
+
 test('tg-voice.js and the page: text only, self-hosted keep-awake, scripts in order', () => {
   const dir = path.join(__dirname, '..', 'public', 'tg-session');
   const js = fs.readFileSync(path.join(dir, 'tg-voice.js'), 'utf8');
@@ -310,7 +457,7 @@ test('tg-voice.js and the page: text only, self-hosted keep-awake, scripts in or
   const mp4 = fs.statSync(path.join(dir, 'keep-awake.mp4'));
   assert.ok(mp4.size > 0 && mp4.size < 16 * 1024, 'a tiny self-hosted video');
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const order = ['/pro/tg-common/miniapp.js', 'core/voice-panel.js', 'core/attach-files.js', 'tg-voice.js', 'tg-session.js'].map((s) => html.indexOf(`src="${s}"`));
+  const order = ['/pro/tg-common/miniapp.js', 'core/voice-panel.js', 'core/attach-files.js', 'tg-voice.js', 'tg-presence.js', 'tg-session.js'].map((s) => html.indexOf(`src="${s}"`));
   assert.ok(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])), 'script order');
   assert.match(html, /<section id="voice" class="view" hidden><\/section>/);
 });

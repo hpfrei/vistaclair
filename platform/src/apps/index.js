@@ -49,8 +49,7 @@ let cliSessionManager = null;
 let openCli = null;
 let opts = {};
 
-// This repository. A platform change request opens a session here, and the
-// Telegram control bot already does (platform-tg-session.js).
+// This repository. A platform change request opens a session here.
 const PRO_DIR = path.resolve(__dirname, '..', '..');
 
 // A tools edit and an APP.md recreate are always simple sessions; every other
@@ -429,16 +428,10 @@ function init(options) {
     secretStore: options.secretStore,
     broadcaster,
     appsDir: appManager.APPS_DIR,
-    proDir: PRO_DIR,
-    appManager,
-    launchChangeSession,
-    scheduleRestart: options.scheduleRestart,
     pendingQuestions: options.pendingQuestions || new Map(),
-    clearPendingQuestionsForTab: options.clearPendingQuestionsForTab || (() => {}),
     // Core's run board (dashboard profile; feature-detected in
     // platform-tg-runs.js — absent, the Telegram run features are off).
     orchestration: options.orchestration || null,
-    isOwnerRequest: options.isOwnerRequest,
     controlChatId: () => platformHorst.controlChatId(),
   });
   // A standalone app's runner process is the sole consumer of its bot's

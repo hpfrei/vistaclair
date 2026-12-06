@@ -23,14 +23,13 @@ Privilege is decided by SENDER, one rule: `telegram.isOwnerAct(key, chat,
 from)` = restricted bot, claimed owner, `chat.type === 'private'`,
 `from.id === ownerUserId`, `chat.id === from.id`. `platform-telegram.
 isPrivileged(message | callback)` and `platform-login` both call it, and it
-guards EVERY path: messages, every callback (proposal decide, launches,
-restart, runs, todos…; a non-owner tap is dropped silently), the launch
-prompt reply, text relayed into a bound session, media and the Horst chat, and
+guards EVERY path: messages, every callback (proposal decide, restart, runs,
+todos…; a non-owner tap is dropped silently), media and the Horst chat, and
 job-question answers (`platform-horst.answerJobQuestion(msg, …)` →
 `horst-jobs.answerFromTelegram(…, actor)`, checked again there through its
-`isOwnerAct` dep) and replies to the voice middleman's text lines
-(`platform-horst.answerVoiceReply` → `horst-voice-tg.replyFromTelegram`, same
-check, before the job questions: `docs/horst-surfaces.md` "Voice session card"). A group the bot sits in gives its members — the owner
+`isOwnerAct` dep). The chat binds no session and no message reaches one: agent
+sessions are started through Horst's `session.launch` card and used in the Mini
+App. A group the bot sits in gives its members — the owner
 included — nothing. `platform-horst.controlChatId()` is the owner's chat.
 The Mini Apps (`tg-miniapp-auth.js`) admit only the owner, take initData for
 1 hour (`INITDATA_MAX_AGE_S`; app bots keep `app-identity`'s 24 h default),
@@ -116,3 +115,24 @@ links (`google-api.redirectUri()`, `docs/engines.md`).
   own Mini App lives on its gate site's domain (`apps.md` "Mini App URL"), the
   owner's Mini Apps on the platform address. Chat
   messages, commands and callback-button taps do not.
+
+## Agent sessions in the chat (`tg-hub.js`)
+
+Interactions with an agent session happen in the Mini App only; the chat carries at most one message per event, and only while
+no Mini App page is open (presence, `docs/miniapp-voice.md` "Presence"; tests `platform/test/tg-hub.test.js`).
+
+| Event | Absent (no page for 30 s) | Present |
+|---|---|---|
+| a question of a hub session or of any member of a run (`ask:question`, by tab) | ONE message `❓ <title> asks: <first question>` (≤ 300), one per askId (persisted 24 h) | nothing; the hub's `❓ n` badge |
+| a session or run stopped its work (idle, nothing running, held 10 s) | ONE message `✅ <title> has finished — waiting for you.` | nothing; the `● finished` badge |
+| anything else (middleman lines, live output, a run's lane) | nothing | nothing |
+
+Each message carries one `web_app` button **Open** on that session: `<public>/pro/tg-session/?voice=<sessId>` (a run:
+`?run=<runId>`); no public URL, no button. A run the chat follows is left to its card and pushes (`docs/horst-surfaces.md` "Runs on Telegram", gated by the
+same presence), so it is never announced twice. No reply to any message reaches a session; the middleman's text-mode lines stay in
+its lane (`docs/voice-clients.md` "Text mode").
+
+## Not built
+
+- A catch-up message for an event that happened while a Mini App page was open (its badge stays in the hub).
+- Replying to a session from the chat; presence for the `/pro/vista` Mini App (only `/pro/tg-session` pages count).
