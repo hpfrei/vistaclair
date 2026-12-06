@@ -192,7 +192,14 @@ file: `verified` is "the method/ctx member is there and every `--adds` token is
 now documented as code". For a new interface the section must also name it
 (the method, or `ctx.<member>`), and that new name is itself the change, so
 `--adds` tokens a mirrored Bridge method already documented do not read as
-"unchanged". `compatible` is "no method, prefix or ctx member
+"unchanged". For an `extend`, a token the section already documented before the
+session reads as "unchanged" only when the section did not document it anew
+for the interface: it counts as delivered when a line naming the interface (the
+method, or `ctx.<member>`) and the token as code appears more often than
+before, or when the token is named in more backtick spans of the section than
+before (`documentedAnew`). A name another method already used (`costUsd` on
+`ai.video.generate`) therefore does not hide a real change. A token the section
+does not document at all stays "missing". `compatible` is "no method, prefix or ctx member
 disappeared". It is a documentation-and-surface check, not a runtime one, and
 the outcome says so — with the restart note: the change takes effect at the next
 control-room restart, which only the owner performs. `PLATFORM_GAPS.md` stays

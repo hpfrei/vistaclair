@@ -1255,6 +1255,64 @@ test('status checks an unverified app request again, so a restart can verify it'
   assert.match(st.text, /is done\..*Verified live: yes/);
 });
 
+// An extend whose names another method of the section already documents
+// (`email.send` returns `costUsd` and `licence`; the request asks `email.list`
+// for them). The section is what the platform session edits.
+const OTHER_METHOD = '- `email.send({ to, body })` — returns `{ id, costUsd, licence }`.\n';
+const LIST_LINE = '- `email.list({ account?, folder?, limit? })` — query emails.\n';
+
+function extendVerdict(h, { after, adds = ['costUsd', 'licence'] }) {
+  const { id } = askPlatform({ adds });
+  cr.decide(id, { ok: true });
+  cr.wait(id, 1000);
+  h.sections.set('email', after);
+  h.writeReference();
+  return cr.done({ instanceId: h.proSession(id), id, summary: 'done' });
+}
+
+test('adds already documented elsewhere still verify when the interface now documents them anew', (t) => {
+  const h = harness();
+  t.after(h.cleanup);
+  h.sections.set('email', `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}`);
+  h.writeReference();
+  const out = extendVerdict(h, {
+    after: `### Email Engine\n\n- \`email.list({ account?, folder?, limit? })\` — query emails. Returns \`{ emails, costUsd, licence }\`.\n${OTHER_METHOD}`,
+  });
+  assert.equal(out.verified, true, out.verifyDetail);
+  assert.equal(out.outcome, 'verified');
+});
+
+test('adds already documented, section untouched: still reported unchanged', (t) => {
+  const h = harness();
+  t.after(h.cleanup);
+  const text = `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}`;
+  h.sections.set('email', text);
+  h.writeReference();
+  const out = extendVerdict(h, { after: text });
+  assert.equal(out.verified, false);
+  assert.match(out.verifyDetail, /is unchanged — `costUsd`, `licence` was already documented before this session/);
+});
+
+test('adds already documented, an unrelated edit of the section: still unchanged', (t) => {
+  const h = harness();
+  t.after(h.cleanup);
+  h.sections.set('email', `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}`);
+  h.writeReference();
+  const out = extendVerdict(h, { after: `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}\nA sentence about folders.\n` });
+  assert.equal(out.verified, false);
+  assert.match(out.verifyDetail, /is unchanged/);
+});
+
+test('adds not documented anywhere in the section: still not verified', (t) => {
+  const h = harness();
+  t.after(h.cleanup);
+  h.sections.set('email', `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}`);
+  h.writeReference();
+  const out = extendVerdict(h, { adds: ['costUsd', 'watermark'], after: `### Email Engine\n\n${LIST_LINE}${OTHER_METHOD}\n\`costUsd\` on email.list.\n` });
+  assert.equal(out.verified, false);
+  assert.match(out.verifyDetail, /does not document `watermark`/);
+});
+
 test('a platform request whose check failed is unverified and is not promised by a restart', (t) => {
   const h = harness();
   t.after(h.cleanup);

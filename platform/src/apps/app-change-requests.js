@@ -957,6 +957,28 @@ function documentsToken(text, token) {
   return String(text || '').split('`').some((part, i) => i % 2 === 1 && re.test(part));
 }
 
+// How many backtick spans of `text` document `token`.
+function countTokenSpans(text, token) {
+  const re = new RegExp(`(^|[^A-Za-z0-9_])${escapeRe(token)}([^A-Za-z0-9_]|$)`);
+  return String(text || '').split('`').filter((part, i) => i % 2 === 1 && re.test(part)).length;
+}
+
+// How many lines of `text` document BOTH `iface` and `token` as code — the
+// signature / result line of the interface that was asked for.
+function countPairedLines(text, iface, token) {
+  return String(text || '').split('\n').filter((l) => documentsToken(l, iface) && documentsToken(l, token)).length;
+}
+
+// Was `token` documented ANEW for the interface between `beforeText` and
+// `afterText`? A name another method already used (`costUsd` on
+// `ai.video.generate`) is still new documentation when it now also stands on a
+// line of the requested interface, or when the section names it in more
+// places than before. A section that did not change says neither.
+function documentedAnew(beforeText, afterText, iface, token) {
+  if (countPairedLines(afterText, iface, token) > countPairedLines(beforeText, iface, token)) return true;
+  return countTokenSpans(afterText, token) > countTokenSpans(beforeText, token);
+}
+
 function snapshotCapability(key, { fresh = false } = {}) {
   const cap = readCapability(key, { fresh });
   if (!cap) return null;
@@ -1035,7 +1057,10 @@ function verifyCapability(rec) {
   // when the asked-for names were already documented on another surface of
   // the capability (the Bridge methods a new ctx member mirrors).
   const arrived = rec.mode !== 'extend' && !documentsToken(before.sectionText, ifaceToken(rec.interface));
-  if (!arrived && adds.length && adds.every((t) => documentsToken(before.sectionText, t))) {
+  // An add already documented before only counts when this session documented
+  // it again for the interface (documentedAnew); an untouched section does not.
+  if (!arrived && adds.length && adds.every((t) => documentsToken(before.sectionText, t)
+    && !documentedAnew(before.sectionText, after.sectionText, ifaceToken(rec.interface), t))) {
     return { ok: false, compatible, detail: `the API reference section for \`${rec.capability}\` is unchanged — ${adds.map((t) => `\`${t}\``).join(', ')} was already documented before this session` };
   }
   if (!adds.length && rec.mode === 'extend'
