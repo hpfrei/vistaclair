@@ -65,3 +65,21 @@ test('tg-session lists remote sessions as text and answers naming the tab', () =
   assert.match(list, /host: plainCap\(g && g\.host, 100\)/);
   assert.match(list, /session: plainCap\(s && s\.session, 120\)/);
 });
+
+// The page's own policy (docs/miniapp-voice.md "CSP"): core sends none under
+// /pro (src/csp.js dropForAddons), so the voice view's needs are named here —
+// recordings and speech as blob:, the keep-awake video and the voice stream on
+// this origin — and nothing else beyond Telegram's SDK script.
+test('tg-session page CSP: same-origin media / connect, blob: media, Telegram script only', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public/tg-session/index.html'), 'utf8');
+  const m = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html);
+  assert.ok(m, 'the CSP meta');
+  const dir = Object.fromEntries(m[1].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  assert.deepEqual(dir['default-src'], ["'self'"]);
+  assert.deepEqual(dir['script-src'], ["'self'", 'https://telegram.org']);
+  assert.deepEqual(dir['media-src'], ["'self'", 'blob:']);
+  assert.deepEqual(dir['connect-src'], ["'self'"]);
+  assert.deepEqual(dir['object-src'], ["'none'"]);
+  assert.deepEqual(dir['base-uri'], ["'self'"]);
+  assert.ok(html.indexOf('http-equiv="Content-Security-Policy"') < html.indexOf('<script'), 'the policy comes before any script');
+});

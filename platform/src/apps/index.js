@@ -422,6 +422,8 @@ function init(options) {
   // older core and in the runner — then inert).
   require('./platform-login').init({ login: options.login || null });
   platformTgSession.init({
+    voice: options.voice || null,   // ctx.voice: the Mini App's voice client (tg-voice-transport.js)
+    coreDir: options.coreDir || null,
     cliSessionManager,
     store: options.store,
     secretStore: options.secretStore,

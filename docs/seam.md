@@ -20,7 +20,7 @@ for own-process / standalone apps outside the dashboard). The object is frozen;
 | Field | dashboard | headless | Notes |
 |---|---|---|---|
 | `headless` | false | true | |
-| `coreDir`, `dataHome` | ✓ | ✓ | core package root; core's `DATA_HOME` |
+| `coreDir`, `dataHome` | ✓ | ✓ | core package root; core's `DATA_HOME`. The platform serves two pure UMD files of `coreDir/public` (`voice-panel.js`, `attach-files.js`) to the tg-session Mini App at `/pro/tg-session/core/` (`docs/miniapp-voice.md`): their pure exports are the contract it uses |
 | `authToken`, `dashboardPort`, `proxyPort` | ✓ | ✓ | |
 | `getProxySecret()`, `proxySecretHeader` | ✓ | ✓ | the per-boot secret core's local API proxy requires before it attaches stored OpenAI/Gemini keys, and its header name. Feature-detected. `proxy-env.js` adds it (`ANTHROPIC_CUSTOM_HEADERS`, keeping existing lines) to the shells Pro starts itself — ctx `exec` / `spawn`, app-scoped cron shell jobs; absent → no header, nothing else changes |
 | `spawnClaude(args, opts)`, `buildClaudeArgs(opts, extra)` | ✓ | ✓ | signatures frozen — core keeps them byte-compatible |

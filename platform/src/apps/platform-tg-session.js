@@ -22,7 +22,7 @@ const MINIAPP_PATH = '/pro/tg-session/';
 // /pro/* and request headers are global to the origin (tg-miniapp-auth.js).
 const SESSION_HEADER = 'X-TG-Session';
 
-let deps = {}; // { cliSessionManager, store, secretStore, broadcaster, appsDir, proDir, appManager, launchChangeSession, scheduleRestart, pendingQuestions, clearPendingQuestionsForTab, orchestration?, isOwnerRequest? }
+let deps = {}; // { voice? (ctx.voice), coreDir?, cliSessionManager, store, secretStore, broadcaster, appsDir, proDir, appManager, launchChangeSession, scheduleRestart, pendingQuestions, clearPendingQuestionsForTab, orchestration?, isOwnerRequest? }
 let state = { sessions: {}, runs: {} }; // sessions: chatId → { tabId, target, startedAt, runId? }; runs: platform-tg-runs.js
 // chatId → Set<notified event keys for the current turn> (debounce)
 const notified = new Map();
@@ -412,8 +412,16 @@ function mountApi(router) {
     res.status(code).json(body);
   }));
 
+  // The Mini App as a voice client of core's voice middleman (<base>/voice/*,
+  // tg-voice-transport.js; docs/miniapp-voice.md). ctx.voice is read per request.
+  require('./tg-voice-transport').mount(router, base, { authed, voice: () => deps.voice || null });
+
   // Orchestration runs: <base>/runs, <base>/run/:runId[/…] (same auth).
   tgRuns.mountApi(router, base, authed);
+
+  // Core's pure browser modules the voice view reuses, under the auth-exempt
+  // /pro/tg-session (the webview has no owner cookie).
+  require('./tg-voice-transport').mountCoreAssets(router, '/pro/tg-session/core', () => deps.coreDir || null);
 }
 
 module.exports = {

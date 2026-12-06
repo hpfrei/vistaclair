@@ -238,6 +238,8 @@ The owner asks Horst (Horst tab, or the control chat as text or a voice note) fo
   result: { tabId, sessId } | null, error? }` (404: unknown id or another kind);
   `POST …/launch/:proposalId/approve { version }` → decide approve `via: 'miniapp'` → `{ ok, status }` (`ok` = executed;
   409 stale version, 400 other refusal, 404 as above).
+- **Mini App voice** (`?launch=<proposalId>` → one "Start with voice" tap → `?voice=<sessId>`): transport, keep-awake and
+  the diagnostics line in `docs/miniapp-voice.md`.
 - **Text fallback** (`ctx.voice.onTextOut`, one consumer): each line of the middleman while no Mini App listens goes to
   the control chat as plain text `🎧 <app> · <text>` (`🎧 <app> asks · ` for a question): no TTS, no buttons, no voice
   message. `message_id → sessId` in `.horst/voice-tg.json` (atomic, 24 h). A Telegram TEXT reply to one →

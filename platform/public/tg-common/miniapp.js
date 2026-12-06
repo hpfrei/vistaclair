@@ -71,7 +71,21 @@
         throw new Error('unauthorized');
       }
       const data = await res.json().catch(function () { return {}; });
-      if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+      if (!res.ok) throw Object.assign(new Error(data.error || 'HTTP ' + res.status), { status: res.status });
+      return data;
+    }
+
+    // A raw body (a recording) with the bearer: POST, the caller's content type.
+    async function raw(path, body, contentType, retried) {
+      const headers = { 'Content-Type': contentType || 'application/octet-stream' };
+      if (token) headers[header] = token;
+      const res = await fetch(base + '/' + path, { method: 'POST', headers: headers, body: body });
+      if (res.status === 401 && !retried) {
+        if (await authenticate()) return raw(path, body, contentType, true);
+        throw Object.assign(new Error('unauthorized'), { status: 401 });
+      }
+      const data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw Object.assign(new Error(data.error || 'HTTP ' + res.status), { status: res.status });
       return data;
     }
 
@@ -101,7 +115,7 @@
 
     if (tg) { tg.ready(); tg.expand(); }
 
-    return { tg: tg, api: api, authenticate: authenticate, startPolling: startPolling, boot: boot, haptic: haptic, setStatus: setStatus };
+    return { tg: tg, api: api, raw: raw, authenticate: authenticate, startPolling: startPolling, boot: boot, haptic: haptic, setStatus: setStatus };
   }
 
   window.VcMiniApp = { create: create };
