@@ -24,6 +24,9 @@
   `app.remote_call` / `app.remote_job` (same rule for `ctx.fleet.call` /
   `jobs.start`; an approved call is a one-shot grant for the app's identical
   retry, `docs/fleet-remote.md` "Governance"),
+  `ai.readGrant` (propose, pinned, owner-only approve; staged by
+  `fs.requestReadGrant`, never by the app itself; the executor records an
+  owner-granted read root, docs/ai-read-scope.md "Read grants"),
   `peer.keys.sync/restart`, `peer.session.launch` (propose, pinned, one card
   per launch; card: the raw request with the prompt verbatim,
   `docs/remote-sessions.md` "The card"), `todo.create`,

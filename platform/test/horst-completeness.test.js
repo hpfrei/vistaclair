@@ -103,6 +103,8 @@ const ALLOW = {
   'app:tools:test': 'owner diagnostic — executes an app tool as a test probe',
   'app:deps:approve': 'the owner approves (or re-approves) one app→app dependency edge — the click IS the approval',
   'app:deps:revoke': 'the owner revokes one app→app dependency edge (owner-click)',
+  'app:aiReadGrants:revoke': 'the owner revokes one AI read grant of an app (owner-click; grants are made only by approving the ai.readGrant card)',
+  'app:aiReadGrants:setData': 'the owner ticks or unticks .data/ on one AI read grant (owner-click)',
   'app:deps:setMode': 'owner preference (app dependency enforcement: warn / enforce)',
   // Owner-only control planes.
   'app:settings:set': 'platform settings (owner preferences)',
@@ -177,7 +179,7 @@ const READONLY = new Set([
   'app:db:status', 'app:settings:get', 'app:models:get', 'app:translateKey:get',
   'app:mapsKey:get', 'app:braveKey:get', 'app:pexelsKey:get', 'app:pixabayKey:get', 'app:elevenlabsKey:get', 'app:memory:status',
   'app:tools:auditList', 'app:setup:overview', 'app:git:status',
-  'app:changeRequests:list', 'app:media:catalog:get', 'app:deps:get',
+  'app:changeRequests:list', 'app:media:catalog:get', 'app:deps:get', 'app:aiReadGrants:get',
   'app:spend:get', 'app:spend:overview', 'app:spend:host', 'app:grid:meta',
   'app:tasks:list', 'app:setup:oauthStatus', 'app:setup:emailList',
   'app:setup:emailEngineStatus', 'app:setup:calendarStatus',

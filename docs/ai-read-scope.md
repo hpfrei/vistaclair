@@ -1,6 +1,7 @@
 # AI read scope and the external ceiling
 
-`src/apps/ai-read-scope.js`, `ai-read-scope-hook.js`, `ai-power.js`; wired in
+`src/apps/ai-read-scope.js`, `ai-read-scope-hook.js`, `ai-power.js`,
+`ai-read-grants.js`; wired in
 `ai-service.js` (`aiPrompt` resolves the power and plans, `aiPromptOnce` adds the
 flags, `closeAiCall` removes the file). The audience comes from
 `spend-context.js` `audience()`.
@@ -16,14 +17,28 @@ cannot steer it into the server log, the secrets key, other apps or `/proc`.
 |---|---|
 | Scoped grant | any of `Read Glob Grep LS NotebookRead Write Edit NotebookEdit` (the platform caller: also a shell tool) |
 | `readRoots` | `aiPrompt({ readRoots: [abs path, …] })`, files or directories, must exist; real paths are used |
-| App caller | default `[appDir]` (holds `.data`); a given root outside `appDir` is dropped |
+| App caller | default `[appDir]` (holds `.data`); a given root outside `appDir` is dropped unless it lies in an owner read grant (below); the reason names each dropped root |
 | Platform caller (`'platform'`) | **no default**: no `readRoots` = file tools removed. Never valid: `/`, HOME or a parent, the apps dir or a parent, `/proc /sys /dev`, `~/.claude` |
-| Result | `result.readScope = { tier, roots, stripped, reason }` on every scoped call; a `console.warn` when tools were removed |
+| Result | `result.readScope = { tier, roots, stripped, reason }` on every scoped call, plus `readGrants` (the granted roots applied) only when one was; a `console.warn` when tools were removed |
 | Not scoped | a call with no file tool (`[]`, `WebFetch`, app tools only) is exactly as before |
 
 Callers: Horst attachment scan `readRoots: <its temp files>`; email
 `readAttachment` `[its temp file]`; platform-horst `describeTgFile` and
 horst-artifacts `analyzeDocument` pass their one file.
+
+## Read grants (`ai-read-grants.js`)
+
+Owner-granted, read-only roots outside the app directory for an app's `readRoots`.
+
+| | |
+|---|---|
+| Ask | `fs.requestReadGrant` / `ctx.aiRequestReadGrant` (`capabilities/ai.js`) → `request(app, { app } \| { path }, reason, { includeData })`: owner audience only (else `E_EXTERNAL_CEILING`); `{ app }` resolves to `<appsDir>/<name>` (must hold `manifest.json`); the real root must pass `canonicalizeRoots`, not be the caller's dir or a parent of it, and pass `grantGuard` |
+| Decide | governance kind `ai.readGrant` (declared in `capabilities/ai.js`, staged by the engine with no `meta.app`, not `appProposable`; ceiling `propose`; `approveFrom` only `ui`, `ui-full`, `miniapp`, `telegram`). Card: app, absolute root, target app, `.data/` tick, reason. `identity` holds a generation (past grants for app + root), so a re-ask after a revoke stages a new card; a denied twin answers `denied: true` |
+| Answer | covered → `{ granted: true, pending: false, id, root, app?, at, includesData }`; else `{ granted: false, pending: true, root, app?, includesData, proposalId }` or `denied: true` |
+| Store | `<dataHome>/ai-read-grants.json` (0600, atomic), re-read per call; `add` (the kind's executor, re-validates), `revoke`, `setIncludesData` (dashboard), `list` (`fs.readGrants` / `ctx.aiReadGrants`), `grantsFor(app, audience)` (`[]` unless `owner`; missing roots dropped). `init` in `index.js` and `app-runner.js` |
+| Dashboard | app settings → Access & limits → "AI read grants": one row per grant, Revoke (`app:aiReadGrants:revoke`), `.data/` tick (`app:aiReadGrants:setData`); refresh on `app:aiReadGrants:changed` |
+| Apply | `aiPrompt` passes `grantsFor(app, audience)` to `planReadScope` (`readGrants`): a root at or below a grant passes the app-directory test unless `grantGuard` refuses it; the scope file gets `grants: [{ root, includesData }]` and `writeRoots` = the read roots inside the app (none → write tools removed) |
+| Hook | `checkPath`: a target inside a grant is refused for Write / Edit / NotebookEdit, for `grantGuard` (`.git` `.ssh` `.gnupg` segments; `.env*`, `*.pem *.key *.p12 *.pfx *.crt *.cer *.der *.jks *.keystore`, `id_rsa*` / `id_dsa*` / `id_ecdsa*` / `id_ed25519*`, `.secrets.enc`, `secrets.enc`, `.netrc`, `.npmrc`, `.pgpass`; a `.data` segment unless `includesData`), and for Grep on a directory (it would read refused files). Real paths, `..`, `/proc` and dangling links as everywhere |
 
 ## Audience (`spend-context.audience()`, the one derivation)
 
@@ -140,6 +155,8 @@ Tests: `platform/test/ai-power.test.js` (a structural test lists every launch si
   hook's default deny).
 - WebFetch can still reach local http services; the owner token is not in the
   child's env.
+- Glob and LS inside a read grant list names of refused files (not contents).
 
 Tests: `test/security-ai-read-scope.test.js` (decision, roots, plan, hook
-script, spawn args; no AI call).
+script, spawn args; no AI call); `test/ai-read-grants.test.js` (ask, approve,
+read only, refused names, audience, revoke).

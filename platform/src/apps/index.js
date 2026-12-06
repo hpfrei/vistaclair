@@ -462,6 +462,8 @@ function init(options) {
   // feeds app status, the dashboard and Horst's app:error / app:crashloop senses.
   appGuard.init({ broadcaster });
   require('./app-errors').init({ dir: path.join(options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), 'app-errors') });
+  // Owner-granted read roots of aiPrompt runs (docs/ai-read-scope.md "Read grants").
+  require('./ai-read-grants').init({ dataHome: options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), broadcaster });
   require('./ways-in-watch').init({ broadcast: (m) => broadcaster.broadcast(m), onBroadcast: (fn) => { if (typeof broadcaster.onBroadcast === 'function') broadcaster.onBroadcast(fn); } });
   // Sites: children of this process (docs/sites.md); autostarted below.
   require('./sites').init({
@@ -1964,6 +1966,23 @@ async function handleMessage(ws, msg, bc) {
         } catch (err) {
           send({ type: 'app:tools:testResult', appName: msg.name, toolName: msg.toolName, error: err.message });
         }
+        break;
+      }
+
+      // --- AI read grants (app settings → Access & limits) -------------
+      // Owner only (the dashboard socket); grants are created by approving
+      // the ai.readGrant card, never here.
+      case 'app:aiReadGrants:get':
+      case 'app:aiReadGrants:revoke':
+      case 'app:aiReadGrants:setData': {
+        const rg = require('./ai-read-grants');
+        if (typeof msg.name !== 'string' || !msg.name) { send({ type: 'app:error', error: 'name required' }); break; }
+        let res = null;
+        if (msg.type === 'app:aiReadGrants:revoke') res = rg.revoke(msg.name, msg.id);
+        if (msg.type === 'app:aiReadGrants:setData') res = rg.setIncludesData(msg.name, msg.id, msg.on === true);
+        if (res?.error) send({ type: 'app:error', error: res.error });
+        const out = { type: 'app:aiReadGrants', name: msg.name, grants: rg.list(msg.name) };
+        if (msg.type === 'app:aiReadGrants:get') send(out); else bc.broadcast(out);
         break;
       }
 

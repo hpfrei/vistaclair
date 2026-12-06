@@ -28,6 +28,13 @@ const SAFE_TOOLS = new Set(['ToolSearch', 'WebSearch', 'WebFetch', 'AskUserQuest
 // Never readable, even inside a root (every app dir holds its own).
 const DENY_BASENAMES = new Set(['.secrets_key']);
 const DENY_PREFIXES = ['/proc', '/sys', '/dev'];
+// Inside an owner-granted root (ai-read-grants.js): never these, whatever the
+// grant. A segment anywhere in the real path, or the file's own name.
+const GRANT_DENY_SEGMENTS = new Set(['.git', '.ssh', '.gnupg']);
+const GRANT_DENY_NAMES = [
+  /^\.env/i, /^\.?secrets?\.enc$/i, /^\.secrets_key$/, /^\.netrc$/i, /^\.npmrc$/i, /^\.pgpass$/i,
+  /^id_(rsa|dsa|ecdsa|ed25519)/i, /\.(pem|key|p12|pfx|crt|cer|der|jks|keystore)$/i,
+];
 
 const toolName = (t) => String(t || '').split('(')[0].trim();
 const isMcp = (n) => n.startsWith('mcp__');
@@ -72,15 +79,42 @@ function resolveTarget(p, cwd) {
   }
 }
 
+// null, or why a real path inside an owner-granted root stays refused: `.git/`,
+// `.ssh/`, `.gnupg/`, `.env*`, key and certificate files, the secrets stores,
+// and any `.data/` unless the owner ticked includesData for that grant.
+function grantGuard(real, grant) {
+  const segs = String(real).split(path.sep).filter(Boolean);
+  if (segs.some((s) => GRANT_DENY_SEGMENTS.has(s))) return 'a .git, .ssh or .gnupg directory is never readable through a grant';
+  if (grant?.includesData !== true && segs.includes('.data')) return 'a .data directory is readable only when the owner ticked it for the grant';
+  const base = segs[segs.length - 1] || '';
+  if (GRANT_DENY_NAMES.some((re) => re.test(base))) return 'an env, key, certificate or secrets file is never readable through a grant';
+  return null;
+}
+
+const grantOf = (real, scope) => (Array.isArray(scope?.grants) ? scope.grants.find((g) => g && typeof g.root === 'string' && under(real, g.root)) : null) || null;
+
 // `write`: a Write/Edit/NotebookEdit target. A scope with `writeRoots` (an
 // external-audience run, ai-power.js) holds writes to those instead of the
 // read roots; `denyPaths` (its `.vistaclair/`) are refused for every tool.
-function checkPath(p, scope, cwd, what, { write = false } = {}) {
+// A target inside an owner-granted root (`scope.grants`) is read only: a write
+// there is refused, so are the grantGuard names, and Grep needs a file.
+function checkPath(p, scope, cwd, what, { write = false, grep = false } = {}) {
   const r = resolveTarget(p, cwd);
   if (r.deny) return denied(`${what}: ${r.deny}`);
   if (DENY_BASENAMES.has(path.basename(r.real))) return denied(`${what}: that file is never readable`);
   const deny = Array.isArray(scope?.denyPaths) ? scope.denyPaths : [];
   if (deny.some((d) => under(r.real, d))) return denied(`${what}: ${r.real} is not available to this run`);
+  const grant = grantOf(r.real, scope);
+  if (grant) {
+    if (write) return denied(`${what}: ${r.real} is in a read-only grant`);
+    const why = grantGuard(r.real, grant);
+    if (why) return denied(`${what}: ${r.real}: ${why}`);
+    if (grep) {
+      let dir = false;
+      try { dir = fs.statSync(r.real).isDirectory(); } catch { /* judged below */ }
+      if (dir) return denied(`${what}: in a granted root, name a file (a directory search would read refused files); use Glob, then Read or Grep a file`);
+    }
+  }
   if (write && Array.isArray(scope?.writeRoots)) {
     if (!scope.writeRoots.some((root) => under(r.real, root))) return denied(`${what}: ${r.real} is outside the writable roots`);
     return { allow: true };
@@ -107,7 +141,8 @@ function checkGlob(pattern, scope, cwd, what) {
 }
 
 // decide(tool, input, scope, cwd) -> { allow: true } | { allow: false, reason }
-// scope = { roots: [real paths], allowShell?: boolean, writeRoots?: [real paths], denyPaths?: [paths] }
+// scope = { roots: [real paths], allowShell?: boolean, writeRoots?: [real paths], denyPaths?: [paths],
+//           grants?: [{ root, includesData }] }
 function decide(tool, input, scope, cwd) {
   const name = toolName(tool);
   const inp = input && typeof input === 'object' ? input : {};
@@ -138,7 +173,7 @@ function decide(tool, input, scope, cwd) {
       return dir.allow ? checkGlob(inp.pattern, scope, cwd, name) : dir;
     }
     case 'Grep': {
-      const dir = checkPath(inp.path || cwd, scope, cwd, name);
+      const dir = checkPath(inp.path || cwd, scope, cwd, name, { grep: true });
       return dir.allow ? checkGlob(inp.glob, scope, cwd, name) : dir;
     }
     default:
@@ -232,13 +267,16 @@ const DEFAULT_PROBES = { hookSelfTest, managedHooksBlocked };
 // active: the hook enforces `roots` for this run.
 // writeRoots (null = writes follow the read roots, the owner's case) and
 // denyPaths come from ai-power.js for an external-audience run.
-function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writeRoots = null, denyPaths = [], probes = DEFAULT_PROBES }) {
+// readGrants: the app's owner-granted roots (ai-read-grants.js grantsFor, [] for
+// any audience but the owner): a root at or below one passes the app-directory
+// test; writes then stay on the roots inside the app directory.
+function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writeRoots = null, denyPaths = [], readGrants = [], probes = DEFAULT_PROBES }) {
   const grant = Array.isArray(allowedTools) ? allowedTools : [];
   if (readRoots !== undefined && readRoots !== null && !Array.isArray(readRoots)) throw new Error('readRoots must be an array of absolute paths');
   const isPlatform = appName === 'platform';
   const names = grant.map(toolName);
   const scoped = names.some((n) => isFileTool(n) || (isPlatform && SHELL_TOOLS.has(n)));
-  const plan = { scoped, active: false, allowedTools: grant, builtinTools: [], roots: [], writeRoots: null, denyPaths: [], allowShell: false, stripped: [], reason: null, tier: 'none' };
+  const plan = { scoped, active: false, allowedTools: grant, builtinTools: [], roots: [], writeRoots: null, denyPaths: [], grants: [], allowShell: false, stripped: [], reason: null, tier: 'none' };
   if (!scoped) return plan;
 
   let reason = null;
@@ -251,9 +289,22 @@ function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writ
     roots = c.roots;
     if (!isPlatform) {
       const realApp = (() => { try { return fs.realpathSync(appDir); } catch { return null; } })();
-      const inside = realApp ? roots.filter((r) => under(r, realApp)) : [];
-      if (inside.length !== roots.length) c.rejected.push({ root: '(outside the app directory)', reason: 'an app may only read inside its own directory' });
-      roots = inside;
+      const grants = Array.isArray(readGrants) ? readGrants.filter((g) => g && typeof g.root === 'string' && path.isAbsolute(g.root)) : [];
+      const kept = [];
+      for (const r of roots) {
+        if (realApp && under(r, realApp)) { kept.push(r); continue; }
+        const g = grants.find((x) => under(r, x.root));
+        const why = g ? grantGuard(r, g) : null;
+        if (!g) c.rejected.push({ root: r, reason: 'outside the app directory and not granted to this app (fs.requestReadGrant)' });
+        else if (why) c.rejected.push({ root: r, reason: why });
+        else {
+          kept.push(r);
+          if (!plan.grants.some((x) => x.root === g.root)) plan.grants.push({ root: g.root, includesData: g.includesData === true });
+        }
+      }
+      roots = kept;
+      // Read only outside the app: writes follow the roots inside it.
+      if (plan.grants.length && !Array.isArray(writeRoots)) writeRoots = realApp ? roots.filter((r) => under(r, realApp)) : [];
     }
     if (!roots.length) {
       reason = `no usable readRoots (${c.rejected.map((x) => `${x.root}: ${x.reason}`).join('; ') || 'none given'}); file tools removed`;
@@ -266,8 +317,9 @@ function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writ
       if (!st.ok) blocked = st.error || 'hook self-test failed';
       else if (probes.managedHooksBlocked()) blocked = 'managed settings disable hooks';
     } catch (err) { blocked = `hook check failed: ${err.message}`; }
-    if (blocked) { roots = []; reason = `read-scope hook unavailable (${blocked}); file tools removed`; }
+    if (blocked) { roots = []; plan.grants = []; reason = `read-scope hook unavailable (${blocked}); file tools removed`; }
   }
+  if (!roots.length) plan.grants = [];
 
   // Write roots (external audience): real, inside the app, else writes go.
   let wroots = null;
@@ -304,8 +356,11 @@ function planReadScope({ appName, appDir, appsDir, allowedTools, readRoots, writ
 }
 
 // What a caller sees on the result of the call.
+// `readGrants` (the granted roots applied) only when the run applied one.
 function publicScope(plan) {
-  return { tier: plan.tier, roots: plan.roots, stripped: plan.stripped, reason: plan.reason };
+  const out = { tier: plan.tier, roots: plan.roots, stripped: plan.stripped, reason: plan.reason };
+  if (plan.grants && plan.grants.length) out.readGrants = plan.grants.map((g) => g.root);
+  return out;
 }
 
 // ---- the hook wiring -------------------------------------------------------
@@ -335,12 +390,13 @@ function writeScopeFile(instanceId, plan) {
   const body = { v: 1, roots: plan.roots, allowShell: plan.allowShell };
   if (Array.isArray(plan.writeRoots)) body.writeRoots = plan.writeRoots;
   if (plan.denyPaths && plan.denyPaths.length) body.denyPaths = plan.denyPaths;
+  if (plan.grants && plan.grants.length) body.grants = plan.grants;
   fs.writeFileSync(file, JSON.stringify(body), { mode: 0o600 });
   return file;
 }
 
 module.exports = {
   HOOK_SCRIPT, READ_TOOLS, WRITE_TOOLS, SHELL_TOOLS, SAFE_TOOLS,
-  decide, checkPath, resolveTarget, canonicalizeRoots, planReadScope, publicScope, hookSelfTest, managedHooksBlocked,
+  decide, checkPath, grantGuard, resolveTarget, canonicalizeRoots, planReadScope, publicScope, hookSelfTest, managedHooksBlocked,
   hookSettingsJson, writeScopeFile, scopeFilePath, shellQuote,
 };

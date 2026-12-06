@@ -91,6 +91,7 @@ appManager.setCoreDir(host.coreDir);
 // reads them; ledger records are relayed to the dashboard (one writer).
 try {
   require('./src/apps/spend-policy').init({ dataHome: host.dataHome });
+  require('./src/apps/ai-read-grants').init({ dataHome: host.dataHome });
   require('./src/apps/spend-ledger').init({ dataHome: host.dataHome, relay: (entry) => host.broadcaster.broadcast({ type: 'app:spend:record', entry }) });
   require('./src/apps/spend-context').init({ isOwnerRequest: (req) => req._vcOwner === true });
   require('./src/apps/deployment-mode').init({ hostConfig: require('./src/apps/host-config'), appManager });

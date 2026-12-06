@@ -271,6 +271,16 @@ call without `allowedTools` (`ai-no-allowed-tools`), on a list naming `Bash`,
 door — on tools its manifest `aiExternal.tools` does not cover
 (`ai-external-undeclared`, docs/ai-read-scope.md).
 
+## AI read grants
+
+`capabilities/ai.js` owns the exact bridge methods `fs.requestReadGrant` and
+`fs.readGrants` (exact names resolve before `fs.js`'s `fs.` prefix) and the ctx
+members `aiRequestReadGrant` (absent in `standalone`, `visibility: 'partial'`)
+and `aiReadGrants`, plus the governance kind `ai.readGrant`. One engine,
+`ai-read-grants.js`; the path rules are `ai-read-scope.js` (`grantGuard`,
+`checkPath`), run by the hook. Owner-granted roots are read only, never for a
+non-owner audience (docs/ai-read-scope.md "Read grants").
+
 ## ai images (vision)
 
 `ai.prompt` / `ctx.aiPrompt` `images: [{ path | base64 | dataUri | artifact, mimeType? }]`:
