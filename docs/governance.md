@@ -33,7 +33,7 @@
   `docs/remote-sessions.md` "The card"), `todo.create`,
   `mission.create`, `config.set`
   (payload `{ key, patch }`, `notify: 'none'`), `app.tool.job` (propose,
-  pinned; staged only by owner chat, `docs/horst.md` "How Horst acts";
+  pinned; staged only by owner chat, `docs/horst-chat.md` "How chat acts";
   payload `plan?` ≤ 500 chars, args free of `_plan` / `_wait`; card: Plan,
   then Arguments), `platform.call` (propose, pinned; staged only by
   `platform_call` in owner chat; payload `{ conversationId, chatId?, calls:

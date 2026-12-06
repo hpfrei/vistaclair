@@ -49,7 +49,7 @@ chat turn's sidecar (`getPlatformToolUnion({ horst })`, `ai-service` when
   `callAppToolHandler`) to `{ type: 'horst', conversationId, chatId?,
   surface: ui|telegram|app }`. Its job-tool call never runs: `stageForHorst`
   hands it to `agent/horst-jobs.js`, which stages an `app.tool.job` proposal
-  (`docs/horst.md`, "How Horst acts"; surface `app`, i.e. `ctx.horst.chat`, is refused) and
+  (`docs/horst-chat.md`, "How chat acts"; surface `app`, i.e. `ctx.horst.chat`, is refused) and
   returns a text result telling the model to wait for the owner's tap. The
   call's `_plan` (trimmed, capped at 500) leaves the args and becomes
   `payload.plan`; the card leads with it, else says "no plan given".
