@@ -398,6 +398,20 @@ function mountApi(router) {
     res.json(result);
   }));
 
+  // A voice session the owner asked Horst for (session-launch.js): the Mini App
+  // opens `?launch=<proposalId>`, reads it and approves it — the start. Another
+  // kind or an unknown id is a 404.
+  router.get(`${base}/launch/:proposalId`, authed(async (req, res) => {
+    const v = require('./session-launch').view(req.params.proposalId);
+    if (!v) return res.status(404).json({ error: 'unknown launch' });
+    res.json(v);
+  }));
+
+  router.post(`${base}/launch/:proposalId/approve`, authed(async (req, res) => {
+    const { code, body } = await require('./platform-horst').decideLaunch(req.params.proposalId, req.body?.version ?? null);
+    res.status(code).json(body);
+  }));
+
   // Orchestration runs: <base>/runs, <base>/run/:runId[/…] (same auth).
   tgRuns.mountApi(router, base, authed);
 }

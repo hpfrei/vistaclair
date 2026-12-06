@@ -47,6 +47,8 @@ const triage = require('./agent/horst-triage');
 const reminders = require('./agent/horst-reminders');
 const horstJobs = require('./agent/horst-jobs');
 const horstCall = require('./agent/horst-call');
+const horstVoiceTg = require('./agent/horst-voice-tg');
+const sessionLaunch = require('./session-launch');
 const modelReview = require('./agent/horst-model-review');
 const bus = require('./agent/horst-events');
 // The capability registry's Horst facet: senses (bus kinds), read-only
@@ -543,6 +545,7 @@ Special markers you may use in replies (each on its own line, used sparingly):
   • todo.update — {"id","action":"complete|snooze|reopen|edit","until"?,"preset"?,"title"?,"notes"?,"dueAt"?}  (snooze takes until (ISO) or preset; edit takes title/notes/dueAt)
   • telegram.send — {"chatId","text"}  (outward chats only — you already ARE this chat)
   • app.restart | app.start | app.stop — {"app"}
+  • session.launch — {"app","mode":"simple","model"?} — when the owner asks for a "session", "CLI session" or "agent session" on an installed app WITH voice or audio ("start a voice session on the notes app"). Stage it ONLY in the owner's own chat. You supply the app (an installed app's exact name) and optionally a model; you write NO prompt and NO request: the card shows the owner's own words of this message, taken by code, and they go in through the voice middleman (a fast model that checks they make sense before the session gets them). Tell the owner a card with a 🎧 Open button follows, and that the session starts when they tap it in the Mini App. A session without voice is the app's change flow in the dashboard, not this.
   • cron.set — {"op":"add|enable|disable|remove","name"?,"schedule"?,"target"?,"jobId"?}
   • config.set — {"key":"email.tags|horst.docTypes|horst.triage|horst.notify","patch":{...}} — call config_get first; a list takes {"add":[item],"remove":[idOrName],"update":[{"id",...}]}, fields take {"field":value}
 {{REGISTERED_KINDS}}  To draft a reply for the user to read (nothing is staged or sent), call email_draft_reply; to send it, stage email.send with that replyText.
@@ -757,7 +760,11 @@ async function composeChatReply(payload, meta) {
 
 // Turn chat propose-markers into real proposals. Invalid ones are surfaced to
 // the user rather than silently dropped — the model must fix its payload.
-async function createChatProposals(proposes) {
+//
+// `turn` is what CODE knows of the turn ({ surface, conversationId, chatId?,
+// userText }). A session.launch takes its `request` from it — the owner's own
+// words — and refuses any turn that is not the owner's chat (session-launch.js).
+async function createChatProposals(proposes, turn = null) {
   const created = [];
   const failures = [];
   for (const p of proposes) {
@@ -765,6 +772,10 @@ async function createChatProposals(proposes) {
       let payload = JSON.parse(p.body);
       let meta = { origin: 'chat', summary: p.summary || undefined };
       if (p.kind === 'email.send') ({ payload, meta } = await composeChatReply(payload, meta));
+      if (p.kind === sessionLaunch.KIND) {
+        payload = sessionLaunch.stage(payload, turn);
+        meta = { ...meta, summary: p.summary || undefined, ...(turn.surface === 'telegram' ? { notify: 'none' } : {}) };
+      }
       created.push(governance.createProposal(p.kind, payload, meta));
     } catch (err) {
       failures.push(`(${p.kind}: ${err.message})`);
@@ -915,7 +926,7 @@ async function runChat(conv, assistantMsg, userText, origin = {}) {
 
     const { clean, directives, memories, proposes, todos: todoMarkers, missions: missionMarkers, forgets, supersedes } = extractMarkers(result?.text || '');
     const pendingDirectives = directives.map((t) => addDirective(t, { status: 'pending', origin: 'chat' }));
-    const { created: markerProposals, failures: proposalFailures } = await createChatProposals(proposes);
+    const { created: markerProposals, failures: proposalFailures } = await createChatProposals(proposes, { surface: origin.surface || 'ui', conversationId: conv.id, chatId: origin.chatId ?? null, userText });
     const proposals = [...markerProposals, ...staged];
     const { created: todos, failures: todoFailures } = await createChatTodos(todoMarkers, conv.id);
     // Missions from chat: PENDING until confirmed (assigning a goal = one click,
@@ -1544,6 +1555,16 @@ function proposalButtons(p) {
   const url = approvalsUrl();
   const approve = `horst_prop:${p.id}:approve:${governance.payloadVersion(p)}`;
   const def = governance.kindDef?.(p.kind);
+  // A voice session is started in the Mini App (one tap also grants the
+  // microphone and unlocks audio): 🎧 Open + ✖ Cancel. Without a Mini App URL
+  // the chat's own ▶ Start launches it in text mode.
+  if (p.kind === sessionLaunch.KIND) {
+    const launchUrl = sessionLaunch.miniAppLaunchUrl(p.id);
+    return { inline_keyboard: [[
+      launchUrl ? { text: '🎧 Open', web_app: { url: launchUrl } } : { text: '▶ Start', callback_data: approve },
+      { text: '✖ Cancel', callback_data: `horst_prop:${p.id}:deny` },
+    ]] };
+  }
   if (def && governance.approvalRefusal(def, p, 'telegram')) {
     const rows = [[{ text: '✖ Deny', callback_data: `horst_prop:${p.id}:deny` }]];
     if (url) rows.push([{ text: '⤢ Open to read it all', web_app: { url } }]);
@@ -1613,12 +1634,12 @@ async function sendProposalCard(chatId, p) {
   if (rec && rec.status !== 'pending') await closeCard(card, rec);
 }
 
-// A Telegram turn's platform.call cards (staged with notify 'none'): each its
+// A Telegram turn's platform.call and session.launch cards (staged with notify 'none'): each its
 // own NEW message right after the reply, with ▶ Start / ✖ Cancel in the chat
 // — never only a link to the Mini App.
 async function sendTurnCards(chatId, proposals) {
   for (const p of proposals || []) {
-    if (!p || p.kind !== 'platform.call' || p.status !== 'pending') continue;
+    if (!p || (p.kind !== 'platform.call' && p.kind !== sessionLaunch.KIND) || p.status !== 'pending') continue;
     try { await sendProposalCard(chatId, p); } catch (err) { console.warn('[horst] turn card send failed:', err.message); }
   }
 }
@@ -2259,6 +2280,24 @@ function init(options) {
       call: (method, params) => telegram.call(CONTROL_BOT_KEY, method, params),
     },
     onStaged: (caller, p) => { turnStaged.get(caller.sessionTag)?.push(p); },
+  });
+  // Voice sessions (session-launch.js): the session.launch kind's executor, and the
+  // middleman's text fallback — its lines to the control chat, a reply back in.
+  const voiceOf = () => options.voice || null;
+  sessionLaunch.init({
+    launchChangeSession: options.launchChangeSession,
+    voice: voiceOf,
+    cliSessionManager: options.cliSessionManager,
+    appendMessage: appendAssistantMessage,
+    sendControlMessage,
+    controlChatId,
+  });
+  horstVoiceTg.init({
+    dir: horstDir(),
+    voice: voiceOf,
+    controlChatId,
+    isOwnerAct: (chat, from) => telegram.isOwnerAct(CONTROL_BOT_KEY, chat, from),
+    telegram: { call: (method, params) => telegram.call(CONTROL_BOT_KEY, method, params) },
   });
   // Every file delivered to the owner (job outcomes, chat-turn tool files) →
   // the deliveries ledger behind Vista › Files; Telegram gets a link to it.
@@ -3059,6 +3098,10 @@ module.exports = {
   chatFromApp,
   // Telegram integration (consumed by platform-telegram.js)
   chatFromTelegram, sendTurnReply, sendTurnCards, controlChatId, sendControlMessage, sendControlPayload,
+  // A Telegram reply to one of the voice middleman's text lines (null = not one),
+  // and the Mini App's approve of a voice session (session-launch.js).
+  answerVoiceReply: (msg) => horstVoiceTg.replyFromTelegram(msg),
+  decideLaunch: (id, version) => sessionLaunch.approveFromMiniApp(id, version, decideProposal),
   // A Telegram reply to a long-running tool's question (null = not one).
   // `msg` is the inbound message (chat + sender): only the owner's answer counts.
   answerJobQuestion: (msg, replyToMessageId, text) => horstJobs.answerFromTelegram(msg?.chat?.id, replyToMessageId, text, msg),
@@ -3081,6 +3124,6 @@ module.exports = {
   setMissionStatus: (id, status, note) => missions.setStatus(id, status, note),
   // Phase A/B/D surfaces (consumed by tests / future callers)
   publishEvent: (kind, payload, opts) => bus.publish(kind, payload, opts),
-  // Chat-staged reply composition (consumed by tests)
-  composeChatReply,
+  // Chat-staged reply composition and marker staging (consumed by tests)
+  composeChatReply, createChatProposals,
 };

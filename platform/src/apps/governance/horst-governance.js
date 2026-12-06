@@ -1194,6 +1194,9 @@ async function runExecutor(def, proposal, via = 'approval') {
         ok: !(result && typeof result === 'object' && result.ok === false),
         ...(summary ? { summary } : {}),
         ...(result && result.eventId ? { eventId: result.eventId } : {}),
+        // The session an executor opened (session.launch): the Mini App's launch view reads it.
+        ...(result && result.session && typeof result.session.tabId === 'string' && typeof result.session.sessId === 'string'
+          ? { session: { tabId: result.session.tabId, sessId: result.session.sessId } } : {}),
         // The exact inverse, when the executor knew the state it replaced
         // (tags it added, the rule it removed, a todo's previous fields). The
         // undo route stages it as a fresh proposal (stageUndo, platform-horst).

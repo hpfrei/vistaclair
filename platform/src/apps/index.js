@@ -279,6 +279,9 @@ async function launchChangeSession(appName, params = {}) {
   // Launch the actual change session. The system prompt is rebuilt at call time so
   // that, when this runs after a pre-flight recreate, it captures the freshly written
   // APP.md (buildPrompt reads it via appManager.readAppMd).
+  // `params.mode: 'simple'` (a voice session, session-launch.js) opens one plain
+  // session instead of an orchestrator; `params.model` is that session's model.
+  const simple = !!(params.hidden || params.resumeSessionId || params.mode === 'simple');
   const launchChange = async () => {
     const promptArgs = {
       appName,
@@ -290,7 +293,7 @@ async function launchChangeSession(appName, params = {}) {
     let changePrompt = promptBuilder.buildPrompt(action, promptArgs);
     // An orchestration run (an SDK launch that is neither hidden nor a resume)
     // gives its workers the lean prompt, the orchestrator the full one. Extend only.
-    const leanWorkers = !!billing && !params.hidden && !params.resumeSessionId && promptBuilder.hasWorkerProfile(action);
+    const leanWorkers = !!billing && !simple && promptBuilder.hasWorkerProfile(action);
     let workerPrompt = leanWorkers ? promptBuilder.buildPrompt(action, { ...promptArgs, profile: 'worker' }) : '';
     // This session was opened by another app's change request: it is told who
     // asked, what interface to deliver, whether it may ask a third app in turn,
@@ -307,14 +310,14 @@ async function launchChangeSession(appName, params = {}) {
     const res = await open({
       cwd: appDir,
       title: appName,
-      settings: { appendSystemPrompt: changePrompt, ...(workerPrompt ? { workerAppendSystemPrompt: workerPrompt } : {}), settingsFile },
+      settings: { appendSystemPrompt: changePrompt, ...(workerPrompt ? { workerAppendSystemPrompt: workerPrompt } : {}), ...(params.model ? { model: params.model } : {}), settingsFile },
       prompt: cliPrompt,
       autoSubmit: shouldAutoSubmit,
       hidden: !!params.hidden,
       // A change request's outcome reopens the asking session on its own
       // transcript; core throws when that transcript is gone.
       ...(params.resumeSessionId ? { spawnOpts: { resumeSessionId: params.resumeSessionId } } : {}),
-    }, params.hidden || params.resumeSessionId ? 'simple' : 'orchestrator');
+    }, simple ? 'simple' : 'orchestrator');
     if (!res.cancelled) registerAppMdCheck(tabId, appName, action, res.engine, res.auth);
     return res;
   };
@@ -621,7 +624,7 @@ function init(options) {
   platformCron.registerInternal('spend.storage-sweep', () => require('./storage-meter').sweep());
   // --- Horst (built-in resident agent — registers horst.* internal handlers
   // and its heartbeat/briefing jobs; JSON-backed, so no DB gate needed) ---
-  try { platformHorst.init({ appsDir: appManager.APPS_DIR, dataHome: options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), broadcaster, launchChangeSession }); }
+  try { platformHorst.init({ appsDir: appManager.APPS_DIR, dataHome: options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), broadcaster, launchChangeSession, voice: options.voice || null, cliSessionManager }); }
   catch (e) { console.warn('[apps] Horst init failed:', e.message); }
   // --- Master/slave peering + publishing (host role, pairing, publish jobs).
   // Pairing registers its governance kind, so it inits after Horst.

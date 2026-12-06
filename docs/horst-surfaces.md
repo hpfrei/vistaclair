@@ -212,6 +212,38 @@
   escaped; the players read `/pro/artifacts/:id` (Range) under `media-src 'self'`.
 - **Chat from apps**: `ctx.horst.chat`.
 
+## Voice session card (`session.launch`)
+
+The owner asks Horst (Horst tab, or the control chat as text or a voice note) for a "session" / "CLI session" /
+"agent session" on an app with voice. Code: `src/apps/session-launch.js` (declared in `capabilities/apps.js`),
+`agent/horst-voice-tg.js`.
+
+- **Stage**: `<horst-propose kind="session.launch">{ app, mode?: 'simple', model? }`. `createChatProposals` builds the payload
+  `{ app, mode: 'simple', model|null, request, voice: true, origin: { kind: 'horst', conversationId, chatId? } }`: `request` is
+  the OWNER's turn text (a voice note: its transcript), never model text, cap 4000; any other field Horst wrote is dropped.
+  Only the Horst tab and the Telegram control chat stage it (`ctx.horst.chat`, routines, triage, missions: refused). `app`
+  must be installed. Ceiling `propose`, pinned.
+- **Card**: app, mode, model, the request verbatim. Telegram: its own NEW message right after the reply (staged `notify: 'none'`,
+  `sendTurnCards`), buttons `🎧 Open` (`web_app` `<public>/pro/tg-session/?launch=<proposalId>`) and `✖ Cancel` (deny). No
+  public URL: `▶ Start` (callback approve, text mode) and `✖ Cancel`. Horst tab: the normal card.
+- **Approve**: `approveFrom` — `miniapp`, `ui`, `ui-full`; `telegram` only with no Mini App (else refused: the Mini App tap also
+  grants the microphone and unlocks audio); anything else refused. Stale version refused as everywhere.
+- **Executor**: `launchChangeSession(app, { mode: 'simple', model? })` (the dashboard's launcher: the app's standard prompt, no task,
+  Agent SDK), then `ctx.voice.on(sessId, null)` (text mode) and `ctx.voice.text(sessId, request, { via: 'telegram-launch' })`:
+  the middleman pre-processes the owner's words. `{ tabId, sessId }` is kept on `proposal.result.session`. Refused: a tab
+  already open on the app, an app with no APP.md, a CLI fallback, API-key billing declined. A failure (and the start) is
+  appended to the originating conversation, a failure also to the control chat.
+- **Launch API** (Mini App, `initData` bearer as `/pro/tg-session/api/*`):
+  `GET /pro/tg-session/api/launch/:proposalId` → `{ id, version, status, payload: { app, mode, model, request },
+  result: { tabId, sessId } | null, error? }` (404: unknown id or another kind);
+  `POST …/launch/:proposalId/approve { version }` → decide approve `via: 'miniapp'` → `{ ok, status }` (`ok` = executed;
+  409 stale version, 400 other refusal, 404 as above).
+- **Text fallback** (`ctx.voice.onTextOut`, one consumer): each line of the middleman while no Mini App listens goes to
+  the control chat as plain text `🎧 <app> · <text>` (`🎧 <app> asks · ` for a question): no TTS, no buttons, no voice
+  message. `message_id → sessId` in `.horst/voice-tg.json` (atomic, 24 h). A Telegram TEXT reply to one →
+  `ctx.voice.text(sessId, text, { via: 'telegram' })`, checked before the job questions, the session relay and Horst's chat
+  (`platform-telegram.handleMessage`); a non-text reply gets "Reply with text".
+
 ## Not built
 
 - Uploading a file in the Horst tab chat (text only; files come in through

@@ -182,6 +182,23 @@ module.exports = {
         },
       },
 
+      // The owner asks Horst (Horst tab or Telegram control chat) for a voice
+      // session on an app: session-launch.js. `request` is the owner's own
+      // words, set by code at staging; the owner approves in the Mini App.
+      'session.launch': {
+        identity: null, // every request is its own launch, never a duplicate
+        label: 'Start voice session on app',
+        about: 'Starts an Agent SDK session on an installed app with the voice middleman on; the owner\'s own request goes in through the middleman. Horst supplies no prompt.',
+        pinNote: 'A session runs an agent on the app\'s code — always human-approved, one card per launch, started from the Mini App (or the Horst tab).',
+        ceiling: 'propose',
+        defaultLevel: 'propose',
+        validate: (p) => require('../session-launch').checkPayload(p),
+        describe: (p) => require('../session-launch').describe(p),
+        card: (p) => require('../session-launch').card(p),
+        approveFrom: (proposal, via) => require('../session-launch').approveFrom(proposal, via),
+        execute: (p, proposal) => require('../session-launch').execute(p, proposal),
+      },
+
       'app.delete': {
         identity: null, // each request is its own act, not a re-derivation
         label: 'Delete app',

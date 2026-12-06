@@ -27,6 +27,7 @@
   `ai.readGrant` (propose, pinned, owner-only approve; staged by
   `fs.requestReadGrant`, never by the app itself; the executor records an
   owner-granted read root, docs/ai-read-scope.md "Read grants"),
+  `session.launch` (propose, pinned; payload `{ app, mode: 'simple', model, request, voice: true, origin }`, `request` set by code to the owner's turn text; staged only from the Horst tab or the Telegram control chat; approved from the Mini App or the Horst tab, from Telegram only when there is no Mini App; the executor's `{ tabId, sessId }` is kept on `result.session`; `docs/horst-surfaces.md` "Voice session card"),
   `peer.keys.sync/restart`, `peer.session.launch` (propose, pinned, one card
   per launch; card: the raw request with the prompt verbatim,
   `docs/remote-sessions.md` "The card"), `todo.create`,
