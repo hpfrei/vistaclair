@@ -214,3 +214,51 @@ test('an attached line and a bare uri become chips; names are escaped; no uri, n
   assert.match(html, /&lt;b&gt;x&lt;\/b&gt; 2\.jpg/);
   assert.equal(chips.chipsHtml('no files here'), '');
 });
+
+// --- media players and the side-by-side grid -----------------------------------
+
+const outcome = (name, mime, id) => `- ${name} (${mime}, 1.2 MB): vc-artifact://art_${id}`;
+const A = '0123456789abcdef-0001';
+const B = '0123456789abcdef-0002';
+const C = '0123456789abcdef-0003';
+
+test('two videos in one message → one grid of two <video> players with the model as caption', () => {
+  const html = chips.chipsHtml(['Here:', outcome('veo-3.mp4', 'video/mp4', A), outcome('grok-imagine-video-2.mp4', 'video/mp4', B)].join('\n'));
+  assert.equal((html.match(/<video /g) || []).length, 2);
+  assert.equal((html.match(/data-art-grid="video"/g) || []).length, 1);
+  assert.match(html, /<video class="art-player" controls playsinline preload="metadata" src="\/pro\/artifacts\/art_0123456789abcdef-0001">/);
+  assert.match(html, /art-caption" title="veo-3\.mp4">veo-3</);
+  assert.match(html, />grok-imagine-video-2</);
+  assert.equal((html.match(/data-art-files=/g) || []).length, 2); // ⧉ Files per cell
+  assert.equal((html.match(/\?download=1/g) || []).length, 2); // ⬇ per cell
+});
+
+test('one audio → an inline <audio> player, no grid; one video the same', () => {
+  const html = chips.chipsHtml(outcome('song.mp3', 'audio/mpeg', A));
+  assert.match(html, /<audio class="art-player" controls preload="metadata" src="\/pro\/artifacts\/art_0123456789abcdef-0001">/);
+  assert.doesNotMatch(html, /art-grid/);
+  assert.doesNotMatch(html, /art-caption/);
+  assert.equal((chips.chipsHtml(outcome('a.mp4', 'video/mp4', A)).match(/<video /g) || []).length, 1);
+});
+
+test('mixed kinds: videos grid, a lone audio stays inline, an image keeps its thumbnail, unknown mime keeps the plain chip', () => {
+  const html = chips.chipsHtml([outcome('a.mp4', 'video/mp4', A), outcome('b.mp4', 'video/mp4', B), outcome('c.mp3', 'audio/mpeg', C),
+    outcome('p.png', 'image/png', '0123456789abcdef-0004'), outcome('d.bin', 'application/octet-stream', '0123456789abcdef-0005')].join('\n'));
+  assert.equal((html.match(/data-art-grid=/g) || []).length, 1);
+  assert.equal((html.match(/<video /g) || []).length, 2);
+  assert.equal((html.match(/<audio /g) || []).length, 1);
+  assert.equal((html.match(/class="art-thumb"/g) || []).length, 1);
+  assert.equal((html.match(/data-art-id=/g) || []).length, 5);
+  assert.doesNotMatch(html, /d\.bin"[^>]*><video/);
+  // two videos and two audios → two separate grids
+  const both = chips.chipsHtml([outcome('a.mp4', 'video/mp4', A), outcome('b.mp4', 'video/mp4', B), outcome('c.mp3', 'audio/mpeg', C), outcome('e.mp3', 'audio/mpeg', '0123456789abcdef-0006')].join('\n'));
+  assert.equal((both.match(/data-art-grid=/g) || []).length, 2);
+});
+
+test('a hostile file name is escaped in the caption, the title and the download link', () => {
+  const evil = '"><img src=x onerror=alert(1)>.mp4';
+  const html = chips.chipsHtml([outcome(evil, 'video/mp4', A), outcome('ok.mp4', 'video/mp4', B)].join('\n'));
+  assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(html, /onerror=alert\(1\)>/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});

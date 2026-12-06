@@ -216,6 +216,12 @@ body {
 .file-body { margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
 .file-full { display: block; width: 100%; height: auto; border-radius: 8px; background: rgba(0,0,0,.2); }
 .file-media { display: block; width: 100%; border-radius: 8px; }
+.mgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mgrid-cell { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mgrid-cell video { max-height: 40vh; background: #000; }
+.mgrid-caption { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgrid-cell.active .mgrid-caption { color: var(--accent); }
+@media (orientation: portrait) and (max-width: 520px) { .mgrid { grid-template-columns: 1fr; } }
 .prop-actions .file-btn {
   flex: 1 1 40%; padding: 10px; border-radius: 8px; font-size: 15px; font-weight: 600;
   color: var(--accent-fg); background: var(--accent); text-align: center; text-decoration: none;

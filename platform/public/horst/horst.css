@@ -1028,6 +1028,14 @@ button.hbtn:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; font-size: 12.5px;
   border: 1px solid var(--vc-hair); border-radius: 10px; background: var(--vc-glass);
 }
+.art-player { display: block; width: 100%; max-width: 100%; border-radius: 6px; background: #000; }
+video.art-player { max-height: 320px; }
+.art-chip.art-media { min-width: 0; max-width: 100%; }
+.art-chips > .art-chip.art-media { width: min(100%, 420px); }
+.art-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.art-grid .art-chip { min-width: 0; }
+.art-caption { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .art-grid { grid-template-columns: 1fr; } }
 .art-thumb img { display: block; max-width: 220px; max-height: 160px; border-radius: 6px; }
 .art-dl { color: var(--horst); text-decoration: none; word-break: break-all; }
 .art-dl:hover { text-decoration: underline; }

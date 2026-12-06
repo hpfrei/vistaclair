@@ -96,7 +96,12 @@
   full size, audio and video play inline, a 3D model shows its delivery's
   pictures, every file downloads under its name, remove asks first (Telegram's
   `showConfirm`, or an in-page sheet where that is missing). The page
-  opens on `?file=<dl_id>` (the delivery link) or `?files=<kind>`.
+  opens on `?file=<dl_id>` (the delivery link) or `?files=<kind>`. A delivery
+  with ≥ 2 videos (or ≥ 2 audios) opens its detail pane as a side-by-side
+  grid of players, each under its file-name caption (`<model>[-<n>].<ext>`);
+  `public/vista/vista-media-grid.js` (pure, tested in `vista-files.test.js`),
+  two columns, one column on a phone in portrait. One media file stays a
+  single player. Same-origin ticketed `src` → `media-src 'self'` suffices.
   `tg-miniapp-auth.js` is the one initData
   verifier, mounted twice with separate token maps: `/pro/vista` here and
   `/pro/tg-session` for the CLI-session Mini App (`platform-tg-session.js`),
@@ -211,6 +216,14 @@
   /pro/horst/api/files?kind=&artifact=` and `POST
   /pro/horst/api/files/:id/remove` (owner-checked in the handler), bytes from
   `/pro/artifacts/:id`; each chat chip's `⧉ Files` link opens its delivery.
+- **Chat media** (`public/horst/horst-artifact-chips.js`, pure; `horst.css`
+  `.art-*`): a ref with `video/*` becomes `<video controls preload="metadata">`,
+  `audio/*` an `<audio>`, images keep their thumbnail, any other mime the plain
+  chip. ≥ 2 refs of one media kind in a message → one `.art-grid` (2 columns,
+  1 under 640 px; one grid per kind, placed at the first member): each cell is
+  the player, a caption from the file name without extension (the model), and
+  the `⬇` download + `⧉ Files` links. One ref → the player inline. Names are
+  escaped; the players read `/pro/artifacts/:id` (Range) under `media-src 'self'`.
 - **Chat from apps**: `ctx.horst.chat`.
 
 ## Not built
