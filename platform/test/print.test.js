@@ -261,7 +261,7 @@ test('pdf: the daily cap counts pages x copies, a failed lp gives them back, a n
 
 test('settings: persisted across a reload, validated, enabling needs a printer', async () => {
   const h = harness();
-  await assert.rejects(print.saveSettings({ enabled: true }), /select a printer/);
+  await assert.rejects(print.saveSettings({ enabled: true }), /choose a default printer/);
   await assert.rejects(print.saveSettings({ printer: 'Nope' }), /not listed/);
   await assert.rejects(print.saveSettings({ dailyPageCap: -1 }), /dailyPageCap/);
   await assert.rejects(print.saveSettings({ allowedApps: ['bad name; rm -rf'] }), /invalid app name/);

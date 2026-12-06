@@ -4014,12 +4014,24 @@
           <span class="setup-check ${dot}">${e(STATE_LABEL[p.state] || p.state, 20)}${p.reason ? ' — ' + e(p.reason, 80) : ''}</span>
         </div>`;
       }).join('');
-      const fleetList = Array.isArray(st.fleet) && st.fleet.length ? st.fleet.map((f) => `<div class="setup-row" style="gap:8px;">
-          <span style="flex:1;min-width:0;"><strong>${e(f.name)}</strong> <span style="opacity:.65;font-size:11px;">on ${e(f.host, 60)}${f.id ? ' · ' + e(f.id, 80) : ''}</span></span>
-          <span class="setup-check ${f.online ? 'ok' : 'warn'}">${f.online ? 'online' : 'offline'}</span>
+      // Fleet printers can be this host's default too (same radio group); a
+      // fleet default that left the list stays, marked not advertised.
+      const fleetRows = (Array.isArray(st.fleet) ? st.fleet : []).slice();
+      if (st.defaultFleet && cfg.printer && !fleetRows.some((f) => f.id === cfg.printer)) {
+        const i = cfg.printer.indexOf(':');
+        fleetRows.push({ id: cfg.printer, host: cfg.printer.slice(0, i), name: cfg.printer.slice(i + 1), online: false, gone: true });
+      }
+      const fleetList = fleetRows.length ? fleetRows.map((f) => `<div class="setup-row" style="gap:8px;" data-print-fleet="${e(f.id, 200)}">
+          <span style="display:flex;flex-direction:column;flex:1;min-width:0;">
+            <span><strong>${e(f.name)}</strong> <span style="opacity:.65;font-size:11px;">on ${e(f.host, 60)}${f.id ? ' · ' + e(f.id, 80) : ''}</span></span>
+            <span style="display:flex;flex-wrap:wrap;gap:12px;margin-top:4px;font-size:12px;">
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="printPrinter" value="${e(f.id, 200)}" ${cfg.printer === f.id ? 'checked' : ''}> Default</label>
+            </span>
+          </span>
+          <span class="setup-check ${f.online ? 'ok' : 'warn'}">${f.gone ? 'not advertised' : (f.online ? 'online' : 'offline')}</span>
         </div>`).join('') : '<div class="setup-hint">No linked printers</div>';
       const missing = cfg.printer && !st.selectedListed
-        ? `<div class="setup-status error">The default printer "${e(cfg.printer)}" is no longer listed by CUPS — printing is not available.</div>` : '';
+        ? `<div class="setup-status error">The default printer "${e(cfg.printer)}" is ${st.defaultFleet ? 'not in the fleet\'s list right now' : 'no longer listed by CUPS'} — printing is not available.</div>` : '';
       const usage = Object.entries(st.usage).map(([a, n]) => `${e(a, 40)}: ${Number(n) || 0} / ${Number(cfg.dailyPageCap) || 0}`).join(' · ');
       const jobs = st.jobs.length ? `<table class="setup-table" style="width:100%;font-size:12px;border-collapse:collapse;">
         <tr style="text-align:left;opacity:.7;"><th>Time</th><th>App</th><th>Printer</th><th>Title</th><th>Pages</th><th>Job</th><th>Status</th><th></th></tr>
@@ -4038,7 +4050,7 @@
       return `
         <div class="setup-pane-intro">
           <h3>🖨️ Printer</h3>
-          <p>The printers on this machine (CUPS) and in the fleet. Apps print with <code>ctx.print.pdf</code> &mdash; only once you picked a default printer here, turned printing on and allowed the app.</p>
+          <p>The printers on this machine (CUPS) and in the fleet. Apps print with <code>ctx.print.pdf</code> &mdash; only once you picked a default printer here (one of this host's or a fleet printer), turned printing on and allowed the app.</p>
           <span class="setup-intro-apps">This host: <code>${e(st.host || '—', 60)}</code></span>
           <span class="setup-intro-apps">An app sees only <code>ctx.print.status()</code>, <code>printers()</code> and its own jobs (available, online, pages left today) &mdash; never the settings.</span>
         </div>
@@ -4070,7 +4082,7 @@
           </label>
           <div class="setup-hint">Today: ${usage || '—'}. The limit resets at midnight.</div>
           <div class="setup-status" data-print-status="1"></div>
-          ${setupSaveRow('<button class="setup-btn setup-btn-primary" data-print="save" disabled>Save</button>', `<button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Print test page</button>`)}
+          ${setupSaveRow('<button class="setup-btn setup-btn-primary" data-print="save" disabled>Save</button>', `<button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed && !st.defaultFleet ? '' : 'disabled'}${st.defaultFleet ? ' title="The test page prints on a default printer of this host only"' : ''}>Print test page${st.defaultFleet ? ' (local default only)' : ''}</button>`)}
         </div>
         <div class="setup-section">
           <div class="setup-section-title">Recent print jobs${queued > 0 ? ` <span class="setup-check warn" style="margin-left:8px;">${queued} queued</span>` : ''}</div>

@@ -89,14 +89,17 @@ function cleanPrinters(list) {
 }
 
 // A settings file from before several printers (one `printer`) migrates here:
-// that printer becomes the default and is registered, shared.
+// that printer becomes the default and is registered, shared. `printer` (the
+// default) is a registered local name or a fleet id `<host>:<cups name>`.
 function sanitizeSettings(raw) {
   const s = { ...DEFAULT_SETTINGS, printers: [], allowedApps: DEFAULT_SETTINGS.allowedApps.slice() };
   if (!raw || typeof raw !== 'object') return s;
   if (typeof raw.enabled === 'boolean') s.enabled = raw.enabled;
   if (typeof raw.printer === 'string' && raw.printer) s.printer = raw.printer;
   s.printers = cleanPrinters(raw.printers);
-  if (s.printer && !s.printers.some((p) => p.name === s.printer)) s.printers.unshift({ name: s.printer, shared: true });
+  if (s.printer && !s.printers.some((p) => p.name === s.printer) && (!Array.isArray(raw.printers) || !parsePrinterId(s.printer))) {
+    s.printers.unshift({ name: s.printer, shared: true });
+  }
   if (Array.isArray(raw.allowedApps)) s.allowedApps = [...new Set(raw.allowedApps.filter((a) => typeof a === 'string' && ENTRY_RE.test(a)))].slice(0, 50);
   if (Number.isFinite(raw.dailyPageCap)) s.dailyPageCap = Math.max(0, Math.min(1000, Math.floor(raw.dailyPageCap)));
   if (typeof raw.duplex === 'boolean') s.duplex = raw.duplex;
@@ -434,6 +437,7 @@ function addJob(rec) { load().jobs.push(rec); return rec; }
 
 const fail = (error, code, extra = {}) => ({ ok: false, jobId: null, printer: null, pages: 0, error, code, ...extra });
 
+const NOT_ENABLED = 'printing is not enabled — the owner sets it up in Setup → Printer';
 function selfHost() { try { return (fleet && fleet.hostId()) || 'master'; } catch { return 'master'; } }
 
 // `<host>:<cups name>` — the host is a slug without ':'.
@@ -446,6 +450,21 @@ function parsePrinterId(id) {
   return HOST_RE.test(host) && PRINTER_RE.test(name) ? { host, name } : null;
 }
 
+// The default printer: a registered local one, or a printer of another host
+// (`{ fleet: true, host, name, id }`). A fleet default that left the fleet's
+// list stays the default and reads as not available.
+function defaultTarget(s = load().settings) {
+  if (!s.printer) return null;
+  if (registered(s.printer)) return { fleet: false, name: s.printer };
+  const t = parsePrinterId(s.printer);
+  if (t && t.host === selfHost()) return { fleet: false, name: t.name };
+  if (t) return { fleet: true, host: t.host, name: t.name, id: s.printer };
+  return { fleet: false, name: s.printer };
+}
+function fleetEntry(id) {
+  try { return (fleet ? fleet.list() : []).find((f) => f.id === id) || null; } catch { return null; }
+}
+
 // Policy, page count, cap, then lp — or the queue when the printer is offline.
 // Works on `rec` (already in the record list) and returns it. `bypass` (the
 // owner's test page) skips the enabled switch, the allow list and the cap.
@@ -454,10 +473,12 @@ async function admit(rec, buf, { whenOffline = 'queue', bypass = false, now = cl
   const reject = (error, code) => { touch(rec, { status: 'failed', error, code }); save(); return rec; };
 
   if (!bypass) {
-    if (!s.enabled) return reject('printing is not enabled — the owner sets it up in Setup → Printer', 'not-enabled');
+    if (!s.enabled) return reject(NOT_ENABLED, 'not-enabled');
     if (!isAllowed(rec.app)) return reject(`app "${rec.app}" is not allowed to print`, 'not-allowed');
   }
-  const name = rec.printer || s.printer;
+  const dflt = rec.printer ? null : defaultTarget(s);
+  if (dflt && dflt.fleet) return reject('the default printer is on another host', 'unknown-printer');
+  const name = rec.printer || (dflt && dflt.name);
   if (!name) return reject('no printer selected', 'no-printer');
   rec.printer = name;
   const reg = registered(name);
@@ -692,8 +713,15 @@ async function status(app, now = clock()) {
   const off = { available: false, printer: null, online: false, pagesLeftToday: null };
   kick();
   if (!s.enabled || !s.printer || !isAllowed(app)) return off;
+  const dflt = defaultTarget(s);
+  if (dflt.fleet) {
+    const f = fleetEntry(dflt.id);
+    if (!f) return off;
+    const known = remoteLeft.get(`${dflt.host}|${app}`);
+    return { available: true, printer: dflt.id, online: !!f.online, pagesLeftToday: known && known.day === dayKey(now) ? known.left : null };
+  }
   const found = await discover();
-  const p = found.printers.find((x) => x.name === s.printer);
+  const p = found.printers.find((x) => x.name === dflt.name);
   if (!p) return off;
   save(); // persists the day rollover prune, cheap
   return { available: true, printer: p.name, online: p.online, pagesLeftToday: pagesLeft(app, now) };
@@ -721,7 +749,7 @@ async function printers(app) {
     for (const f of fleet ? fleet.list() : []) {
       if (f.host === self) continue;
       const known = remoteLeft.get(`${f.host}|${app}`);
-      out.push({ id: f.id, host: f.host, name: f.name, local: false, default: false, online: !!f.online, state: f.state || null, shared: true, pagesLeftToday: known && known.day === today ? known.left : null });
+      out.push({ id: f.id, host: f.host, name: f.name, local: false, default: f.id === s.printer, online: !!f.online, state: f.state || null, shared: true, pagesLeftToday: known && known.day === today ? known.left : null });
     }
     return out;
   } catch { return []; }
@@ -751,6 +779,17 @@ async function printPdf(app, params = {}, now = clock()) {
       return fail(input.error, 'bad-input');
     }
     const self = selfHost();
+    const dflt = target ? null : defaultTarget();
+    if (dflt && dflt.fleet) {
+      if (!load().settings.enabled) {
+        addJob({ ...base, kind: 'local', printer: null, status: 'failed', error: NOT_ENABLED, code: 'not-enabled' });
+        save();
+        return fail(NOT_ENABLED, 'not-enabled');
+      }
+      // The default is another host's printer: the same path as a named one,
+      // the old result shape is kept for the caller that named none.
+      return await printRemote(app, { ...base, buf: input.buf }, { host: dflt.host, name: dflt.name });
+    }
     if (!target || target.host === self) {
       const rec = addJob({ ...base, kind: 'local', printer: target ? target.name : null, status: 'sending' });
       await admit(rec, input.buf, { whenOffline, now });
@@ -898,6 +937,12 @@ async function advertised() {
 
 // ---- owner / admin (Setup panel only) ---------------------------------------
 
+function selectedListed(s, found) {
+  const d = defaultTarget(s);
+  if (!d) return false;
+  return d.fleet ? !!fleetEntry(d.id) : found.printers.some((p) => p.name === d.name);
+}
+
 async function adminState(now = clock()) {
   const st = load();
   kick();
@@ -919,7 +964,8 @@ async function adminState(now = clock()) {
     cups: found.cups, error: found.error || null,
     printers: found.printers, defaultPrinter: found.defaultPrinter,
     settings: settings(),
-    selectedListed: !!st.settings.printer && found.printers.some((p) => p.name === st.settings.printer),
+    selectedListed: selectedListed(st.settings, found),
+    defaultFleet: !!defaultTarget(st.settings)?.fleet,
     host: selfHost(),
     fleet: fleet ? fleet.list().filter((f) => f.host !== selfHost()) : [],
     queued: st.jobs.filter((j) => LIVE.has(j.status)).length,
@@ -947,11 +993,17 @@ async function saveSettings(patch = {}) {
     }
     if (list.length > MAX_PRINTERS) throw new Error(`at most ${MAX_PRINTERS} printers`);
     next.printers = list;
-    if (next.printer && !list.some((x) => x.name === next.printer)) next.printer = list[0]?.name || null;
+    if (next.printer && !defaultTarget(next)?.fleet && !list.some((x) => x.name === next.printer)) next.printer = list[0]?.name || null;
   }
   if (patch.printer !== undefined) {
     if (patch.printer === null || patch.printer === '') next.printer = null;
-    else {
+    else if (typeof patch.printer !== 'string' || patch.printer.length > 200) throw new Error('invalid printer');
+    else if (!next.printers.some((x) => x.name === patch.printer) && parsePrinterId(patch.printer)
+      && parsePrinterId(patch.printer).host !== selfHost() && !(await listed(patch.printer))) {
+      // A fleet printer as the default: one this host sees now.
+      if (!fleetEntry(patch.printer)) throw new Error(`printer "${patch.printer}" is not in the fleet's list`);
+      next.printer = patch.printer;
+    } else {
       if (!(await listed(patch.printer))) throw new Error(`printer "${patch.printer}" is not listed by CUPS`);
       next.printer = patch.printer;
       if (!next.printers.some((x) => x.name === patch.printer)) {
@@ -978,7 +1030,7 @@ async function saveSettings(patch = {}) {
     if (bad !== undefined) throw new Error(`invalid app name "${String(bad).slice(0, 40)}" (app, app@host or *@host)`);
     next.allowedApps = [...new Set(patch.allowedApps)].slice(0, 50);
   }
-  if (next.enabled && !next.printer) throw new Error('select a printer before enabling printing');
+  if (next.enabled && !next.printer) throw new Error('choose a default printer (this host\'s or a fleet printer) before enabling printing');
   st.settings = next;
   save();
   try { fleet?.changed(); } catch {}
@@ -989,9 +1041,11 @@ async function saveSettings(patch = {}) {
 
 async function testPage(now = clock()) {
   const s = load().settings;
-  if (!s.printer) return fail('select a printer first', 'no-printer');
-  const rec = addJob({ id: newId(), at: nowIso(), kind: 'local', app: 'setup', title: sanitizeTitle('Vistaclair test page'), copies: 1, duplex: false, pages: 0, printer: s.printer, cupsJobId: null, status: 'sending' });
-  await admit(rec, testPagePdf({ printer: s.printer, when: now }), { bypass: true, now });
+  const d = defaultTarget(s);
+  if (!d) return fail('select a printer first', 'no-printer');
+  if (d.fleet) return fail('the test page prints on a default printer of this host only', 'fleet-default');
+  const rec = addJob({ id: newId(), at: nowIso(), kind: 'local', app: 'setup', title: sanitizeTitle('Vistaclair test page'), copies: 1, duplex: false, pages: 0, printer: d.name, cupsJobId: null, status: 'sending' });
+  await admit(rec, testPagePdf({ printer: d.name, when: now }), { bypass: true, now });
   return localResult(rec, null);
 }
 

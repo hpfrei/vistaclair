@@ -36,6 +36,18 @@ offline on a slave while its master is. Lists are cleaned on receipt (≤ 32 a
 host, ≤ 256 in the union, names `PRINTER_RE`). The master keeps the slaves'
 lists in memory (they refill at the next connect); a slave keeps the last union.
 
+## A fleet printer as the default
+
+A host's default (`settings.printer`) may be a fleet id — the way a host
+without a CUPS printer of its own prints at all. Saving one needs it in the
+fleet's list at that moment; it is not registered locally. `pdf()` without
+`printer` then takes the same path as a named fleet printer (this host's
+enabled switch and allow list first, then the owning host's policy) and
+answers with the record id and `status`. `status()` reports the id and the
+advertised online state; a default that leaves the list stays set and reads
+`available: false` until it is back. The test page stays local
+(`fleet-default`).
+
 ## Carrying a job
 
 | Caller → owner | Transport |
