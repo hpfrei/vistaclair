@@ -311,8 +311,7 @@ async function countPages(file, buf) {
 function testPagePdf({ printer = '', when = new Date() } = {}) {
   const esc = (t) => String(t).replace(/[^\x20-\x7e]/g, '?').replace(/([\\()])/g, '\\$1');
   const lines = [
-    [24, 'Vistaclair - Testseite / Test page'],
-    [12, 'Diese Seite wurde von Vistaclair Pro gedruckt.'],
+    [24, 'Vistaclair - Test page'],
     [12, 'This page was printed by Vistaclair Pro.'],
     [12, `Printer: ${printer}`],
     [12, `Time: ${when.toISOString()}`],
@@ -455,7 +454,7 @@ async function admit(rec, buf, { whenOffline = 'queue', bypass = false, now = cl
   const reject = (error, code) => { touch(rec, { status: 'failed', error, code }); save(); return rec; };
 
   if (!bypass) {
-    if (!s.enabled) return reject('printing is not enabled — the owner sets it up in Setup → Drucker', 'not-enabled');
+    if (!s.enabled) return reject('printing is not enabled — the owner sets it up in Setup → Printer', 'not-enabled');
     if (!isAllowed(rec.app)) return reject(`app "${rec.app}" is not allowed to print`, 'not-allowed');
   }
   const name = rec.printer || s.printer;
@@ -991,12 +990,12 @@ async function saveSettings(patch = {}) {
 async function testPage(now = clock()) {
   const s = load().settings;
   if (!s.printer) return fail('select a printer first', 'no-printer');
-  const rec = addJob({ id: newId(), at: nowIso(), kind: 'local', app: 'setup', title: sanitizeTitle('Vistaclair Testseite'), copies: 1, duplex: false, pages: 0, printer: s.printer, cupsJobId: null, status: 'sending' });
+  const rec = addJob({ id: newId(), at: nowIso(), kind: 'local', app: 'setup', title: sanitizeTitle('Vistaclair test page'), copies: 1, duplex: false, pages: 0, printer: s.printer, cupsJobId: null, status: 'sending' });
   await admit(rec, testPagePdf({ printer: s.printer, when: now }), { bypass: true, now });
   return localResult(rec, null);
 }
 
-// Owner: Erneut senden — a failed or expired job whose PDF is still kept
+// Owner: Retry — a failed or expired job whose PDF is still kept
 // goes through the policy and the cap again.
 async function retryJob(id) {
   const rec = findJob(id, null);
@@ -1013,7 +1012,7 @@ async function retryJob(id) {
   return localResult(rec, `${selfHost()}:${rec.printer}`);
 }
 
-// Owner: Abbrechen — any queued or waiting job.
+// Owner: Cancel — any queued or waiting job.
 async function cancelJob(id) {
   const rec = findJob(id, null);
   if (!rec) return { ok: false, status: null, error: 'unknown job', code: 'unknown-job' };

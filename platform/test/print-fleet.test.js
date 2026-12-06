@@ -383,7 +383,7 @@ test('cancel: a queued job (pages back), a remote queued one through its owner; 
   assert.equal((await M.engine.cancelJob(p2.jobId)).ok, true);
 });
 
-test('retry: a job lp failed keeps its PDF; Erneut senden re-checks policy and cap and prints', async () => {
+test('retry: a job lp failed keeps its PDF; Retry re-checks policy and cap and prints', async () => {
   const f = await fleet({ master: { settings: { dailyPageCap: 2 } } });
   const { M } = f;
   M.cups.lpFail = true;

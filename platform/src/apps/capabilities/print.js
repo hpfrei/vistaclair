@@ -7,7 +7,7 @@
 // platform-print.js (+ print-fleet.js for the printers of linked hosts); the
 // app's identity is app.name, never a parameter.
 // Owner-side methods (printer list, settings, test page, job log) are the
-// Setup → Drucker panel's (index.js `app:print:*`), not part of this surface.
+// Setup → Printer panel's (index.js `app:print:*`), not part of this surface.
 
 module.exports = {
   key: 'print',
@@ -19,7 +19,7 @@ module.exports = {
   ctx: ['print'],
   keywords: /\b(print(er|ing)?|drucken|drucker|cups|print (a |the )?(pdf|sheet|page)|worksheet|practice sheet)\b/i,
   summary: '`print.pdf/printers` — print a PDF',
-  migration: 'App-private `lp` / `lpr` / `cupsd` shell-outs, `window.print()` buttons that need the browser\'s own printer, and e-mailing a PDF "to print" → `ctx.print.pdf({ pdf, title })` (gated by the owner in Setup → Drucker); show the button only when `status().available`.',
+  migration: 'App-private `lp` / `lpr` / `cupsd` shell-outs, `window.print()` buttons that need the browser\'s own printer, and e-mailing a PDF "to print" → `ctx.print.pdf({ pdf, title })` (gated by the owner in Setup → Printer); show the button only when `status().available`.',
   visibility: { standalone: false },
 
   buildCtx(app) {
@@ -47,12 +47,12 @@ module.exports = {
     lane: {
       default: 'never',
       direct: {
-        'print.status': { deferred: 'the owner sees printer state in Setup → Drucker; no chat need yet' },
-        'print.printers': { deferred: 'the owner sees local and fleet printers in Setup → Drucker; no chat need yet' },
-        'print.job': { deferred: 'the owner sees the job list in Setup → Drucker; no chat need yet' },
+        'print.status': { deferred: 'the owner sees printer state in Setup → Printer; no chat need yet' },
+        'print.printers': { deferred: 'the owner sees local and fleet printers in Setup → Printer; no chat need yet' },
+        'print.job': { deferred: 'the owner sees the job list in Setup → Printer; no chat need yet' },
       },
       why: 'print.pdf puts paper out of the house: a physical, outward act with a per-app page cap the owner set. Horst does not print; the owner (or an app the owner allowed) does.',
     },
-    brief: 'print: apps may print a PDF on the owner\'s CUPS printers, here or on a linked host, when enabled in Setup → Drucker (Horst does not print)',
+    brief: 'print: apps may print a PDF on the owner\'s CUPS printers, here or on a linked host, when enabled in Setup → Printer (Horst does not print)',
   },
 };

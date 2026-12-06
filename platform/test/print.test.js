@@ -287,7 +287,7 @@ test('test page: needs a printer, bypasses enabled/allow/cap, still checks the p
   const r = await print.testPage();
   assert.equal(r.ok, true);
   assert.equal(h.lpCalls().length, 1);
-  assert.equal(h.lpCalls()[0].args[5], 'Vistaclair Testseite');
+  assert.equal(h.lpCalls()[0].args[5], 'Vistaclair test page');
   assert.equal((await print.adminState()).jobs[0].app, 'setup');
 });
 

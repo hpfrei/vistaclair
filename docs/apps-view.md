@@ -60,7 +60,7 @@ a reload loses nothing. Only collapse and sort are client-side, in
 ## The Setup tab (`public/setup-tab.js`, content in `public/apps.js`)
 
 Platform Setup configures the whole platform (System / DB, Health, Extras,
-Remote, Drucker, Google, Email, Telegram, WhatsApp, Cron, Tools & Access, AI
+Remote, Printer, Google, Email, Telegram, WhatsApp, Cron, Tools & Access, AI
 Config, Memory), so it is a top-level header tab, **Setup**, right after
 **Horst**, not part of the Apps view.
 
@@ -86,7 +86,7 @@ Config, Memory), so it is a top-level header tab, **Setup**, right after
   issues or a missing / lapsed Unity licence (`unityLicenceAttention`, from the
   extras rows sent on connect), ok when the db is connected, blinking while
   accounts are checked; issue badge; a click opens the Health pane on account
-  issues, else Extras for the licence, else the pane it was on. The Drucker pane
+  issues, else Extras for the licence, else the pane it was on. The Printer pane
   (`printSetup`, `docs/print.md`) sits under Remote.
 - **Email pane** (`#setupPane-email`): one accounts table, one row per
   account, merged from `app:setup:emailList` (the IMAP/SMTP vault: login test,
@@ -131,7 +131,7 @@ result across a re-render; also `appsModule.setup.*` for `publish.js`).
 | Kind | Controls | Behaviour |
 |---|---|---|
 | 1 live-apply | a toggle, select or dial of one value (default model, media-default selects and picker, maintenance on/off, Restricted, email Enable / depth, cron Enable, remote-session switches, the dependency Warn / Enforce switch) | applies on change, no Save button; Saving… next to it, then ✓ Saved on the ack; on an error or no ack in 15 s a red message and the control goes back to the server value (`setupNewReq`, `setupSetSetting`, `setupKeyedStart`) |
-| 2 form group | every typed value (text, number, secret) and every several-field form (the Sessions number / text rows, the media-default number / text fields of a row (its own Save), DB connection, OAuth client, bot / account tokens, public URL, provider keys, memory tuning, Drucker, signature / AI-managed mailbox, calendar selection, the Email modal, the Unity serial) | `setupFormGroup(id, { fields, save, status, send, validate })`: Save is disabled until a field changed; "Unsaved changes" while dirty; Saving…, then ✓ Saved after the ack and the group is clean again; on an error the message stays at the group and the values stay dirty. Leaving the pane (nav item) or the Setup tab (`setup-tab.js`, capture listener) with a dirty group asks once, then discards; a reload warns (`beforeunload`) |
+| 2 form group | every typed value (text, number, secret) and every several-field form (the Sessions number / text rows, the media-default number / text fields of a row (its own Save), DB connection, OAuth client, bot / account tokens, public URL, provider keys, memory tuning, Printer, signature / AI-managed mailbox, calendar selection, the Email modal, the Unity serial) | `setupFormGroup(id, { fields, save, status, send, validate })`: Save is disabled until a field changed; "Unsaved changes" while dirty; Saving…, then ✓ Saved after the ack and the group is clean again; on an error the message stays at the group and the values stay dirty. Leaving the pane (nav item) or the Setup tab (`setup-tab.js`, capture listener) with a dirty group asks once, then discards; a reload warns (`beforeunload`) |
 | 4 action | Test, Install, Sign in, Sync now, Claim, Run, Remove, the AI assistant | not a setting: a button with its own progress / result line, same helper and colours. A removal or action answered by a typed reply (Remove key, the Unity serial, slave Re-send / Disable) starts `setupGuard(target, msg)`: Saving… now, the reply's own feedback settles it, an error after 15 s or on `app:error` (`appsModule.setup.guard`) |
 
 One rule for every pane: **a single switch applies at once, a typed value is saved explicitly.**
@@ -141,7 +141,7 @@ slot (a `<div class="setup-status">`, or `setupFbSlot(key)` in re-rendered marku
 above a `setup-btn-row` made by `setupSaveRow(saveHtml, leftHtml)`: the form's own secondary
 actions (Test, Remove, Disconnect…) on the left, a spacer, Save last on the right. Every saving
 form uses it: DB, Google OAuth, calendar selection, Telegram (control bot, per-app bot, public
-URL), WhatsApp, provider keys, Memory tuning, Drucker, email signature / AI-managed mailbox /
+URL), WhatsApp, provider keys, Memory tuning, Printer, email signature / AI-managed mailbox /
 account modal, the Unity serial, the media-default rows and the Sessions rows. Only a live-apply
 switch (kind 1) keeps its inline `setupFbSpan` next to the control, and an action button (kind 4)
 its own result line. Same Saving… / ✓ Saved / red message with the server's rule text everywhere.
@@ -159,7 +159,7 @@ its own result line. Same Saving… / ✓ Saved / red message with the server's 
   Horst, a card approval), a pane shows server state again: a clean group or a
   live control takes the new value and briefly highlights
   (`setup-changed-remote`); a dirty group is left alone (a re-render of the
-  email, Drucker and extras panes puts the half-typed values back).
+  email, Printer and extras panes puts the half-typed values back).
 - **Not forms.** Where a control does not fit: the media-default model picker
   (a live apply through the picker), a secret never comes back from the server
   (a saved key shows "set", Remove is its own action), and the DB form stays

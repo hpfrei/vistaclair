@@ -1,4 +1,4 @@
-# Printing (`ctx.print`, Setup → Drucker)
+# Printing (`ctx.print`, Setup → Printer)
 
 Apps print a PDF through CUPS, on a printer of this host or on one a linked
 host shares (`docs/print-fleet.md`). Nothing prints until the owner has
@@ -10,7 +10,7 @@ registered a printer, switched printing on and put the app on the allow list.
 | `src/apps/print-fleet.js` | the fleet half: advertising shared printers, carrying a job to the host that owns the printer (`docs/print-fleet.md`) |
 | `src/apps/capabilities/print.js` | the app face: `ctx.print.status/printers/pdf/job/cancel` and the Bridge methods of the same names (app identity = `app.name`) |
 | `src/apps/index.js` | `app:print:get/save/test/retry/cancel` WS messages (owner only), `platform-print.init`, `print-fleet.init` |
-| `public/apps.js` (`printSetup`) | the Setup → Drucker panel (inside the existing client module: a new script would be unreachable on a running server until restart) |
+| `public/apps.js` (`printSetup`) | the Setup → Printer panel (inside the existing client module: a new script would be unreachable on a running server until restart) |
 | `test/print.test.js`, `test/print-fleet.test.js`, `test/fixtures/print/` | offline tests; CUPS is stubbed, real `lpstat` output is the fixture |
 
 ## State
@@ -73,7 +73,7 @@ printer: `from`, `ref`), `remote` (this host's app on another host's printer:
 - **Expiry** — a queued or waiting job older than `queueKeepHours` is
   `expired`: PDF deleted, reserved pages returned.
 - **lp failure** — pages returned, the PDF kept until the keep time ends
-  (Erneut senden). A policy refusal keeps no PDF.
+  (Retry). A policy refusal keeps no PDF.
 - **Cancel** — a `queued` / `waiting-for-host` job: pages returned, PDF
   deleted. A job already with CUPS is `already-sent`.
 
@@ -105,16 +105,17 @@ physical, outward acts; `print.status`, `print.printers`, `print.job` are
 deferred. Not revocable (the allow list is the control), not in a standalone
 app (the engine lives in the dashboard process).
 
-## Setup → Drucker
+## Setup → Printer
 
 Owner only (`ownerConnection`). The CUPS printers with state and device, each
-with **Registriert**, **Für Fleet freigeben** and **Standard**; enable,
-default duplex, allowed apps (comma list), daily cap, keep time, **Testseite
-drucken** (a one-page A4 PDF generated in code; needs a default printer, skips
+with **Registered**, **Share with fleet** and **Default**; enable,
+default duplex, allowed apps (comma list), daily cap, keep time, **Save** (one
+form group, `docs/apps-view.md`), **Print test page** (a one-page A4 PDF generated in code; needs a default printer, skips
 enabled / allow list / cap, still needs the printer online); the fleet's
 printers (read-only, host and online state); the last 20 jobs with
-**Erneut senden** (a failed or expired job whose PDF is still kept; policy and
-cap are checked again) and **Abbrechen** (queued / waiting).
+**Retry** (a failed or expired job whose PDF is still kept; policy and
+cap are checked again) and **Cancel** (queued / waiting). The panel is in
+English like the rest of Setup.
 
 ## Not built
 

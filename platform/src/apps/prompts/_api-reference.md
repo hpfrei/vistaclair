@@ -574,7 +574,7 @@ From routes.js: `ctx.sysmon.get()`, `ctx.sysmon.processes()`, `ctx.sysmon.arm(tt
 <!-- /API:SECTION -->
 <!-- API:SECTION key=print -->
 ### Printing
-Print a PDF on a printer the owner set up (CUPS) — on this host or, when hosts are linked into a fleet, on a printer another host shares. It works **only if the owner set printing up** in Setup → Drucker and put your app on the allow list (on the printer's host too, for a fleet printer); otherwise `status()` reports `available: false` and `printers()` is empty. Never shell out to `lp` / `lpr` yourself and never call `window.print()` for a sheet the owner wants on paper.
+Print a PDF on a printer the owner set up (CUPS) — on this host or, when hosts are linked into a fleet, on a printer another host shares. It works **only if the owner set printing up** in Setup → Printer and put your app on the allow list (on the printer's host too, for a fleet printer); otherwise `status()` reports `available: false` and `printers()` is empty. Never shell out to `lp` / `lpr` yourself and never call `window.print()` for a sheet the owner wants on paper.
 
 - `ctx.print.status()` / `Bridge.call('print.status')` — `{ available, printer, online, pagesLeftToday }` for this host's default printer. `available` is true only when printing is enabled, the default printer still exists and **this app** is allowed. `printer` is its CUPS name (`null` when not available), `online` is false while the printer is disabled or stopped, `pagesLeftToday` is this app's remaining pages (pages × copies) under the owner's daily cap, which resets at local midnight. Show your "Drucken" button only when `available` (or when `printers()` lists one).
 - `ctx.print.printers()` / `Bridge.call('print.printers')` — `[{ id, host, name, local, default, online, state, shared, pagesLeftToday }]`: this host's registered printers and the fleet's shared ones. `id` (`<host>:<name>`) is what `pdf({ printer })` takes; `pagesLeftToday` is `null` for a fleet printer until a job there reported it.
@@ -598,7 +598,7 @@ if (!r.ok) throw new Error(r.error);
 if (r.status === 'queued') return { printed: false, queued: r.jobId };   // prints when the printer is back
 ```
 
-The owner sees every job (app, title, pages, result) in Setup → Drucker, and can send a failed one again or cancel a queued one.
+The owner sees every job (app, title, pages, result) in Setup → Printer, and can send a failed one again or cancel a queued one.
 
 <!-- /API:SECTION -->
 <!-- API:SECTION key=memory -->
