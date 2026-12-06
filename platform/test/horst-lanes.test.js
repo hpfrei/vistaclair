@@ -99,7 +99,14 @@ test('lanes: a direct member needs a tool (or a deferral), a card member a regis
 
 test('lanes: the expected stances hold', () => {
   const lane = (key, m) => capabilities.laneOf(capabilities.get(key))[m];
-  assert.deepEqual(lane('audio', 'ai.image'), { lane: 'direct', tools: ['image_generate'] });
+  // ai.image: its facet tool and a platform_call contract (docs/horst-call.md).
+  assert.equal(lane('audio', 'ai.image').lane, 'direct');
+  assert.deepEqual(lane('audio', 'ai.image').tools, ['image_generate']);
+  assert.deepEqual(lane('audio', 'ai.image').call.ask, ['prompt', 'model']);
+  assert.deepEqual(lane('audio', 'ai.video.generate').call.ask, ['prompt', 'model', 'durationSeconds', 'resolution']);
+  assert.equal(lane('audio', 'ai.video.generate').call.job, true);
+  assert.equal(lane('ai', 'ai.prompt').lane, 'direct');
+  assert.deepEqual(lane('ai', 'ai.prompt').call.fixed.allowedTools, []);
   assert.equal(lane('audio', 'ai.tts').tools[0], 'speech_generate');
   assert.equal(lane('audio', 'ai.transcribe').tools[0], 'audio_transcribe');
   assert.deepEqual(lane('email', 'email.send'), { lane: 'card', kinds: ['email.send'] });

@@ -64,6 +64,11 @@
 //                             member has no facet tool (and no `deferred` reason),
 //                             or a card member maps to no registered kind (and no
 //                             `missing` reason) — capabilities.laneProblems
+//  27  horst-call             a direct member's call contract (platform_call) is
+//                             metered without a quote, job-shaped (the bridge answers
+//                             { jobId }) without job: true, or its quote throws / is
+//                             async / is malformed on its examples with the network
+//                             stubbed — capabilities.callProblems
 // `card` is deliberately NOT required per kind: horst-cards.js guarantees the
 // floor (a family projector, else a labelled generic card built from the
 // payload), so no kind can reach a surface as raw JSON whether it declares one
@@ -293,6 +298,12 @@ for (const cap of caps) {
   const toolNames = new Set([...brainToolNames, ...toolSeen.keys()]);
   for (const cap of caps) for (const msg of capabilities.laneProblems(cap, { kindNames, toolNames })) fail('horst-lane', msg);
 }
+
+// --- 27: call contracts -------------------------------------------------------
+// What platform_call may run is priced before it runs and waited on the right
+// way: a metered member quotes, a job-shaped one says so, and the quote answers
+// its own examples offline.
+for (const cap of caps) for (const msg of capabilities.callProblems(cap)) fail('horst-call', msg);
 
 // --- 18-19: spend metadata ----------------------------------------------------
 // A metered capability must name the service module that gates it, bill every

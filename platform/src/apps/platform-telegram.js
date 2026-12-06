@@ -490,6 +490,9 @@ async function handleMessage(msg) {
       // Files the turn's tools returned (an image a tool made, …) ride on the
       // reply as an "Open in Vista" link (and a picture's preview).
       await platformHorst.sendTurnReply(chatId, r.text, markup, r.deliveries);
+      // A platform.call card the turn staged: its own message right after the
+      // reply, with ▶ Start / ✖ Cancel in the chat.
+      await platformHorst.sendTurnCards(chatId, r.proposals);
       if (spokenTurn && !r.busy) platformHorst.speakReply(chatId, r.text).catch(() => {});
     } catch (err) {
       await reply(chatId, `Horst hit an error: ${err.message}`);

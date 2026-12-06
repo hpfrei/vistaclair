@@ -621,7 +621,7 @@ function init(options) {
   platformCron.registerInternal('spend.storage-sweep', () => require('./storage-meter').sweep());
   // --- Horst (built-in resident agent — registers horst.* internal handlers
   // and its heartbeat/briefing jobs; JSON-backed, so no DB gate needed) ---
-  try { platformHorst.init({ appsDir: appManager.APPS_DIR, broadcaster, launchChangeSession }); }
+  try { platformHorst.init({ appsDir: appManager.APPS_DIR, dataHome: options.dataHome || path.join(appManager.APPS_DIR, '..', 'data'), broadcaster, launchChangeSession }); }
   catch (e) { console.warn('[apps] Horst init failed:', e.message); }
   // --- Master/slave peering + publishing (host role, pairing, publish jobs).
   // Pairing registers its governance kind, so it inits after Horst.

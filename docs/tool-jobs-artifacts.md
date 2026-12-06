@@ -61,7 +61,11 @@ chat turn's sidecar (`getPlatformToolUnion({ horst })`, `ai-service` when
   note and progress go to the handlers registered with `onHorstRoute`
   (outcomes queued and retried like the agent route, flushed on registration).
   At most 2 run at once (`MAX_RUNNING`); a third approval fails with a message
-  naming the running jobs, nothing is queued. A job's files reach the owner
+  naming the running jobs, nothing is queued. A `platform_call` batch holding
+  a job member, and every approved `platform.call` card, runs on this route too
+  as ONE job `platform › platform_call` (`agent/horst-call.js`, started
+  directly by `app-tool-jobs.start`; "▶ Started" and progress through
+  `horst-jobs.announce`; `docs/horst-call.md`). A job's files reach the owner
   with its outcome only: one delivery in the ledger below, and on Telegram the
   outcome without its Details and uri lines (`outcomeText(rec, { brief })`) as
   one message linking to Vista (`docs/horst-surfaces.md`). Files from quick tools: each `vc-artifact://`
@@ -73,7 +77,8 @@ chat turn's sidecar (`getPlatformToolUnion({ horst })`, `ai-service` when
   see the uri, and records them as one delivery (surfaces `ui` / `telegram`);
   a Telegram turn links to them from the reply (`docs/horst-surfaces.md`).
 - **Deliveries** (`agent/horst-deliveries.js`, `.horst/deliveries.json`,
-  atomic) — `record(links, meta)`, the one write for both paths above: one
+  atomic) — `record(links, meta)`, the one write for both paths above (and a
+  quick `platform_call` batch, which records its files as one batch itself): one
   record per file `{ id: dl_…, at, batch: db_…, artifactId, uri, name, mime,
   size, kind: picture|audio|video|model|document, source: job|chat, app,
   tool, jobId?, conversationId, title, removedAt? }` (title: the result's

@@ -7,6 +7,7 @@
 
 const path = require('path');
 const { safeJoin } = require('../../utils');
+const { mediaModels, mediaRow, unitQuote } = require('../horst-facet');
 
 module.exports = {
   key: 'audio',
@@ -113,15 +114,98 @@ module.exports = {
   // profile, like his voice replies). Files go out as owner artifacts; files
   // come in as vc-artifact uris the caller may read.
   horst: {
-    brief: 'audio: make or edit pictures (image_generate; pass an earlier picture\'s uri as `base`), speak text (speech_generate), make a sound effect (sound_generate), transcribe audio (audio_transcribe)',
+    brief: 'audio: pictures (image_generate; an earlier uri as `base` edits it), speech (speech_generate), sound effects (sound_generate), transcripts (audio_transcribe); video and model comparisons via platform_call',
     lane: {
+      // `call`: the contract platform_call runs the member by (docs/horst-call.md);
+      // the facet tools stay for a quick ask with the configured defaults.
       direct: {
-        'ai.image': 'image_generate',
-        'ai.tts': 'speech_generate',
-        'ai.sfx': 'sound_generate',
+        'ai.image': { tool: 'image_generate', call: {
+          ask: ['prompt', 'model'],
+          optional: ['aspectRatio', 'size', 'quality', 'image'],
+          files: { in: { image: 'imageParts' }, result: [{ data: 'images[].data', mime: 'images[].mimeType' }] },
+          models: mediaModels('ai.image'),
+          options: (model) => {
+            const d = (mediaRow('ai.image', model) || {}).params || {};
+            return {
+              ...(d.aspectRatios ? { aspectRatio: { values: d.aspectRatios } } : {}),
+              ...(d.sizes ? { size: { values: d.sizes } } : {}),
+              ...(d.edit ? { image: { note: `vc-artifact:// uris of pictures to edit (up to ${d.maxInputImages || 1})` } } : {}),
+            };
+          },
+          quote: (p) => unitQuote('ai.image', p.model, 1, '1 image'),
+          examples: [{ params: { prompt: 'a lighthouse at dusk', model: 'gemini-3.1-flash-image' } }],
+        } },
+        'ai.tts': { tool: 'speech_generate', call: {
+          ask: ['input', 'model', 'voice'],
+          optional: ['instructions', 'speed', 'language', 'format'],
+          files: { result: [{ data: 'audio', mime: 'mimeType' }] },
+          models: mediaModels('ai.tts'),
+          options: (model) => {
+            const row = mediaRow('ai.tts', model) || {};
+            const d = row.params || {};
+            return {
+              voice: { values: (row.voices || []).map((v) => v.id) },
+              ...(d.formats ? { format: { values: d.formats, default: d.defaultFormat } } : {}),
+              ...(d.maxChars ? { input: { note: `at most ${d.maxChars} characters` } } : {}),
+            };
+          },
+          quote: (p) => unitQuote('ai.tts', p.model, String(p.input || '').length / 1000, `${String(p.input || '').length} characters (per 1,000)`),
+          examples: [{ params: { input: 'Good morning.', model: 'gpt-4o-mini-tts', voice: 'ash' } }],
+        } },
+        'ai.sfx': { tool: 'sound_generate', call: {
+          ask: ['prompt', 'model'],
+          optional: ['durationSeconds', 'loop', 'promptInfluence', 'format'],
+          files: { result: [{ data: 'audio', mime: 'mime' }] },
+          models: mediaModels('ai.sfx'),
+          options: (model) => {
+            const d = (mediaRow('ai.sfx', model) || {}).params || {};
+            return {
+              ...(d.duration ? { durationSeconds: { min: d.duration[0], max: d.duration[1], note: 'omit for an automatic length' } } : {}),
+              ...(d.formats ? { format: { values: d.formats, default: d.defaultFormat } } : {}),
+            };
+          },
+          // No duration: priced at the model's longest clip (an upper bound).
+          quote: (p) => {
+            const d = (mediaRow('ai.sfx', p.model) || {}).params || {};
+            const secs = p.durationSeconds != null && p.durationSeconds !== '' ? Number(p.durationSeconds) : (d.duration ? d.duration[1] : 30);
+            return unitQuote('ai.sfx', p.model, secs, p.durationSeconds != null && p.durationSeconds !== '' ? `${secs} s` : `up to ${secs} s (automatic length)`);
+          },
+          examples: [{ params: { prompt: 'a heavy wooden door slamming', model: 'eleven_text_to_sound_v3' } }, { params: { prompt: 'rain', model: 'eleven_text_to_sound_v3', durationSeconds: 5 } }],
+        } },
         'ai.transcribe': 'audio_transcribe',
         'ai.mediaModels': 'media_models',
-        'ai.video.generate': { deferred: 'a minutes-long job costing cents per second; no chat request behind it yet (apps call it as a job)' },
+        // A job (minutes, cents per second): platform_call runs it on the Horst
+        // job route with maxUsd set to the server's quote.
+        'ai.video.generate': { call: {
+          ask: ['prompt', 'model', 'durationSeconds', 'resolution'],
+          optional: ['aspectRatio', 'audio', 'image', 'lastImage'],
+          job: true,
+          capParam: 'maxUsd',
+          files: { out: 'out' },
+          models: mediaModels('ai.video.generate'),
+          options: (model) => {
+            const row = mediaRow('ai.video.generate', model) || {};
+            const d = row.params || {};
+            const by = row.unitPrice && row.unitPrice.byResolution;
+            return {
+              ...(d.minDurationSeconds != null ? { durationSeconds: { min: d.minDurationSeconds, max: d.maxDurationSeconds, note: 'whole seconds' } } : {}),
+              ...(d.resolutions ? { resolution: { values: d.resolutions, ...(by ? { usdPerSecond: by } : {}) } } : {}),
+              ...(d.aspectRatios ? { aspectRatio: { values: d.aspectRatios, default: '16:9' } } : {}),
+              ...(d.imageToVideo ? { image: { note: 'vc-artifact:// uri of a first frame (optional)' } } : {}),
+            };
+          },
+          quote: (p) => {
+            const { image, lastImage, ...rest } = p; // eslint-disable-line no-unused-vars
+            const e = require('../ai-video').prepare('platform', { ...rest, estimateOnly: true }).estimate;
+            return e.estimateUsd == null
+              ? { usd: null, basis: `${e.model} has no price at ${e.resolution}` }
+              : { usd: e.estimateUsd, basis: `${e.durationSeconds} s × $${e.rateUsdPerSecond}/s (${e.model}, ${e.resolution})` };
+          },
+          examples: [
+            { params: { prompt: 'waves at sunset', model: 'gemini-omni-1.2-flash', durationSeconds: 8, resolution: '720p' } },
+            { params: { prompt: 'waves at sunset', model: 'grok-imagine-video-1.5', durationSeconds: 8, resolution: '720p' } },
+          ],
+        } },
         'ai.ttsRender': { deferred: 'batch tag rendering for multi-line scripts; speech_generate speaks one text' },
         'ai.translate': { deferred: 'the chat model translates and detects language itself; no document-scale need yet' },
         'ai.detect': { deferred: 'the chat model translates and detects language itself; no document-scale need yet' },

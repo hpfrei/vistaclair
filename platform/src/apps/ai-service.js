@@ -18,7 +18,7 @@ const { core } = require('./core-services');
 const readScopeLib = require('./ai-read-scope');
 const aiReadGrants = require('./ai-read-grants');
 const aiPower = require('./ai-power');
-const { buildRunResult, runControls } = require('./ai-run-output');
+const { buildRunResult, runControls, parseEvents } = require('./ai-run-output');
 const aiImages = require('./ai-images');
 
 const { getToolsForApp, getPlatformToolUnion, mintToolToken, revokeToolToken } = appTools;
@@ -793,6 +793,23 @@ function usageFieldOf(instanceId) {
 
 // `imageBlocks`: aiPrompt's prepared images; a direct caller may pass
 // params.images instead and they are prepared (and refused) here.
+// The live tool trace of a running call: instanceId → () => its stream-json
+// stdout so far. runToolUses(instanceId) → the names of the tools the run has
+// called up to now (every tool_use block the CLI has printed, built-ins such as
+// WebFetch included) — what Horst's platform_call reads to taint a turn that
+// fetched the web (agent/horst-call.js). Kept a minute after the run ends.
+const liveRuns = new Map();
+function runToolUses(instanceId) {
+  const read = liveRuns.get(instanceId);
+  if (!read) return [];
+  const names = [];
+  for (const ev of parseEvents(read())) {
+    if (ev.type !== 'assistant' || !ev.message || !Array.isArray(ev.message.content)) continue;
+    for (const b of ev.message.content) if (b && b.type === 'tool_use' && typeof b.name === 'string') names.push(b.name);
+  }
+  return names;
+}
+
 function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], toolToken = null, readScope = null, imageBlocks = undefined) {
   return new Promise((resolve, reject) => {
     const message = params.message;
@@ -879,6 +896,7 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
 
     let stdout = '';
     let stderr = '';
+    liveRuns.set(instanceId, () => stdout);
     aiProc.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
     aiProc.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
 
@@ -886,6 +904,12 @@ function aiPromptOnce(appName, appDir, params, instanceId, sidecarTools = [], to
 
     aiProc.on('exit', async (code) => {
       clearTimeout(aiTimeout);
+      // The trace outlives the run by a minute: the caller reads the whole
+      // turn's tool uses right after the call returns (platform-horst runChat).
+      const final = stdout;
+      liveRuns.set(instanceId, () => final);
+      const drop = setTimeout(() => { if (liveRuns.get(instanceId) && liveRuns.get(instanceId)() === final) liveRuns.delete(instanceId); }, 60000);
+      if (drop.unref) drop.unref();
       spawnManager.untrack(sid);
       mcp.cleanup();
       if (code !== 0) {
@@ -952,5 +976,5 @@ module.exports = {
   isModelUnavailable, MODEL_UNAVAILABLE_RE,
   mintInstanceId, openAiCall, closeAiCall, prepareToolGate, writeAppToolsMcp,
   publicModelShape, sortModelsByProvider, providerLabel, providerRank, modelsPayload, listModelsResolved, CLAUDE_AUTH_ERROR_RE,
-  observe, notifyObservers,
+  observe, notifyObservers, runToolUses,
 };

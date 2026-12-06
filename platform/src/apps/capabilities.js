@@ -126,6 +126,18 @@ function validateLane(l, file) {
     if (typeof src !== 'object' || Array.isArray(src)) fail(file, `horst.lane.${lane} must be an object of member → ${field}`);
     for (const [m, v] of Object.entries(src)) {
       claim(m);
+      // A direct member callable through platform_call: { call, tool? }.
+      if (lane === 'direct' && v && typeof v === 'object' && !Array.isArray(v) && v.call !== undefined) {
+        const t = {};
+        if (v.tool !== undefined) {
+          const list = Array.isArray(v.tool) ? v.tool : [v.tool];
+          if (!list.length || list.some((x) => typeof x !== 'string' || !x)) fail(file, `horst.lane.direct["${m}"].tool must name a tool (or a list of tools)`);
+          t.tools = Object.freeze(list.slice());
+        }
+        t.call = validateCall(v.call, file, m);
+        out[m] = Object.freeze(t);
+        continue;
+      }
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         if (typeof v[gap] !== 'string' || !v[gap]) fail(file, `horst.lane.${lane}["${m}"] must name a ${field} or carry a { ${gap}: reason }`);
         out[m] = Object.freeze({ [gap]: v[gap] });
@@ -143,6 +155,45 @@ function validateLane(l, file) {
   if (!Array.isArray(never)) fail(file, 'horst.lane.never must be an array of members');
   for (const m of never) claim(m);
   return Object.freeze({ default: l.default || null, why: l.why || null, direct, card, never: Object.freeze(never.slice()) });
+}
+
+// The call contract of a direct member Horst reaches through platform_call
+// (agent/horst-call.js, docs/horst-call.md). Shape only; what the contract
+// claims (a quote for a metered member, job: true for a job-shaped bridge, a
+// quote that answers its examples offline) is callProblems(), rule 27.
+const CALL_RESERVED = ['maxUsd', 'estimateOnly', 'meterKey', 'out', 'allowedTools', 'readRoots', 'sessionTag', 'audience', 'authMode', 'signal', 'timeout', 'onProgress'];
+const CALL_FN = ['quote', 'askFor', 'models', 'options', 'check'];
+const CALL_IN = new Set(['dataUri', 'imageParts']);
+function validateCall(c, file, m) {
+  const at = `horst.lane.direct["${m}"].call`;
+  if (!c || typeof c !== 'object' || Array.isArray(c)) fail(file, `${at} must be an object`);
+  const fields = (k) => {
+    const v = c[k] == null ? [] : c[k];
+    if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x)) fail(file, `${at}.${k} must be an array of param names`);
+    for (const x of v) if (CALL_RESERVED.includes(x)) fail(file, `${at}.${k} names "${x}", which the server sets or strips (${CALL_RESERVED.join(', ')})`);
+    return Object.freeze(v.slice());
+  };
+  const ask = fields('ask');
+  const optional = fields('optional');
+  for (const x of optional) if (ask.includes(x)) fail(file, `${at} lists "${x}" under both ask and optional`);
+  for (const f of CALL_FN) if (c[f] != null && typeof c[f] !== 'function') fail(file, `${at}.${f} must be a function`);
+  if (c.job != null && typeof c.job !== 'boolean') fail(file, `${at}.job must be a boolean`);
+  if (c.capParam != null && (typeof c.capParam !== 'string' || !c.capParam)) fail(file, `${at}.capParam must name the engine's cost-cap param`);
+  if (c.fixed != null && (typeof c.fixed !== 'object' || Array.isArray(c.fixed))) fail(file, `${at}.fixed must be an object`);
+  const files = c.files == null ? {} : c.files;
+  if (typeof files !== 'object' || Array.isArray(files)) fail(file, `${at}.files must be an object`);
+  if (files.out != null && (typeof files.out !== 'string' || !files.out)) fail(file, `${at}.files.out must name the result field holding the output path`);
+  if (files.result != null && (!Array.isArray(files.result) || files.result.some((r) => !r || typeof r.data !== 'string' || typeof r.mime !== 'string'))) fail(file, `${at}.files.result must be [{ data, mime }] result paths`);
+  if (files.in != null && (typeof files.in !== 'object' || Array.isArray(files.in) || Object.entries(files.in).some(([k, v]) => !optional.includes(k) && !ask.includes(k) || !CALL_IN.has(v)))) fail(file, `${at}.files.in must map an ask/optional param to ${[...CALL_IN].join(' | ')}`);
+  if (!Array.isArray(c.examples) || !c.examples.length || c.examples.some((e) => !e || typeof e.params !== 'object' || Array.isArray(e.params))) fail(file, `${at}.examples must be a non-empty array of { params }`);
+  return Object.freeze({
+    ask, optional,
+    askFor: c.askFor || null, models: c.models || null, options: c.options || null, check: c.check || null, quote: c.quote || null,
+    job: c.job === true, capParam: c.capParam || null,
+    fixed: Object.freeze({ ...(c.fixed || {}) }),
+    files: Object.freeze({ out: files.out || null, result: Object.freeze((files.result || []).slice()), in: Object.freeze({ ...(files.in || {}) }) }),
+    examples: Object.freeze(c.examples.map((e) => Object.freeze({ params: e.params }))),
+  });
 }
 
 function validateFacet(h, file) {
@@ -169,6 +220,9 @@ function validateFacet(h, file) {
     if (typeof d.description !== 'string' || !d.description) fail(file, `horst tool "${d.name}" needs a description`);
     if (d.inputSchema != null && (typeof d.inputSchema !== 'object' || Array.isArray(d.inputSchema))) fail(file, `horst tool "${d.name}" inputSchema must be an object`);
     if (d.expose != null && d.expose !== 'platform') fail(file, `horst tool "${d.name}" expose must be 'platform' (or omitted)`);
+    // untrusted: what third-party content the tool's output carries ("an
+    // email"). A chat turn that calls it is tainted (agent/horst-call.js).
+    if (d.untrusted != null && (typeof d.untrusted !== 'string' || !d.untrusted)) fail(file, `horst tool "${d.name}" untrusted must name the content it returns`);
     if (typeof t.handler !== 'function') fail(file, `horst tool "${d.name}" needs a handler(args, caller)`);
   }
   const kinds = h.kinds == null ? {} : h.kinds;
@@ -410,7 +464,7 @@ function laneProblems(cap, {
     if (!members.has(m)) out.push(`capability "${cap.key}" classifies "${m}", which is not one of its members (${[...members].join(', ') || 'none'})`);
   }
   for (const [m, x] of Object.entries(lanes)) {
-    if (x.lane === 'direct' && !x.tools && !x.deferred) out.push(`capability "${cap.key}": direct member "${m}" has no Horst tool — name the tool that serves it, or { deferred: reason }`);
+    if (x.lane === 'direct' && !x.tools && !x.call && !x.deferred) out.push(`capability "${cap.key}": direct member "${m}" has no Horst tool — name the tool that serves it, give it a call contract, or { deferred: reason }`);
     for (const t of x.tools || []) if (!toolNames.has(t)) out.push(`capability "${cap.key}": direct member "${m}" names tool "${t}", which is not in Horst's tool pack`);
     if (x.lane === 'card' && !x.kinds && !x.missing) out.push(`capability "${cap.key}": card member "${m}" maps to no kind — name the governance kind, or { missing: reason }`);
     for (const k of x.kinds || []) if (!kindNames.has(k)) out.push(`capability "${cap.key}": card member "${m}" names kind "${k}", which is not registered`);
@@ -424,6 +478,54 @@ function laneDirectTools(cap) {
   const own = new Set(cap.horst.tools.map((t) => t.def.name));
   const lanes = laneOf(cap) || {};
   return new Set(Object.values(lanes).flatMap((x) => (x.lane === 'direct' && x.tools) || []).filter((t) => own.has(t)));
+}
+
+// member → its call contract, for each direct member that carries one (the
+// members platform_call may run).
+function laneCalls(cap) {
+  const out = {};
+  for (const [m, x] of Object.entries(laneOf(cap) || {})) if (x.lane === 'direct' && x.call) out[m] = x.call;
+  return out;
+}
+
+// A member's capability and call contract → { cap, call } | null.
+function callOf(member) {
+  const cap = byKey.get(capabilityKeyForMethod(member));
+  const call = cap && laneCalls(cap)[member];
+  return call ? { cap, call } : null;
+}
+
+// Rule 27 (`horst-call`): what a call contract claims, checked. A metered
+// member needs a quote; a job-shaped bridge handler (it answers { jobId })
+// needs `job: true`; the quote must answer every example synchronously with
+// the network stubbed (fetch throws) and return { usd: number|null, basis }.
+// → [message]
+function callProblems(cap) {
+  const out = [];
+  const calls = laneCalls(cap);
+  const metered = (m) => cap.cost === 'metered' && cap.spend && cap.spend.units && cap.spend.units[m] && cap.spend.units[m] !== 'free';
+  for (const [m, c] of Object.entries(calls)) {
+    const where = `capability "${cap.key}": call contract of "${m}"`;
+    if (!cap.bridge || typeof cap.bridge[m] !== 'function') { out.push(`${where} has no bridge handler to dispatch to`); continue; }
+    if (metered(m) && !c.quote) out.push(`${where} is metered (${cap.spend.units[m]}) but has no quote(params) — Horst cannot price it before it runs`);
+    if (/\bjobId\b/.test(String(cap.bridge[m])) && !c.job) out.push(`${where}: the bridge handler answers { jobId } but the contract does not say job: true`);
+    if (!c.quote) continue;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = () => { throw new Error('network is stubbed in the quote check'); };
+    try {
+      c.examples.forEach((ex, i) => {
+        let q;
+        try { q = c.quote({ ...ex.params }); } catch (err) { out.push(`${where}: quote throws on example ${i + 1}: ${err.message}`); return; }
+        if (q && typeof q.then === 'function') { out.push(`${where}: quote must answer synchronously (example ${i + 1} returned a Promise)`); return; }
+        if (!q || typeof q !== 'object' || !(q.usd === null || (typeof q.usd === 'number' && Number.isFinite(q.usd) && q.usd >= 0)) || typeof q.basis !== 'string' || !q.basis) {
+          out.push(`${where}: quote on example ${i + 1} must return { usd: number ≥ 0 | null, basis: string }`);
+        }
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+  return out;
 }
 
 // Subscribe every module's senses to their service hooks. A wire that throws
@@ -698,4 +800,5 @@ module.exports = {
   // Horst facet
   horstSenses, horstTools, horstKinds, horstBriefs, wireHorstSenses,
   LANES, validateLane, laneMembers, laneOf, laneProblems, laneDirectTools,
+  laneCalls, callOf, callProblems, CALL_RESERVED,
 };

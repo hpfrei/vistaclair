@@ -165,10 +165,17 @@ async function launch(p, proposal) {
     appendSafe(p.conversationId, outcomeText({ app: p.app, tool: p.tool, id: '', status: 'done', startedAt: now(), endedAt: now(), result: r }));
     return { ok: true, summary: `${p.app}__${p.tool} finished at once` };
   }
-  const rec = jobs().get(jobId, 'owner');
-  appendSafe(p.conversationId, `▶ Started ${label(rec)} (${jobId}). Progress, questions and the result will appear here.`, { job: { id: jobId, status: 'running' } });
-  if (chatId) serial(jobId, () => ensureProgressMessage(rec));
+  announce(jobId);
   return { ok: true, summary: `Started ${jobId} (${p.app}__${p.tool})` };
+}
+
+// "▶ Started" in the job's conversation and, for a Telegram caller, its
+// progress message — for every job on the horst route (an approved app tool,
+// a platform_call batch, agent/horst-call.js).
+function announce(jobId) {
+  const rec = jobs().get(jobId, 'owner');
+  appendSafe(rec.caller.conversationId, `▶ Started ${label(rec)} (${jobId}). Progress, questions and the result will appear here.`, { job: { id: jobId, status: 'running' } });
+  if (tgChatOf(rec) != null) serial(jobId, () => ensureProgressMessage(rec));
 }
 
 // notifyDecision hook: a denial is said in the conversation (the card itself
@@ -267,7 +274,10 @@ function summaryOf(rec) {
 async function done(rec) {
   if (!deps.appendMessage) throw new Error('Horst chat is not ready');
   const text = outcomeText(rec);
-  deps.appendMessage(rec.caller.conversationId, text, { job: { id: rec.id, status: rec.status } });
+  // An app tool's output is third-party content: the message taints the
+  // conversation while it is in the prompt window (agent/horst-call.js).
+  const own = rec.app === 'platform' && rec.tool === 'platform_call';
+  deps.appendMessage(rec.caller.conversationId, text, { job: { id: rec.id, status: rec.status }, ...(own ? {} : { taint: [`read the output of app tool ${label(rec)}`] }) });
   let delivered = [];
   try {
     delivered = require('./horst-deliveries').record(linksOf(rec), {
@@ -492,6 +502,6 @@ function tools() {
 }
 
 module.exports = {
-  init, stage, launch, decided, answerFromTelegram, tools, outcomeText, fileLines, runningJobs,
+  init, stage, launch, announce, decided, answerFromTelegram, tools, outcomeText, fileLines, runningJobs,
   MAX_RUNNING, PROGRESS_EDIT_MS,
 };

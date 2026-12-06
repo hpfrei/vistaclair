@@ -231,6 +231,8 @@ test('G8: lockout-risk, destructive and outward-facing kinds are ceiling-pinned 
     'cron.set', 'email.rule.add', // unattended-config / visibility-destroying
     'config.set', // reshapes how Horst reads the world from then on; no undo executor
     'ai.setDefault', // which model runs, and what it costs, is the owner's choice
+    'app.tool.job', // a long-running app tool always starts from the owner's tap
+    'platform.call', // a costly, unpriced or untrusted-context platform call (agent/horst-call.js)
   ];
   for (const k of pinned) {
     assert.ok(kinds[k], `pinned kind "${k}" is not registered`);

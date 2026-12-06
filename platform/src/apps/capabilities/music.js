@@ -7,6 +7,7 @@
 
 const path = require('path');
 const { safeJoin } = require('../../utils');
+const { mediaModels, mediaRow, unitQuote } = require('../horst-facet');
 
 module.exports = {
   key: 'music',
@@ -92,7 +93,27 @@ module.exports = {
     brief: 'music: make a music track with a cloud model (music_generate, Google Lyria; returns the licence — commercial use is "unknown" for Lyria, false for local MusicGen)',
     lane: {
       direct: {
-        'ai.music.generate': 'music_generate',
+        // platform_call runs the bridge job (cloud models only, like music_generate).
+        'ai.music.generate': { tool: 'music_generate', call: {
+          ask: ['prompt', 'model'],
+          // A model that takes a length asks for it (local MusicGen; refused below).
+          askFor: (model) => (((mediaRow('ai.music.generate', model) || {}).params || {}).params || []).includes('duration') ? ['duration'] : [],
+          optional: ['instrumental', 'lyrics', 'format', 'bpm', 'key', 'duration'],
+          job: true,
+          files: { out: 'out' },
+          models: () => mediaModels('ai.music.generate')().filter((m) => m.provider !== 'local'),
+          options: (model) => {
+            const d = (mediaRow('ai.music.generate', model) || {}).params || {};
+            return {
+              ...(d.formats ? { format: { values: d.formats, default: d.defaultFormat } } : {}),
+              ...(d.lyrics ? { lyrics: { note: 'lyrics with [Verse] / [Chorus] tags; omit for an instrumental' } } : {}),
+            };
+          },
+          check: (p) => ((mediaRow('ai.music.generate', p.model) || {}).provider === 'local'
+            ? `${p.model} is local MusicGen, which takes minutes on CPU — name a cloud (Lyria) model` : null),
+          quote: (p) => unitQuote('ai.music.generate', require('../ai-music').canonicalModel(p.model) || p.model, 1, '1 song'),
+          examples: [{ params: { prompt: 'warm lofi hip hop with soft piano', model: 'lyria-3.5' } }],
+        } },
         'ai.music.analyze': { deferred: 'beat analysis of an app file; no chat request behind it yet' },
         'ai.music.status': { deferred: 'music_generate reports an unusable provider itself' },
       },

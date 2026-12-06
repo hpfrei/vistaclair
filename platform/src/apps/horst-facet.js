@@ -67,4 +67,35 @@ async function spendSafe(fn) {
   }
 }
 
-module.exports = { req, textResult, emptyResult, limitOf, readArtifact, storeArtifact, spendSafe };
+// ---- call contracts (platform_call, docs/horst-call.md) -----------------------
+// Shared pieces of the `call` contracts the media modules declare in their
+// lane: the catalog's models and per-model descriptors as the options Horst
+// shows the owner, and a unit quote from spend-pricing. Pure reads, no network.
+
+const money = (usd) => `$${Math.round(usd * 10000) / 10000}`;
+
+// () → [{ id, provider, usable, unusableReason?, unitPrice, default? }] for a media method.
+function mediaModels(method) {
+  return () => require('./media-catalog').list({ method }).models.map((x) => ({
+    id: x.modelId, provider: x.provider, usable: !!x.usable,
+    ...(x.unusableReason ? { unusableReason: x.unusableReason } : {}),
+    unitPrice: x.unitPrice || null,
+    ...(x.isDefault ? { default: true } : {}),
+  }));
+}
+
+// The catalog row of one media model (its `params` descriptor, voices), or null.
+function mediaRow(method, model) {
+  if (!model) return null;
+  return require('./media-catalog').list({ method }).models.find((x) => x.modelId === model || x.name === model) || null;
+}
+
+// usd for `units` of a method at the model's rate (null when unpriced).
+function unitQuote(method, model, units, what, variant) {
+  const r = require('./spend-pricing').rateFor(method, model, variant);
+  if (!r.priced || r.rate == null) return { usd: null, basis: `${model || method} has no published price${variant ? ` at ${variant}` : ''}` };
+  const usd = Math.round(r.rate * units * 1e6) / 1e6;
+  return { usd, basis: `${what} × ${money(r.rate)} (${model}${variant ? `, ${variant}` : ''})` };
+}
+
+module.exports = { req, textResult, emptyResult, limitOf, readArtifact, storeArtifact, spendSafe, mediaModels, mediaRow, unitQuote, money };

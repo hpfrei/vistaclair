@@ -5,7 +5,7 @@ module states, per member, the **lane** Horst has to it.
 
 | Lane | Meaning | Backed by |
 |---|---|---|
-| `direct` | Horst calls it at once; spend limits apply; no outward act | a tool of his pack (a facet tool, or a brain tool), or `{ deferred: reason }` |
+| `direct` | Horst calls it at once; spend limits apply; no outward act | a tool of his pack (a facet tool, or a brain tool), a `call` contract (`platform_call`), or `{ deferred: reason }` |
 | `card` | only through a governance proposal the owner (or the dial) decides | a registered kind, or `{ missing: reason }` |
 | `never` | app-scoped, or forbidden to a model | — |
 
@@ -15,7 +15,8 @@ module states, per member, the **lane** Horst has to it.
 horst: {
   lane: {
     default: 'never',                       // optional: the lane of every member not listed
-    direct: { 'ai.image': 'image_generate', 'ai.translate': { deferred: '…' } },
+    direct: { 'ai.sfx': 'sound_generate', 'ai.translate': { deferred: '…' },
+              'ai.image': { tool: 'image_generate', call: { ask, quote, … } } }, // docs/horst-call.md
     card:   { 'email.send': 'email.send', 'email.annotate': { missing: '…' } },
     never:  ['ai.voiceSample'],
     why: '…',                               // the non-obvious stances, one line
@@ -31,11 +32,14 @@ horst: {
   member classified twice. `laneProblems` (`capabilities-check` rule 26
   `horst-lane`, and `test/horst-lanes.test.js`) fails a module with no lane,
   an unclassified member (no `default`), a name that is not a member, a direct
-  member with neither a tool in the pack nor `deferred`, a card member with
+  member with neither a tool in the pack, a `call` contract nor `deferred`, a card member with
   neither a registered kind nor `missing`. `laneOf(cap)` is the resolved map.
 - A facet tool says "Read-only" or serves a direct member of its own module
   (`laneDirectTools`, rule 16): it may produce (an artifact, an answer, a
   metered call) and never acts outward. Outward acts stay kinds.
+- A direct target may be `{ tool?, call }`: the member is then callable
+  through `platform_call` — what to ask the owner, the server's quote, job or
+  quick, the files (`docs/horst-call.md`, rule 27 `horst-call`).
 - No second implementation: a direct tool calls the engine function the
   app's ctx member calls (`ai-media.aiImage`, `maps-service.aiRoute`,
   `app-browser.screenshot`), as appName `platform`.
@@ -74,7 +78,7 @@ Model, voice and size default to the configured media defaults
 | exec | — | spawn.kill → `spawn.kill` | exec, spawn |
 | cron | cron.list → `cron_list` | cron.cancel → `cron.set` | cron.schedule |
 | jobs | jobs.list, jobs.get → `jobs_list` | jobs.cancel → `job.cancel` | jobs.remove |
-| ai | ai.models (deferred) | — | ai.prompt, ai.usage |
+| ai | ai.prompt (`platform_call`: no tools, answer capped); ai.models (deferred) | — | ai.usage, fs.requestReadGrant, fs.readGrants |
 | cli | — | — | all |
 | db | db.status → `db_status` | — | db.query, db.provision |
 | state | state.get → `state_get` | — | state.set, .delete, .clear |
@@ -90,8 +94,8 @@ Model, voice and size default to the configured media defaults
 | artifacts | artifacts.get, .list (deferred) | — | — |
 | identity | identity → `identity_accounts` | — | — |
 | capabilities | capabilities.list → `capabilities_list` | — | — |
-| audio | ai.image → `image_generate`, ai.tts → `speech_generate`, ai.sfx → `sound_generate`, ai.transcribe → `audio_transcribe`, ai.mediaModels → `media_models`; ai.video.generate (deferred), ai.ttsRender, ai.translate, ai.detect (deferred) | — | ai.voiceSample |
-| music | ai.music.generate → `music_generate` (cloud models only); analyze, status (deferred) | — | — |
+| audio | ai.image → `image_generate`, ai.tts → `speech_generate`, ai.sfx → `sound_generate`, ai.transcribe → `audio_transcribe`, ai.mediaModels → `media_models`; ai.image, ai.tts, ai.sfx also through `platform_call`, ai.video.generate only through it; ai.ttsRender, ai.translate, ai.detect (deferred) | — | ai.voiceSample |
+| music | ai.music.generate → `music_generate` and `platform_call` (cloud models only); analyze, status (deferred) | — | — |
 | maps | ai.route → `maps_route`, ai.geocode → `maps_geocode`, ai.places → `maps_places`; routeMatrix, placePhoto, streetview (deferred) | — | ai.tiles3d |
 | web-search | ai.webSearch (deferred) | — | — |
 | memory | memory.recall → `memory_search`; entities, history (deferred) | — | remember, rememberBatch, forget |
@@ -114,9 +118,11 @@ Model, voice and size default to the configured media defaults
 - **state / db / settings reads are direct, their writes never**: an app's
   own store is read to diagnose (the existing read-only facets) and never
   written; what Horst may change is a configuration (`config.set`).
-- **ai.prompt never**: Horst is himself a model call; a nested prompt is an
-  app's tool. **ai.usage never**: the calling app's own ledger — Horst reads
-  `spend_status`.
+- **ai.prompt direct, through platform_call only**: the text model the owner
+  names, `allowedTools: []` and `maxOutputTokens` 4000 fixed by the contract,
+  priced in full before it runs (`docs/horst-call.md`); Horst himself stays
+  the chat model. **ai.usage never**: the calling app's own ledger — Horst
+  reads `spend_status`.
 - **memory writes never**: `ctx.memory` is an app's scoped face of the store;
   Horst writes his own through the remember / forget / supersede markers.
 - **governance never** (propose, decide, update): this is the approval plane
@@ -143,8 +149,8 @@ Model, voice and size default to the configured media defaults
 
 ## Not built
 
-- Local MusicGen through `music_generate` (minutes on CPU would hold the
-  chat turn; it needs a job route for facet tools), ai.music.analyze /
+- Local MusicGen through `music_generate` or `platform_call` (minutes on CPU;
+  both refuse a local model), ai.music.analyze /
   status, ai.translate / ai.detect / ai.ttsRender, ai.webSearch (the chat has
   WebSearch), maps routeMatrix / placePhoto / streetview, artifacts.get /
   list, ai.models, apps.access, sysmon.processes, memory entities / history,

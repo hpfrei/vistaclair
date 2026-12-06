@@ -64,7 +64,11 @@ capability or service module (cycle).
     outward). Outward acts are kinds.
   - `lane` — required: Horst's stance (`direct` / `card` / `never`) on every
     member, backed by a tool, a kind or a stated reason
-    (`docs/horst-lanes.md`, `capabilities-check` rule 26).
+    (`docs/horst-lanes.md`, `capabilities-check` rule 26). A direct target
+    `{ tool?, call }` carries the contract `platform_call` runs it by — asks,
+    quote, job, files (`docs/horst-call.md`, rule 27 `horst-call`).
+    A tool def's `untrusted: '<what>'` marks output that is third-party
+    content (the email reads): calling it taints the chat turn.
   - `kinds` — governance action kinds (below). `helpers.launcher(kind)` reaches
     executors that higher-level modules registered; use it rather than
     requiring an agent-side module.
