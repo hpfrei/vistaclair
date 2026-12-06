@@ -238,6 +238,9 @@ In-Reply-To/thread match. Heartbeat `sweepDue()` → `todo:due` → `todo-nudge`
 | `src/apps/agent/horst-reminders.js` | event reminders, edited in place |
 | `src/apps/agent/horst-jobs.js` | long-running app tools from chat: staging, launch, delivery, Telegram progress/questions |
 | `src/apps/agent/horst-call.js` | `platform_call`: contracts, completeness, quote, taint, the `platform.call` card's launcher |
+| `src/apps/agent/horst-deliveries.js` | the deliveries ledger: files handed to the owner (Vista › Files) |
+| `src/apps/agent/horst-model-review.js` | the daily model review: dead defaults → `ai.setDefault` |
+| `src/apps/agent/horst-trace.js` | the Map's live feed: hops, ring, watch lease (`docs/horst-map.md`) |
 | `src/apps/agent/horst-settings.js` | `.horst/settings.json`: defaults, read/write, `sanitizeDocTypes` (a leaf, so a capability can read it) |
 | `src/apps/governance/horst-governance.js` | proposals, kinds, dials, audit |
 | `src/apps/governance/horst-decisions.js` | decision ledger |
@@ -247,7 +250,7 @@ In-Reply-To/thread match. Heartbeat `sweepDue()` → `todo:due` → `todo-nudge`
 | `src/apps/horst-facet.js` | shared helpers for capability facets and validators |
 | `src/apps/app-guard.js` | attributed app failures (`CRASHLOOP_MIN` 10 in `WINDOW_MS` 60s, `COOLING_MS` 5m) |
 | `src/apps/tasks-engine.js` | todos |
-| `public/horst/horst.js`, `horst-map.js`, `horst-live.js`, `public/horst-tab.js` | tab views, live map, WS feed, header tab + card |
+| `public/horst/horst.js`, `horst-map*.js`, `horst-arch.js`, `horst-live.js`, `public/horst-tab.js` | tab views, the Map (`docs/horst-map.md`), WS feed, header tab + card |
 
 ## Not built (known gaps)
 

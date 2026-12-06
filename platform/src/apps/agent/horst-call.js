@@ -359,6 +359,7 @@ async function platformCall(args, caller) {
   const dropped = calls.filter((c) => c.dropped.length).map((c) => `call ${c.index}: ignored ${c.dropped.join(', ')}`);
 
   const total = totalOf(calls);
+  require('./horst-trace').hop(caller.conversationId || caller.sessionTag, 't:call', 'quote', 'quote');
   const before = windowUsd(caller.conversationId);
   const costs = calls.some((c) => c.quote.usd == null || c.quote.usd > 0);
   const reasons = [];
@@ -400,6 +401,7 @@ async function runNow({ calls, caller, total, dropped }) {
   if (calls.some((c) => c.call.job)) {
     try {
       const jobId = await startBatch(frozenCalls(calls), caller);
+      require('./horst-trace').hop(caller.conversationId || jobId, 'quote', 'hjobs', 'job.start');
       return text([
         `Started ${jobId} (${calls.length} call${calls.length > 1 ? 's' : ''}, ${money(total)}). Tell the owner it is running; progress and the files arrive in this conversation on their own — do not call again or wait.`,
         ...calls.map((c) => `- call ${c.index} ${c.member} ${c.params.model || ''}: ${money(c.quote.usd)} (${c.quote.basis})`),

@@ -174,6 +174,7 @@ async function launch(p, proposal) {
 // a platform_call batch, agent/horst-call.js).
 function announce(jobId) {
   const rec = jobs().get(jobId, 'owner');
+  hop(rec, 'hjobs', 'chat', 'job.started');
   appendSafe(rec.caller.conversationId, `▶ Started ${label(rec)} (${jobId}). Progress, questions and the result will appear here.`, { job: { id: jobId, status: 'running' } });
   if (tgChatOf(rec) != null) serial(jobId, () => ensureProgressMessage(rec));
 }
@@ -183,6 +184,12 @@ function announce(jobId) {
 function decided(p) {
   if (!p || p.kind !== 'app.tool.job' || p.status !== 'denied') return;
   appendSafe(p.payload && p.payload.conversationId, `🚫 Not started — you declined ${p.payload.app} › ${p.payload.tool}.`);
+}
+
+// The Map's live feed (horst-trace.js): one hop per step of a job, traced by
+// its conversation.
+function hop(rec, from, to, kind) {
+  require('./horst-trace').hop(rec?.caller?.conversationId || rec?.id, from, to, kind);
 }
 
 function appendSafe(conversationId, text, extra) {
@@ -278,6 +285,7 @@ async function done(rec) {
   // conversation while it is in the prompt window (agent/horst-call.js).
   const own = rec.app === 'platform' && rec.tool === 'platform_call';
   deps.appendMessage(rec.caller.conversationId, text, { job: { id: rec.id, status: rec.status }, ...(own ? {} : { taint: [`read the output of app tool ${label(rec)}`] }) });
+  hop(rec, 'hjobs', 'chat', 'job.done');
   let delivered = [];
   try {
     delivered = require('./horst-deliveries').record(linksOf(rec), {
@@ -288,6 +296,7 @@ async function done(rec) {
   const chatId = tgChatOf(rec);
   if (chatId == null) return;
   try {
+    hop(rec, delivered.length ? 'deliveries' : 'hjobs', 'tg:out', 'job.outcome');
     await require('./horst-deliveries').toTelegram(chatId, outcomeText(rec, { brief: delivered.length > 0 }), delivered);
   } catch (err) { console.warn('[horst-jobs] outcome send failed:', err.message); }
 }
@@ -300,8 +309,10 @@ async function question(rec) {
   const q = rec.pendingQuestion;
   if (!q) return;
   appendSafe(rec.caller.conversationId, `❓ ${label(rec)} (${rec.id}) asks: ${q.text}\nAnswer here and Horst passes it on, or reply to the question on Telegram.`, { job: { id: rec.id, question: true } });
+  hop(rec, 'hjobs', 'chat', 'job.question');
   const chatId = tgChatOf(rec);
   if (chatId == null) return;
+  hop(rec, 'hjobs', 'tg:out', 'job.question');
   const sent = await deps.sendControlMessage(chatId, `❓ ${label(rec)} asks:\n${q.text}\n\n↩ Reply to this message to answer.`, { force_reply: true, input_field_placeholder: 'Your answer' });
   const last = sent && sent[sent.length - 1];
   if (!last) throw new Error('the question could not be sent to Telegram');
@@ -369,6 +380,7 @@ async function ensureProgressMessage(rec) {
   const t = st.jobs[rec.id] || (st.jobs[rec.id] = { chatId });
   if (t.messageId) return t;
   const text = renderProgress(rec, t);
+  hop(rec, 'hjobs', 'tg:out', 'job.progress');
   const sent = await deps.sendControlMessage(chatId, text);
   const last = sent && sent[sent.length - 1];
   if (!last) return null;
@@ -386,6 +398,7 @@ async function flushProgress(rec) {
   if (!t || load().jobs[rec.id] !== t) return;
   const text = renderProgress(rec, t);
   if (text === t.text) return;
+  hop(rec, 'hjobs', 'tg:out', 'job.progress');
   await tgEdit(t, text);
   save();
 }

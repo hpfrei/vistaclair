@@ -3,9 +3,13 @@
 - **Horst tab** (`public/horst/`): rail Map · Chat · Timeline · Approvals ·
   Directives · Settings; Triggers is reached from the Map's bus node. Timeline
   is one causal chain with filter chips, chained by `correlationId` then
-  `<account>:<uid>`. The Map (`horst-map.js`) is a live SVG of the pipeline
-  driven by the dashboard WebSocket (`horst-live.js`), with replay over the
-  audit ring, dashed never-used paths and ✦n markers on every model call.
+  `<account>:<uid>`. The **Map** is a live SVG of Horst and its surroundings
+  — the event lane and the chat lane into Approvals, what runs after a yes
+  (jobs, deliveries, agent sessions, the voice middleman, the Mini App,
+  Telegram out), memory, the app surface, the brains — where every real path
+  plays as it happens (`horst:hop`), with ✦n on every model call and a drift
+  guard that fails on an undrawn module, tool or kind: `docs/horst-map.md`.
+  **Architecture** (`horst-arch.js`) is the static module blueprint.
   Triggers shows each kind as a sentence with its policy, "listened by" apps,
   and hides `run-action` where no handler is bound. Questions and errors use
   in-page dialogs (`showAlert` / `showConfirm` / `showPrompt` in `horst.js`),

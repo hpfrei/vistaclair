@@ -47,6 +47,7 @@ const triage = require('./agent/horst-triage');
 const reminders = require('./agent/horst-reminders');
 const horstJobs = require('./agent/horst-jobs');
 const horstCall = require('./agent/horst-call');
+const horstTrace = require('./agent/horst-trace');
 const sessionLaunch = require('./session-launch');
 const modelReview = require('./agent/horst-model-review');
 const bus = require('./agent/horst-events');
@@ -775,7 +776,11 @@ async function createChatProposals(proposes, turn = null) {
         payload = sessionLaunch.stage(payload, turn);
         meta = { ...meta, summary: p.summary || undefined, ...(turn.surface === 'telegram' ? { notify: 'none' } : {}) };
       }
-      created.push(governance.createProposal(p.kind, payload, meta));
+      const made = governance.createProposal(p.kind, payload, meta);
+      created.push(made);
+      // the parser's line to Approvals, traced by the turn's conversation (the
+      // proposal itself carries no conversation; agent/horst-trace.js)
+      if (made?.status === 'pending') horstTrace.hop(turn?.conversationId || made.id, 'parse', 'approvals', 'proposal.pending');
     } catch (err) {
       failures.push(`(${p.kind}: ${err.message})`);
       console.warn('[horst] chat proposal rejected:', p.kind, err.message);
@@ -904,6 +909,7 @@ async function runChat(conv, assistantMsg, userText, origin = {}) {
   });
   try {
     const systemPrompt = await buildSystemPrompt(userText, conv);
+    horstTrace.hop(conv.id, 'prompt', 'chat', 'chat.prompt');
     const message = buildChatMessage(conv, userText);
     const settings = getSettings();
     const result = await appBridge.aiPrompt('platform', deps.appsDir, {
@@ -924,6 +930,7 @@ async function runChat(conv, assistantMsg, userText, origin = {}) {
     const taint = horstCall.turnTaint(sessionTag, result?.instanceId);
 
     const { clean, directives, memories, proposes, todos: todoMarkers, missions: missionMarkers, forgets, supersedes } = extractMarkers(result?.text || '');
+    traceMarkers(conv.id, { directives, memories, proposes, todos: todoMarkers, missions: missionMarkers, forgets, supersedes });
     const pendingDirectives = directives.map((t) => addDirective(t, { status: 'pending', origin: 'chat' }));
     const { created: markerProposals, failures: proposalFailures } = await createChatProposals(proposes, { surface: origin.surface || 'ui', conversationId: conv.id, chatId: origin.chatId ?? null, userText });
     const proposals = [...markerProposals, ...staged];
@@ -1007,6 +1014,18 @@ async function runChat(conv, assistantMsg, userText, origin = {}) {
   }
 }
 
+// The marker parser's hops on the Map: one into the parser, then one per kind
+// of marker found (proposals hop from the proposal broadcast itself).
+function traceMarkers(convId, m) {
+  const any = Object.values(m).some((list) => (list || []).length);
+  if (!any) return;
+  horstTrace.hop(convId, 'chat', 'parse', 'markers');
+  if (m.directives?.length) horstTrace.hop(convId, 'parse', 'directives', 'marker.directive');
+  if (m.memories?.length || m.forgets?.length || m.supersedes?.length) horstTrace.hop(convId, 'parse', 'mem:obs', 'marker.remember');
+  if (m.todos?.length) horstTrace.hop(convId, 'parse', 'brain:prospective', 'marker.todo');
+  if (m.missions?.length) horstTrace.hop(convId, 'parse', 'brain:goal', 'marker.mission');
+}
+
 // An assistant message appended outside a turn (a long-running tool's start,
 // question or outcome — agent/horst-jobs.js), persisted and broadcast like a
 // reply. A deleted conversation is not recreated.
@@ -1043,6 +1062,7 @@ function postChat(conversationId, userText) {
   let conv = conversationId ? loadConversation(conversationId) : null;
   if (!conv) conv = createConversation(userText.slice(0, 60));
   const { userMsg, assistantMsg } = beginTurn(conv, userText, { surface: 'ui' }); // done deliberately not awaited
+  horstTrace.hop(conv.id, 'in:ui', 'chat', 'chat.ui');
   return { conversationId: conv.id, userMessage: userMsg, assistantMessage: assistantMsg };
 }
 
@@ -1269,6 +1289,7 @@ async function attachTgFile(buf, file, msg) {
 // The attachment is data: it never calls a tool by itself (G9).
 async function enrichTelegramMedia(msg) {
   const caption = (msg.caption || '').trim();
+  horstTrace.path(`tg${String(msg?.chat?.id ?? '').replace(/[^0-9-]/g, '')}`, ['in:telegram', 'tg:router', 'tg:media'], 'telegram.media');
   try {
     const audioSrc = msg.voice || msg.audio || msg.video_note;
     if (audioSrc) {
@@ -1363,12 +1384,15 @@ function listOpenTodos() {
   return tasksEngine.list({ status: 'open', limit: 20 }, 'horst').catch(() => []);
 }
 
-async function chatFromTelegram(chatId, text) {
+// `media`: the text came out of a voice note or a file (enrichTelegramMedia).
+async function chatFromTelegram(chatId, text, { media = false } = {}) {
   const conv = tgConversation(chatId);
   if (inFlight.has(conv.id)) {
     return { busy: true, text: 'One moment — I\'m still working on your previous message.', pendingDirectives: [] };
   }
   const { done } = beginTurn(conv, text, { surface: 'telegram', chatId });
+  if (media) horstTrace.hop(conv.id, 'tg:media', 'chat', 'chat.telegram');
+  else horstTrace.path(conv.id, ['in:telegram', 'tg:router', 'chat'], 'chat.telegram');
   const result = await done;
   return {
     busy: false,
@@ -1386,6 +1410,9 @@ async function chatFromTelegram(chatId, text) {
 // when the turn delivered files ONE message linking to them in Vista (a
 // picture's preview photo carrying the reply) — no file is uploaded.
 async function sendTurnReply(chatId, text, markup, deliveries) {
+  const trace = `tg${String(chatId).replace(/[^0-9-]/g, '')}`;
+  if ((deliveries || []).length) horstTrace.hop(trace, 'deliveries', 'tg:out', 'reply.files');
+  else horstTrace.hop(trace, 'chat', 'tg:out', 'reply');
   return horstDeliveries.toTelegram(chatId, text, deliveries, markup);
 }
 
@@ -1406,6 +1433,7 @@ async function chatFromApp(appName, channel, text) {
     return { busy: true, text: 'One moment — I\'m still working on your previous message.', proposals: [] };
   }
   const { done } = beginTurn(conv, String(text || ''), { surface: 'app' });
+  horstTrace.hop(conv.id, 'in:app', 'chat', 'chat.app');
   const result = await done;
   return {
     busy: false,
@@ -1626,6 +1654,7 @@ function closeCard(card, p, via) {
 // in flight, close the just-sent card immediately.
 async function sendProposalCard(chatId, p) {
   const sent = await sendControlMessage(chatId, formatProposalForTg(p), proposalButtons(p));
+  horstTrace.hop(p.payload?.conversationId || p.payload?.origin?.conversationId || p.id, 'approvals', 'tg:out', 'card');
   const last = sent[sent.length - 1]; // the button-carrying chunk
   if (!last) return;
   const card = { chatId, messageId: last.messageId, text: last.text };
@@ -2201,6 +2230,7 @@ function nudgeTodo(p) {
     const when = p.dueAt ? ` (due ${new Date(p.dueAt).toLocaleString()})` : '';
     const tail = p.watch ? '\n⏳ Waiting-for — auto-closes if a reply arrives.' : '';
     sendControlMessage(chatId, `⏰ Todo due: ${p.title}${when}${tail}`, todoButtons(p.id)).catch(() => {});
+    horstTrace.hop(p.id || 'todo', 'run:todo-nudge', 'tg:out', 'nudge');
   }
 }
 
@@ -2235,6 +2265,10 @@ function busRuleActions() {
 function init(options) {
   deps = { appsDir: options.appsDir, broadcaster: options.broadcaster };
   ensureDirs();
+  // The Map's live feed: hops, plus proposals and voice-middleman lines read
+  // off the broadcaster (agent/horst-trace.js).
+  horstTrace.init({ broadcaster: deps.broadcaster });
+  try { deps.broadcaster?.onBroadcast?.(horstTrace.observe); } catch { /* no tap in the runner */ }
   horstSettings.init({ dir: horstDir() });
   sweepInterrupted();
 
@@ -2931,9 +2965,20 @@ function mountApi(router) {
     }) });
   }));
 
+  // The Map's live feed (agent/horst-trace.js): a viewer's watch lease — hops
+  // are broadcast only while one is held — and the ring after a seq, for the
+  // compressed catch-up when a hidden Map comes back.
+  router.post(`${base}/map/watch`, json, wrap(async (req, res) => {
+    res.json(horstTrace.watch(req.body?.viewer, { stop: !!req.body?.stop }));
+  }));
+  router.get(`${base}/map/hops`, wrap(async (req, res) => {
+    res.json(horstTrace.since(Number(req.query.since) || 0));
+  }));
+
   // Aggregate behind the live system map.
   router.get(`${base}/map`, wrap(async (req, res) => {
     const summary = mapSummary();
+    summary.hops = { seq: horstTrace.since(Infinity).seq };
     // Brain-store counts (async, best-effort) — the map's Brains section
     // shows live numbers per brain; null = store not connected.
     summary.brains = {};
@@ -3040,7 +3085,9 @@ const CONFIG_OWNED_SETTINGS = ['docTypes', 'spamThresholdSuspect', 'spamThreshol
 // (shared with the engine's ingest fill and horst-triage's fact mining).
 const { htmlToMarkdownish, bestEmailBody } = require('./email-content');
 
-function registerPlatformToolPack() {
+// Every tool of Horst's __platform__ pack, by source. The Map's drift guard
+// (test/horst-map-guard.test.js) reads the names: each must be drawn.
+function platformToolPack() {
   const brain = horstBrain.brainTools();
   const facet = capabilities.horstTools();
   // Broker session visibility (read-only) — declared by mcp-broker.js itself,
@@ -3050,13 +3097,19 @@ function registerPlatformToolPack() {
   const jobTools = horstJobs.tools();
   // platform_call: the platform methods with a call contract, as apps call them.
   const callTools = horstCall.tools();
-  appBridge.registerAppTools('__platform__', [
+  const defs = [
     ...brain.map((t) => t.def),
     ...facet.map((t) => ({ ...t.def, expose: 'platform' })),
     mcpTool.def,
     ...jobTools.map((t) => t.def),
     ...callTools.map((t) => t.def),
-  ]);
+  ];
+  return { brain, facet, mcpTool, jobTools, callTools, defs };
+}
+
+function registerPlatformToolPack() {
+  const { brain, facet, mcpTool, jobTools, callTools, defs } = platformToolPack();
+  appBridge.registerAppTools('__platform__', defs);
   // Brain pull tools (memory_search, todo_list, decision_stats, …) — the
   // registry in horst-brain.js owns their definitions; new brains appear here
   // automatically. Read-only; writes stay behind markers/governance.
@@ -3093,7 +3146,11 @@ module.exports = {
   decideLaunch: (id, version) => sessionLaunch.approveFromMiniApp(id, version, decideProposal),
   // A Telegram reply to a long-running tool's question (null = not one).
   // `msg` is the inbound message (chat + sender): only the owner's answer counts.
-  answerJobQuestion: (msg, replyToMessageId, text) => horstJobs.answerFromTelegram(msg?.chat?.id, replyToMessageId, text, msg),
+  answerJobQuestion: (msg, replyToMessageId, text) => {
+    const answered = horstJobs.answerFromTelegram(msg?.chat?.id, replyToMessageId, text, msg);
+    if (answered) horstTrace.path(`tg${String(msg?.chat?.id ?? '').replace(/[^0-9-]/g, '')}`, ['in:telegram', 'tg:router', 'hjobs'], 'telegram.job-reply');
+    return answered;
+  },
   enrichTelegramMedia, speakReply,
   // Governance (consumed by platform-telegram.js)
   decideProposal,
@@ -3115,4 +3172,6 @@ module.exports = {
   publishEvent: (kind, payload, opts) => bus.publish(kind, payload, opts),
   // Chat-staged reply composition and marker staging (consumed by tests)
   composeChatReply, createChatProposals,
+  // The Map's drift guard: the names of every tool Horst's chat is handed.
+  platformToolNames: () => platformToolPack().defs.map((d) => d.name),
 };

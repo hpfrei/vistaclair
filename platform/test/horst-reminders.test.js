@@ -234,3 +234,19 @@ test('a message Telegram no longer has is dropped instead of retried forever', a
   await reminders.tick();
   assert.equal(reminders.tracked().length, 0);
 });
+
+test('the Map hops: one per reminder sent and one per edit, Event reminders → Telegram out, no text', async () => {
+  const trace = require('../src/apps/agent/horst-trace');
+  const hops = [];
+  trace.init({ broadcaster: { broadcast: (m) => { if (m.type === 'horst:hop') hops.push(m.hop); } } });
+  trace.watch('reminders-test');
+  const h = harness();
+  h.event('m', '2026-09-24T14:00:00Z', '2026-09-24T15:00:00Z', { summary: 'Dentist secret' });
+  await reminders.tick();
+  h.at('2026-09-24T13:55:30Z');
+  await reminders.tick();
+  await reminders.tick(); // unchanged: no edit, no hop
+  assert.deepEqual(hops.map((x) => `${x.from}>${x.to} ${x.kind}`), ['run:reminders>tg:out reminder', 'run:reminders>tg:out reminder.edit']);
+  assert.ok(!JSON.stringify(hops).includes('Dentist'));
+  trace.watch('reminders-test', { stop: true });
+});

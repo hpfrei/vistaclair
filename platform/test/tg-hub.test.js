@@ -193,6 +193,32 @@ test('present: no Telegram message on a question or a turn end; absent: exactly 
   assert.throws(() => require('../src/apps/agent/horst-voice-tg'), /Cannot find module/);
 });
 
+test('the Map hops: presence lights the Mini App; a question or finish goes out to Telegram only while absent', async () => {
+  const trace = require('../src/apps/agent/horst-trace');
+  const hops = [];
+  trace.init({ broadcaster: { broadcast: (m) => { if (m.type === 'horst:hop') hops.push(m.hop); } } });
+  trace.watch('hub-test');
+  const pairs = () => hops.map((h) => `${h.from}>${h.to} ${h.kind}`);
+  const w = world();
+  w.advance(tgHub.PRESENCE_MS + 1000);
+  tgHub.touch();
+  tgHub.touch();
+  assert.deepEqual(pairs(), ['null>miniapp presence'], 'a page coming back: one hop, not one per sign of life');
+  hops.length = 0;
+  w.ask('h-1', 'app-gym', 'Present?');
+  await settle();
+  assert.deepEqual(pairs(), ['null>miniapp hub.question'], 'present: the hub badge, no Telegram');
+  hops.length = 0;
+  w.advance(tgHub.PRESENCE_MS + 1000);
+  w.ask('h-2', 'app-gym', 'Absent?');
+  w.status('S1', 'busy');
+  w.status('S1', 'idle');
+  await settle();
+  assert.deepEqual(pairs(), ['session>tg:out hub.question', 'session>tg:out hub.stopped']);
+  assert.ok(!JSON.stringify(hops).includes('Absent?'), 'the question text never travels');
+  trace.watch('hub-test', { stop: true });
+});
+
 test('a run: absent → one message for its question and for its finished work, Open on ?run=; a followed run is left to its card', async () => {
   const w = world();
   w.advance(tgHub.PRESENCE_MS + 1000);

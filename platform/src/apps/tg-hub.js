@@ -56,7 +56,11 @@ function save() { try { deps.state.save(); } catch (err) { console.error('[tg-hu
 // Presence
 // ---------------------------------------------------------------------------
 
-function touch() { lastSign = now(); }
+// The Map's live feed (agent/horst-trace.js): a page coming back lights the Mini App box.
+function touch() {
+  if (!present()) require('./agent/horst-trace').hop('miniapp', null, 'miniapp', 'presence');
+  lastSign = now();
+}
 function away() { lastSign = 0; }
 function present() { return lastSign > 0 && now() - lastSign < (deps.presenceMs ?? PRESENCE_MS); }
 
@@ -284,7 +288,8 @@ async function titleOfKey(key) {
 // One message for one event, only while no Mini App is open, never for a run
 // the chat follows (its card and pushes are platform-tg-runs.js).
 async function announce(key, kind, { question = '' } = {}) {
-  if (present()) return false;
+  const trace = require('./agent/horst-trace');
+  if (present()) { trace.hop(key, null, 'miniapp', `hub.${kind}`); return false; }
   if (key.startsWith('r:') && deps.runs && deps.runs.followOf && deps.runs.followOf(key.slice(2))) return false;
   const chatId = deps.controlChatId ? deps.controlChatId() : null;
   if (chatId == null) return false;
@@ -293,6 +298,7 @@ async function announce(key, kind, { question = '' } = {}) {
     ? `❓ ${title} asks: ${clip(question, 300) || 'a question'}`
     : `✅ ${title} has finished — waiting for you.`;
   const url = openUrl(key, key.startsWith('s:') ? key.slice(2) : null);
+  trace.hop(key, 'session', 'tg:out', `hub.${kind}`);
   await tg('sendMessage', {
     chat_id: chatId, text: text.slice(0, TEXT_CAP),
     ...(url ? { reply_markup: { inline_keyboard: [[{ text: 'Open', web_app: { url } }]] } } : {}),
