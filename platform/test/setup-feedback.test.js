@@ -523,7 +523,7 @@ test('one placement: every saving form has its status slot directly above a righ
   t.handlers['prefs:sessions']({ type: 'prefs:sessions', ...SESSIONS });
   await new Promise((r) => setImmediate(r));
   const saves = t.d.body.querySelectorAll('button').filter((b) => b.classList.contains('setup-btn-primary')
-    && (/Save|Speichern/.test(String(b.textContent)) || b.dataset.spSave !== undefined));
+    && (/Save/.test(String(b.textContent)) || b.dataset.spSave !== undefined));
   assert.ok(saves.length >= 8, `found ${saves.length} Save buttons in Memory, AI config, Telegram, WhatsApp, System, Google, Sessions…`);
   const bad = [];
   for (const b of saves) {
@@ -535,4 +535,73 @@ test('one placement: every saving form has its status slot directly above a righ
     if (kids[kids.length - 1] !== b) bad.push((b.id || b.textContent) + ': Save is not the last in its row');
   }
   assert.deepStrictEqual(bad, []);
+});
+
+// Setup → Printer (printSetup): one form group. The fields come from a
+// querySelectorAll, which in a browser is a NodeList, not an array: the fake DOM
+// answers NodeList-likes here so the group really sees each field.
+const PRINT_CUPS = [{ name: 'HP_LaserJet', state: 'idle', online: true, device: 'usb://HP/LaserJet' }];
+function printState(settings) {
+  return {
+    host: 'master', cups: true, error: null, printers: PRINT_CUPS, defaultPrinter: 'HP_LaserJet', selectedListed: !!settings.printer,
+    settings: { enabled: false, duplex: false, allowedApps: [], dailyPageCap: 20, queueKeepHours: 24, printer: null, printers: [], ...settings },
+    fleet: [], usage: {}, jobs: [], queued: 0,
+  };
+}
+const FRESH = printState({});
+const MIGRATED = printState({ enabled: true, printer: 'HP_LaserJet', printers: [{ name: 'HP_LaserJet', shared: true }], allowedApps: ['alpha'] });
+function openPrint(state) {
+  const t = setup({ apps: [{ name: 'alpha', running: true, runtime: 'in-process' }], header: true });
+  t.d.strictNodeLists = true;
+  t.mod.showSetup('print');
+  t.send({ type: 'app:print:state', state });
+  const pane = el(t, 'setupPane-print');
+  const q = (sel) => pane.querySelector(sel);
+  return { t, pane, q, save: () => q('[data-print="save"]') };
+}
+const PRINT_EDITS = {
+  'Registered': (q) => { const b = q('[data-print-reg]'); b.checked = !b.checked; b.dispatch('change'); },
+  'Share with fleet': (q) => { const r = q('[data-print-reg]'); if (!r.checked) { r.checked = true; r.dispatch('change'); } const b = q('[data-print-shared]'); b.checked = !b.checked; b.dispatch('change'); },
+  'Default': (q) => { const r = q('[data-print-reg]'); if (!r.checked) { r.checked = true; r.dispatch('change'); } const b = q('input[name="printPrinter"]'); b.checked = !b.checked; b.dispatch('change'); },
+  'enabled': (q) => { const b = q('#printEnabled'); b.checked = !b.checked; b.dispatch('change'); },
+  'duplex': (q) => { const b = q('#printDuplex'); b.checked = !b.checked; b.dispatch('change'); },
+  'apps': (q) => { const b = q('#printApps'); b.value = 'alpha, beta'; b.dispatch('input'); },
+  'cap': (q) => { const b = q('#printCap'); b.value = '7'; b.dispatch('input'); },
+  'keep hours': (q) => { const b = q('#printKeep'); b.value = '48'; b.dispatch('input'); },
+};
+
+for (const [label, state] of [['fresh host', FRESH], ['migrated single printer', MIGRATED]]) {
+  for (const [field, edit] of Object.entries(PRINT_EDITS)) {
+    test(`printers pane (${label}): changing ${field} enables Save`, opts, () => {
+      const { q, save } = openPrint(state);
+      assert.strictEqual(save().disabled, true, 'clean: Save disabled');
+      edit(q);
+      assert.strictEqual(save().disabled, false, `${field} changed: Save enabled`);
+    });
+  }
+}
+
+test('printers pane: Save sends the settings, the ack settles the group', opts, () => {
+  const { t, q, save } = openPrint(FRESH);
+  PRINT_EDITS.Default(q);
+  PRINT_EDITS.enabled(q);
+  PRINT_EDITS.apps(q);
+  save().click();
+  const msg = t.sent.filter((m) => m.type === 'app:print:save').pop();
+  assert.ok(msg, 'app:print:save sent');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(msg.settings)), {
+    printers: [{ name: 'HP_LaserJet', shared: true }], printer: 'HP_LaserJet', enabled: true, duplex: false,
+    allowedApps: ['alpha', 'beta'], dailyPageCap: 20, queueKeepHours: 24,
+  });
+  t.send({ type: 'app:print:state', state: printState(msg.settings) });
+  assert.strictEqual(save().disabled, true, 'clean again after the ack');
+  assert.ok(/Saved/.test(text(q('[data-print-status]'))));
+});
+
+test('printers pane: a server update keeps an edit in progress', opts, () => {
+  const { t, q, save } = openPrint(MIGRATED);
+  PRINT_EDITS.cap(q);
+  t.send({ type: 'app:print:state', state: { ...MIGRATED, jobs: [] } });
+  assert.strictEqual(q('#printCap').value, '7');
+  assert.strictEqual(save().disabled, false);
 });

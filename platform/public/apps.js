@@ -447,7 +447,9 @@
       const out = [];
       for (const f of typeof cfg.fields === 'function' ? [cfg.fields] : (cfg.fields || [])) {
         const r = typeof f === 'function' ? f() : f;
-        for (const e of [].concat(r || [])) { const el = typeof e === 'string' ? document.getElementById(e) : e; if (el) out.push(el); }
+        // A querySelectorAll NodeList is spread like an array (concat would keep it as one item).
+        const list = r && typeof r !== 'string' && typeof r[Symbol.iterator] === 'function' ? [...r] : [].concat(r || []);
+        for (const e of list) { const el = typeof e === 'string' ? document.getElementById(e) : e; if (el) out.push(el); }
       }
       return out;
     };
@@ -3974,109 +3976,109 @@
     return uses || usedBy ? ` · uses ${uses} · used by ${usedBy}` : '';
   }
 
-  // --- Setup → Drucker (docs/print.md): a pure render of server state; every app:print:state carries it all ---
+  // --- Setup → Printer (docs/print.md): a pure render of server state; every app:print:state carries it all ---
   const printSetup = (() => {
     const S = { state: null, error: null, notice: null, busy: false };
     let paneEl = null;
 
     const cap = (s, n) => { const t = String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
     const e = (s, n = 120) => escHtml(cap(s, n));
-    const STATE_LABEL = { idle: 'bereit', printing: 'druckt', disabled: 'deaktiviert', stopped: 'angehalten', unknown: 'unbekannt' };
+    const STATE_LABEL = { idle: 'idle', printing: 'printing', disabled: 'disabled', stopped: 'stopped', unknown: 'unknown' };
     const JOB_LABEL = {
-      'waiting-for-host': 'wartet auf Host', queued: 'in Warteschlange', sending: 'wird gesendet', sent: 'gesendet', printing: 'druckt',
-      done: 'fertig', failed: 'fehlgeschlagen', expired: 'abgelaufen', cancelled: 'abgebrochen',
+      'waiting-for-host': 'waiting for host', queued: 'queued', sending: 'sending', sent: 'sent', printing: 'printing',
+      done: 'done', failed: 'failed', expired: 'expired', cancelled: 'cancelled',
     };
 
     function fmtTime(iso) { try { return new Date(iso).toLocaleString(); } catch { return ''; } }
 
     function html() {
       const st = S.state;
-      if (!st) return `<div class="setup-pane-intro"><h3>🖨️ Drucker</h3></div><div class="setup-section">${S.error ? `<div class="setup-status error">${e(S.error, 300)}</div>` : '<span class="setup-check loading">loading...</span>'}</div>`;
+      if (!st) return `<div class="setup-pane-intro"><h3>🖨️ Printer</h3></div><div class="setup-section">${S.error ? `<div class="setup-status error">${e(S.error, 300)}</div>` : '<span class="setup-check loading">loading...</span>'}</div>`;
       const cfg = st.settings;
       // Every CUPS printer, plus registered ones CUPS no longer lists (so they can be unregistered).
       const reg = new Map((cfg.printers || []).map((r) => [r.name, r]));
-      const rows = st.printers.concat((cfg.printers || []).filter((r) => !st.printers.some((p) => p.name === r.name)).map((r) => ({ name: r.name, state: 'unknown', online: false, device: '', reason: 'von CUPS nicht gelistet' })));
+      const rows = st.printers.concat((cfg.printers || []).filter((r) => !st.printers.some((p) => p.name === r.name)).map((r) => ({ name: r.name, state: 'unknown', online: false, device: '', reason: 'not listed by CUPS' })));
       const printers = rows.map((p) => {
         const dot = p.online ? 'ok' : 'warn';
         const r = reg.get(p.name);
         return `<div class="setup-row" style="gap:8px;" data-print-row="${e(p.name)}">
           <span style="display:flex;flex-direction:column;flex:1;min-width:0;">
-            <span><strong>${e(p.name)}</strong>${p.name === st.defaultPrinter ? ' <span style="opacity:.6;">(System-Standard)</span>' : ''}</span>
+            <span><strong>${e(p.name)}</strong>${p.name === st.defaultPrinter ? ' <span style="opacity:.6;">(system default)</span>' : ''}</span>
             <span style="opacity:.65;font-size:11px;">${e(p.device || '', 160)}</span>
             <span style="display:flex;flex-wrap:wrap;gap:12px;margin-top:4px;font-size:12px;">
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-print-reg="${e(p.name)}" ${r ? 'checked' : ''}> Registriert</label>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-print-shared="${e(p.name)}" ${!r || r.shared ? 'checked' : ''} ${r ? '' : 'disabled'}> Für Fleet freigeben</label>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="printPrinter" value="${e(p.name)}" ${cfg.printer === p.name ? 'checked' : ''} ${r ? '' : 'disabled'}> Standard</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-print-reg="${e(p.name)}" ${r ? 'checked' : ''}> Registered</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" data-print-shared="${e(p.name)}" ${!r || r.shared ? 'checked' : ''} ${r ? '' : 'disabled'}> Share with fleet</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="printPrinter" value="${e(p.name)}" ${cfg.printer === p.name ? 'checked' : ''} ${r ? '' : 'disabled'}> Default</label>
             </span>
           </span>
           <span class="setup-check ${dot}">${e(STATE_LABEL[p.state] || p.state, 20)}${p.reason ? ' — ' + e(p.reason, 80) : ''}</span>
         </div>`;
       }).join('');
       const fleetList = Array.isArray(st.fleet) && st.fleet.length ? st.fleet.map((f) => `<div class="setup-row" style="gap:8px;">
-          <span style="flex:1;min-width:0;"><strong>${e(f.name)}</strong> <span style="opacity:.65;font-size:11px;">auf ${e(f.host, 60)}${f.id ? ' · ' + e(f.id, 80) : ''}</span></span>
+          <span style="flex:1;min-width:0;"><strong>${e(f.name)}</strong> <span style="opacity:.65;font-size:11px;">on ${e(f.host, 60)}${f.id ? ' · ' + e(f.id, 80) : ''}</span></span>
           <span class="setup-check ${f.online ? 'ok' : 'warn'}">${f.online ? 'online' : 'offline'}</span>
-        </div>`).join('') : '<div class="setup-hint">Keine verbundenen Drucker</div>';
+        </div>`).join('') : '<div class="setup-hint">No linked printers</div>';
       const missing = cfg.printer && !st.selectedListed
-        ? `<div class="setup-status error">Der gewählte Drucker „${e(cfg.printer)}“ wird von CUPS nicht mehr gelistet — Drucken ist nicht verfügbar.</div>` : '';
+        ? `<div class="setup-status error">The default printer "${e(cfg.printer)}" is no longer listed by CUPS — printing is not available.</div>` : '';
       const usage = Object.entries(st.usage).map(([a, n]) => `${e(a, 40)}: ${Number(n) || 0} / ${Number(cfg.dailyPageCap) || 0}`).join(' · ');
       const jobs = st.jobs.length ? `<table class="setup-table" style="width:100%;font-size:12px;border-collapse:collapse;">
-        <tr style="text-align:left;opacity:.7;"><th>Zeit</th><th>App</th><th>Drucker</th><th>Titel</th><th>Seiten</th><th>Job</th><th>Status</th><th></th></tr>
+        <tr style="text-align:left;opacity:.7;"><th>Time</th><th>App</th><th>Printer</th><th>Title</th><th>Pages</th><th>Job</th><th>Status</th><th></th></tr>
         ${st.jobs.map((j) => `<tr>
           <td>${e(fmtTime(j.at), 30)}</td>
-          <td>${e(j.app, 40)}${j.from ? ` <span style="opacity:.65;">(von ${e(j.from, 40)})</span>` : ''}</td>
+          <td>${e(j.app, 40)}${j.from ? ` <span style="opacity:.65;">(from ${e(j.from, 40)})</span>` : ''}</td>
           <td>${e(j.printer || '', 60)}${j.host && (j.kind === 'remote' || j.host !== st.host) ? ` <span style="opacity:.65;">@ ${e(j.host, 40)}</span>` : ''}</td>
           <td>${e(j.title, 60)}</td>
           <td>${Number(j.pages) || 0}${Number(j.copies) > 1 ? ' ×' + Number(j.copies) : ''}</td>
           <td>${e(j.jobId || '', 40)}</td>
           <td><span class="setup-check ${j.ok === false ? 'warn' : 'ok'}">${e(JOB_LABEL[j.status] || j.status, 30)}</span>${j.error ? `<br><span style="opacity:.75;">${e(j.error, 160)}</span>` : ''}</td>
-          <td style="white-space:nowrap;">${j.canRetry ? `<button class="setup-btn" style="font-size:11px;padding:2px 8px;" data-print-retry="${e(j.id, 80)}">Erneut senden</button> ` : ''}${j.canCancel ? `<button class="setup-btn" style="font-size:11px;padding:2px 8px;" data-print-cancel="${e(j.id, 80)}">Abbrechen</button>` : ''}</td>
-        </tr>`).join('')}</table>` : '<div class="setup-hint">Noch keine Druckaufträge.</div>';
+          <td style="white-space:nowrap;">${j.canRetry ? `<button class="setup-btn" style="font-size:11px;padding:2px 8px;" data-print-retry="${e(j.id, 80)}">Retry</button> ` : ''}${j.canCancel ? `<button class="setup-btn" style="font-size:11px;padding:2px 8px;" data-print-cancel="${e(j.id, 80)}">Cancel</button>` : ''}</td>
+        </tr>`).join('')}</table>` : '<div class="setup-hint">No print jobs yet.</div>';
       const queued = Number(st.queued) || 0;
 
       return `
         <div class="setup-pane-intro">
-          <h3>🖨️ Drucker</h3>
-          <p>Die Drucker an diesem Rechner (CUPS) und im Fleet. Apps drucken mit <code>ctx.print.pdf</code> &mdash; nur wenn du hier einen Standard-Drucker gewählt, das Drucken eingeschaltet und die App erlaubt hast.</p>
-          <span class="setup-intro-apps">Dieser Host: <code>${e(st.host || '—', 60)}</code></span>
-          <span class="setup-intro-apps">Eine App sieht nur <code>ctx.print.status()</code> (verfügbar, online, Restseiten heute) &mdash; nie die Einstellungen.</span>
+          <h3>🖨️ Printer</h3>
+          <p>The printers on this machine (CUPS) and in the fleet. Apps print with <code>ctx.print.pdf</code> &mdash; only once you picked a default printer here, turned printing on and allowed the app.</p>
+          <span class="setup-intro-apps">This host: <code>${e(st.host || '—', 60)}</code></span>
+          <span class="setup-intro-apps">An app sees only <code>ctx.print.status()</code>, <code>printers()</code> and its own jobs (available, online, pages left today) &mdash; never the settings.</span>
         </div>
         <div class="setup-section">
-          <div class="setup-section-title" style="display:flex;align-items:center;gap:10px;">Drucker an diesem Host
-            <button class="setup-btn" style="font-size:11px;padding:3px 10px;margin-left:auto;" data-print="refresh">Neu suchen</button></div>
-          ${st.cups ? '' : `<div class="setup-status error">${e(st.error || 'CUPS ist nicht installiert.', 300)}</div>`}
+          <div class="setup-section-title" style="display:flex;align-items:center;gap:10px;">Printers on this host
+            <button class="setup-btn" style="font-size:11px;padding:3px 10px;margin-left:auto;" data-print="refresh">Refresh</button></div>
+          ${st.cups ? '' : `<div class="setup-status error">${e(st.error || 'CUPS is not installed.', 300)}</div>`}
           ${st.cups && st.error ? `<div class="setup-status error">${e(st.error, 300)}</div>` : ''}
-          ${st.printers.length ? printers : (st.cups ? '<div class="setup-hint">CUPS kennt keinen Drucker. Richte einen in den Systemeinstellungen oder unter http://localhost:631 ein.</div>' : '')}
+          ${st.printers.length ? printers : (st.cups ? '<div class="setup-hint">CUPS knows no printer. Set one up in the system settings or at http://localhost:631.</div>' : '')}
           ${missing}
         </div>
         <div class="setup-section">
-          <div class="setup-section-title">Fleet-Drucker</div>
+          <div class="setup-section-title">Fleet printers</div>
           ${fleetList}
         </div>
         <div class="setup-section">
-          <div class="setup-section-title">Einstellungen</div>
-          <label class="setup-label" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" id="printEnabled" ${cfg.enabled ? 'checked' : ''}> Drucken für Apps einschalten</label>
-          <label class="setup-label" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" id="printDuplex" ${cfg.duplex ? 'checked' : ''}> Standardmäßig beidseitig (lange Kante)</label>
-          <label class="setup-label" style="display:block;margin-top:8px;">Erlaubte Apps (Namen, durch Komma getrennt)
+          <div class="setup-section-title">Settings</div>
+          <label class="setup-label" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" id="printEnabled" ${cfg.enabled ? 'checked' : ''}> Turn printing on for apps</label>
+          <label class="setup-label" style="display:flex;align-items:center;gap:6px;margin:6px 0;"><input type="checkbox" id="printDuplex" ${cfg.duplex ? 'checked' : ''}> Double-sided by default (long edge)</label>
+          <label class="setup-label" style="display:block;margin-top:8px;">Allowed apps (names, comma-separated)
             <input type="text" id="printApps" value="${e(cfg.allowedApps.join(', '), 400)}" style="display:block;margin-top:4px;padding:6px;width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
           </label>
-          <div class="setup-hint"><code>app</code>, <code>app@host</code> (App eines verbundenen Hosts) oder <code>*@host</code></div>
-          <label class="setup-label" style="display:block;margin-top:8px;">Seitenlimit pro App und Tag (Seiten × Kopien)
+          <div class="setup-hint"><code>app</code>, <code>app@host</code> (an app on a linked host) or <code>*@host</code> (every app of that host)</div>
+          <label class="setup-label" style="display:block;margin-top:8px;">Page limit per app and day (pages × copies)
             <input type="number" id="printCap" min="0" max="1000" value="${Number(cfg.dailyPageCap) || 0}" style="display:block;margin-top:4px;padding:6px;width:120px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
           </label>
-          <label class="setup-label" style="display:block;margin-top:8px;">Warteschlange: Aufbewahrung (Stunden)
+          <label class="setup-label" style="display:block;margin-top:8px;">Queue: keep jobs for (hours)
             <input type="number" id="printKeep" min="1" max="168" value="${Number(cfg.queueKeepHours) || 24}" style="display:block;margin-top:4px;padding:6px;width:120px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);">
           </label>
-          <div class="setup-hint">Heute: ${usage || '—'}. Das Limit gilt ab Mitternacht neu.</div>
+          <div class="setup-hint">Today: ${usage || '—'}. The limit resets at midnight.</div>
           <div class="setup-status" data-print-status="1"></div>
-          ${setupSaveRow('<button class="setup-btn setup-btn-primary" data-print="save" disabled>Speichern</button>', `<button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Testseite drucken</button>`)}
+          ${setupSaveRow('<button class="setup-btn setup-btn-primary" data-print="save" disabled>Save</button>', `<button class="setup-btn" data-print="test" ${cfg.printer && st.selectedListed ? '' : 'disabled'}>Print test page</button>`)}
         </div>
         <div class="setup-section">
-          <div class="setup-section-title">Letzte Druckaufträge${queued > 0 ? ` <span class="setup-check warn" style="margin-left:8px;">${queued} in der Warteschlange</span>` : ''}</div>
+          <div class="setup-section-title">Recent print jobs${queued > 0 ? ` <span class="setup-check warn" style="margin-left:8px;">${queued} queued</span>` : ''}</div>
           ${jobs}
         </div>`;
     }
 
-    const fieldsOf = () => (paneEl ? paneEl.querySelectorAll('[data-print-reg], [data-print-shared], input[name="printPrinter"], #printEnabled, #printDuplex, #printApps, #printCap, #printKeep') : []);
+    const fieldsOf = () => (paneEl ? [...paneEl.querySelectorAll('[data-print-reg], [data-print-shared], input[name="printPrinter"], #printEnabled, #printDuplex, #printApps, #printCap, #printKeep')] : []);
     // A row's Fleet and Standard boxes only apply to a registered printer.
     function syncRows(changed) {
       if (!paneEl) return;
@@ -4090,7 +4092,7 @@
     }
     function render() {
       if (!paneEl || !paneEl.isConnected) return;
-      // One form group: Speichern is enabled once something changed. A server
+      // One form group: Save is enabled once something changed. A server
       // update (job list, printer state) must not eat an edit in progress.
       const old = setupGroups.get('print');
       const keep = old && old.dirty && old.alive() ? old.snap() : null;
@@ -4104,11 +4106,11 @@
         const g = setupFormGroup('print', {
           fields: fieldsOf, save: saveBtn, status: paneEl.querySelector('[data-print-status]'),
           send: () => {
-            const printers = [...paneEl.querySelectorAll('[data-print-reg]:checked')].map((r) => {
+            const printers = [...paneEl.querySelectorAll('[data-print-reg]')].filter((r) => r.checked).map((r) => {
               const sh = r.closest('[data-print-row]')?.querySelector('[data-print-shared]');
               return { name: r.dataset.printReg, shared: !!sh?.checked };
             });
-            const printer = paneEl.querySelector('input[name="printPrinter"]:checked')?.value || null;
+            const printer = [...paneEl.querySelectorAll('input[name="printPrinter"]')].find((r) => r.checked)?.value || null;
             const apps = (paneEl.querySelector('#printApps')?.value || '').split(/[\s,;]+/).filter(Boolean);
             S.error = S.notice = null;
             sendWs({ type: 'app:print:save', settings: {
@@ -4123,13 +4125,13 @@
           },
         });
         if (keep && keep.length === g.snap().length) { g.setValues(keep); syncRows(); g.refresh(); }
-        // What the last reply said (an error from a Testseite or a refresh).
+        // What the last reply said (an error from a test page or a refresh).
         if (S.error) setupFeedback(paneEl.querySelector('[data-print-status]'), 'error', S.error);
         else if (S.notice && !(old && old.saving)) setupFeedback(paneEl.querySelector('[data-print-status]'), 'saved', S.notice);
       }
       paneEl.querySelector('[data-print="test"]')?.addEventListener('click', async () => {
         const name = S.state?.settings?.printer;
-        if (!(await showConfirm(`Eine Testseite auf „${cap(name, 80)}“ drucken?`, { confirmLabel: 'Testseite drucken' }))) return;
+        if (!(await showConfirm(`Print a test page on "${cap(name, 80)}"?`, { confirmLabel: 'Print test page' }))) return;
         S.error = S.notice = null;
         sendWs({ type: 'app:print:test' });
       });
@@ -4139,7 +4141,7 @@
       if (msg.state) S.state = msg.state;
       S.error = msg.error || null;
       S.notice = msg.notice || null;
-      // The reply to Speichern is the ack: render from it, then settle the group.
+      // The reply to Save is the ack: render from it, then settle the group.
       const g = setupGroups.get('print');
       const wasSaving = !!(g && g.saving);
       if (wasSaving) g.saving = false;
@@ -4147,7 +4149,7 @@
       if (wasSaving) {
         S.notice = null;
         if (msg.error) { const ng = setupGroups.get('print'); if (ng) { ng.saving = true; ng.fail(msg.error); } }
-        else { const ng = setupGroups.get('print'); if (ng) { ng.saving = true; ng.ok('Gespeichert'); } }
+        else { const ng = setupGroups.get('print'); if (ng) { ng.saving = true; ng.ok('Saved'); } }
       }
     }
     // The Setup tab was opened: paint what we have, ask for the rest.
@@ -4253,7 +4255,7 @@
         <button class="setup-nav-item ${initialTab === 'accounts' ? 'active' : ''}" data-tab="accounts"><span class="setup-nav-ico">&#9673;</span><span class="setup-nav-label">Health</span>${accountsBadge}</button>
         <button class="setup-nav-item" data-tab="extras"><span class="setup-nav-ico">&#10010;</span><span class="setup-nav-label">Extras</span><span class="setup-nav-status" data-status-tab="extras"></span></button>
         <button class="setup-nav-item" data-tab="remote"><span class="setup-nav-ico">&#8644;</span><span class="setup-nav-label">Remote</span><span class="setup-nav-status" data-status-tab="remote"></span></button>
-        <button class="setup-nav-item" data-tab="print"><span class="setup-nav-ico">&#128424;</span><span class="setup-nav-label">Drucker</span></button>
+        <button class="setup-nav-item" data-tab="print"><span class="setup-nav-ico">&#128424;</span><span class="setup-nav-label">Printer</span></button>
         <div class="setup-nav-group-label">Accounts</div>
         <button class="setup-nav-item" data-tab="google"><span class="setup-nav-ico">&#71;</span><span class="setup-nav-label">Google</span><span class="setup-nav-status" data-status-tab="google"></span></button>
         <button class="setup-nav-item" data-tab="email"><span class="setup-nav-ico">&#9993;</span><span class="setup-nav-label">Email</span><span class="setup-nav-status" data-status-tab="email"></span></button>

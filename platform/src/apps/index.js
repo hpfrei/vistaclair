@@ -580,7 +580,7 @@ function init(options) {
   // until an app subscribes, so wiring it here costs nothing.
   require('./platform-sysmon').init({ appsDir: appManager.APPS_DIR, appManager, broadcaster });
 
-  // Local printing (ctx.print, Setup → Drucker): state file beside the other platform stores; CUPS is only asked on demand.
+  // Local printing (ctx.print, Setup → Printer): state file beside the other platform stores; CUPS is only asked on demand.
   require('./platform-print').init({ appsDir: appManager.APPS_DIR });
   // Printers of linked hosts (docs/print-fleet.md): advertised and reached over the peer link.
   try { require('./print-fleet').init(); } catch (err) { console.warn('[print-fleet] init failed:', err.message); }
@@ -1788,7 +1788,7 @@ async function handleMessage(ws, msg, bc) {
         break;
       }
 
-      // Setup → Drucker. Owner only; every reply is the whole panel state.
+      // Setup → Printer. Owner only; every reply is the whole panel state.
       case 'app:print:get':
       case 'app:print:save':
       case 'app:print:test':

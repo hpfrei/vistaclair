@@ -1,7 +1,8 @@
 # Fleet printing (`print-fleet.js`)
 
 Every host of a fleet — the master and each slave — registers its own CUPS
-printers (`docs/print.md`); the shared ones are advertised to every linked
+printers (`docs/print.md`); the shared ones (Setup → Printer, **Share with
+fleet**, on by default) are advertised to every linked
 host, and an app prints on any of them with `ctx.print.pdf({ printer: id })`.
 The host that owns the printer decides and keeps the job; the link only
 carries it. No new port: the peer channel and the slave's `/api/peer` routes,
