@@ -289,7 +289,10 @@
     "print": {
       "kind": "object",
       "keys": {
+        "cancel": "function",
+        "job": "function",
         "pdf": "function",
+        "printers": "function",
         "status": "function"
       }
     },

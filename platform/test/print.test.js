@@ -222,7 +222,7 @@ test('pdf: rejections never reach lp and never throw', async () => {
   assert.equal((await print.adminState()).usage.gymihorst, 0, 'a rejection costs no pages');
 });
 
-test('pdf: a printer CUPS no longer lists, and a disabled one, are refused', async () => {
+test('pdf: a printer CUPS no longer lists, and a disabled one with whenOffline reject, are refused', async () => {
   const h = harness();
   await enable(h);
   print._reset({ dir: h.dir, exec: (cmd, args) => (cmd === 'lpstat' && args[0] === '-p' ? { code: 1, stdout: fx('lpstat-p-d.none.stdout.txt'), stderr: fx('lpstat-p-d.none.stderr.txt') } : { code: 0, stdout: '', stderr: '' }) });
@@ -232,8 +232,8 @@ test('pdf: a printer CUPS no longer lists, and a disabled one, are refused', asy
 
   const h2 = harness({ pOut: `printer ${PRINTER} disabled since Thu Nov 19 19:16:02 2026 -\n\treason unknown\nno system default destination\n` });
   await enable(h2);
-  const r2 = await print.printPdf('gymihorst', { pdfBase64: b64(pdfWithPages(1)), title: 't' });
-  assert.equal(r2.ok, false); assert.match(r2.error, /disabled/);
+  const r2 = await print.printPdf('gymihorst', { pdfBase64: b64(pdfWithPages(1)), title: 't', whenOffline: 'reject' });
+  assert.equal(r2.ok, false); assert.match(r2.error, /disabled/); assert.equal(r2.code, 'printer-offline');
   assert.deepEqual(await print.status('gymihorst'), { available: true, printer: PRINTER, online: false, pagesLeftToday: 60 });
   assert.equal(h2.lpCalls().length, 0);
 });
@@ -268,8 +268,8 @@ test('settings: persisted across a reload, validated, enabling needs a printer',
   await enable(h, { dailyPageCap: 12, allowedApps: ['gymihorst', 'kids'] });
   print._reset({ dir: h.dir, exec: () => ({ code: 0, stdout: '', stderr: '' }) }); // "restart"
   const s = (await print.adminState()).settings;
-  assert.deepEqual(s, { enabled: true, printer: PRINTER, allowedApps: ['gymihorst', 'kids'], dailyPageCap: 12, duplex: false });
-  assert.deepEqual(print.DEFAULT_SETTINGS, { enabled: false, printer: null, allowedApps: ['gymihorst'], dailyPageCap: 60, duplex: false });
+  assert.deepEqual(s, { enabled: true, printer: PRINTER, printers: [{ name: PRINTER, shared: true }], allowedApps: ['gymihorst', 'kids'], dailyPageCap: 12, duplex: false, queueKeepHours: 24 });
+  assert.deepEqual(print.DEFAULT_SETTINGS, { enabled: false, printer: null, printers: [], allowedApps: ['gymihorst'], dailyPageCap: 60, duplex: false, queueKeepHours: 24 });
 });
 
 test('status: available only when enabled + listed + this app allowed', async () => {
@@ -295,11 +295,11 @@ test('admin state: job status comes from lpstat -o / -W completed', async () => 
   const h = harness({ active: 'EPSON_ET_8500_Series-42  hp  1024   Thu Nov 19 19:16:02 2026\n' });
   await enable(h);
   await print.printPdf('gymihorst', { pdfBase64: b64(pdfWithPages(1)), title: 't' });
-  assert.equal((await print.adminState()).jobs[0].status, 'active');
+  assert.equal((await print.adminState()).jobs[0].status, 'printing');
   const h2 = harness({ completed: 'EPSON_ET_8500_Series-42  hp  1024   Thu Nov 19 19:16:02 2026\n' });
   await enable(h2);
   await print.printPdf('gymihorst', { pdfBase64: b64(pdfWithPages(1)), title: 't' });
-  assert.equal((await print.adminState()).jobs[0].status, 'completed');
+  assert.equal((await print.adminState()).jobs[0].status, 'done');
 });
 
 test('the job log keeps the last 200, the panel shows 20', async () => {
@@ -318,7 +318,7 @@ test('ctx.print: the caller is the app, never a parameter', async () => {
   await enable(h);
   const ctx = capabilities.buildCtx({ name: 'gymihorst', dir: __dirname, manifest: {} });
   const other = capabilities.buildCtx({ name: 'other', dir: __dirname, manifest: {} });
-  assert.deepEqual(Object.keys(ctx.print).sort(), ['pdf', 'status']);
+  assert.deepEqual(Object.keys(ctx.print).sort(), ['cancel', 'job', 'pdf', 'printers', 'status']);
   assert.equal((await ctx.print.status()).available, true);
   assert.equal((await other.print.status()).available, false);
   const r = await other.print.pdf({ pdfBase64: b64(pdfWithPages(1)), title: 't', app: 'gymihorst', appName: 'gymihorst' });
@@ -336,10 +336,27 @@ test('bridge: print.status / print.pdf resolve to the same engine with app.name'
   assert.equal((await pdf({ name: 'gymihorst' }, { pdfBase64: b64(pdfWithPages(1)), title: 't' }, {})).ok, true);
 });
 
+test('bridge: print.printers / print.job / print.cancel are the caller\'s own', async () => {
+  const h = harness({ pOut: `printer ${PRINTER} disabled since Thu Nov 19 19:16:02 2026 -\n\treason unknown\n` });
+  await enable(h);
+  const printers = await capabilities.dispatch('print.printers')({ name: 'gymihorst' }, {}, {});
+  assert.deepEqual(printers.map((p) => [p.id, p.local, p.default, p.online]), [[`master:${PRINTER}`, true, true, false]]);
+  assert.deepEqual(await capabilities.dispatch('print.printers')({ name: 'x' }, {}, {}), []);
+  const r = await capabilities.dispatch('print.pdf')({ name: 'gymihorst' }, { pdfBase64: b64(pdfWithPages(1)), title: 't' }, {});
+  assert.equal(r.status, 'queued');
+  const job = capabilities.dispatch('print.job');
+  const cancel = capabilities.dispatch('print.cancel');
+  assert.equal((await job({ name: 'x' }, { jobId: r.jobId, app: 'gymihorst' }, {})).code, 'unknown-job');
+  assert.equal((await job({ name: 'gymihorst' }, { jobId: r.jobId }, {})).status, 'queued');
+  assert.equal((await cancel({ name: 'x' }, { jobId: r.jobId }, {})).ok, false);
+  assert.equal((await cancel({ name: 'gymihorst' }, { jobId: r.jobId }, {})).status, 'cancelled');
+  assert.equal(h.lpCalls().length, 0);
+});
+
 test('the module is not in the standalone ctx, and owner methods are not app-facing', () => {
   const ctx = capabilities.buildCtx({ name: 'a', dir: __dirname, manifest: {} });
-  for (const m of ['adminState', 'saveSettings', 'testPage', 'settings', 'printers', 'jobs']) assert.equal(ctx.print[m], undefined);
+  for (const m of ['adminState', 'saveSettings', 'testPage', 'settings', 'jobs', 'retryJob', 'cancelJob', 'acceptFromPeer']) assert.equal(ctx.print[m], undefined);
   const cap = capabilities.all().find((c) => c.key === 'print');
-  assert.deepEqual(cap.methods, ['print.status', 'print.pdf']);
+  assert.deepEqual(cap.methods, ['print.status', 'print.printers', 'print.pdf', 'print.job', 'print.cancel']);
   assert.equal(cap.visibility.standalone, false);
 });

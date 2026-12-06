@@ -274,13 +274,22 @@ function isFleetFrame(data) {
   return buf.length > FR_PREFIX.length && buf.subarray(0, FR_PREFIX.length).equals(FR_PREFIX);
 }
 
-// Slave → master requests (`fr:req { id, op, args }`, the up direction of the
-// fleet data publish, fleet-data-up.js): one handler answers them as
+// Slave → master requests (`fr:req { id, op, args }`): the up direction of the
+// fleet data publish (fleet-data-up.js, ops `fd.*`) and fleet printing
+// (print-fleet.js, ops `pr.*`). A handler registers for an op prefix (the
+// longest match wins, '' is the fallback) and is answered as
 // `fr:reply { id, ok, result | error: { code, message } }` on the same socket.
-let slaveRequestHandler = null;
-function onSlaveRequest(fn) {
-  slaveRequestHandler = fn;
-  return () => { if (slaveRequestHandler === fn) slaveRequestHandler = null; };
+const slaveRequestHandlers = new Map();   // op prefix → fn(peerName, op, args)
+function onSlaveRequest(fn, { prefix = '' } = {}) {
+  slaveRequestHandlers.set(prefix, fn);
+  return () => { if (slaveRequestHandlers.get(prefix) === fn) slaveRequestHandlers.delete(prefix); };
+}
+function slaveRequestHandlerFor(op) {
+  let best = null;
+  for (const [prefix, fn] of slaveRequestHandlers) {
+    if (op.startsWith(prefix) && (!best || prefix.length > best.prefix.length)) best = { prefix, fn };
+  }
+  return best ? best.fn : null;
 }
 function answerSlaveRequest(c, msg) {
   if (typeof msg.id !== 'string' || msg.id.length > 64 || typeof msg.op !== 'string' || msg.op.length > 64) return;
@@ -291,9 +300,10 @@ function answerSlaveRequest(c, msg) {
       : raw;
     try { c.ws?.send(out); } catch {}
   };
-  if (!slaveRequestHandler) return reply({ ok: false, error: { code: 'no-handler', message: 'the master does not serve this request (update vc there)' } });
+  const handler = slaveRequestHandlerFor(msg.op);
+  if (!handler) return reply({ ok: false, error: { code: 'no-handler', message: 'the master does not serve this request (update vc there)' } });
   Promise.resolve()
-    .then(() => slaveRequestHandler(c.peer.name, msg.op, msg.args && typeof msg.args === 'object' ? msg.args : {}))
+    .then(() => handler(c.peer.name, msg.op, msg.args && typeof msg.args === 'object' ? msg.args : {}))
     .then((result) => reply({ ok: true, result: result ?? null }))
     .catch((err) => reply({ ok: false, error: { code: typeof err?.code === 'string' ? err.code.slice(0, 40) : 'error', message: String(err?.message || err).slice(0, 2000) } }));
 }
@@ -452,8 +462,16 @@ function applySnapshot(c, snap) {
     // failed measure) keeps the last ones; an offline slave keeps them too.
     specs: hostSpecs.clean(snap.specs) || c.snapshot?.specs || null,
   };
+  // Shared printers (print-fleet.js cleans them): listeners get the raw snapshot.
+  for (const fn of snapshotListeners) {
+    try { fn(c.peer.name, snap); } catch (err) { console.warn('[peer-channel] snapshot listener error:', err.message); }
+  }
   broadcastFleetState();
 }
+
+// fn(peerName, snapshot) for every hello / status a slave sends. Returns unsubscribe.
+const snapshotListeners = new Set();
+function onSnapshot(fn) { snapshotListeners.add(fn); return () => snapshotListeners.delete(fn); }
 
 function handleSlaveMessage(c, msg) {
   const peer = c.peer.name;
@@ -718,7 +736,18 @@ async function slaveSnapshot(t) {
   // are read fresh with each snapshot.
   let specs = null;
   try { specs = await hostSpecs.get(); } catch {}
-  return { t, versions, deployed, apps, disabled, claude, specs };
+  // This host's shared printers (docs/print-fleet.md): name, online, state.
+  let printers = [];
+  try { printers = await require('./platform-print').advertised(); } catch {}
+  return { t, versions, deployed, apps, disabled, claude, specs, printers };
+}
+
+// Slave: send a fresh status snapshot now (a printer setting changed).
+function pushStatus() {
+  if (!slaveWs || slaveWs.readyState !== 1) return false;
+  const ws = slaveWs;
+  slaveSnapshot('status').then((snap) => { if (slaveWs === ws) slaveSend(snap); }).catch(() => {});
+  return true;
 }
 
 // Daily spend/storage summary, per enabled app (summary-level only — the
@@ -915,6 +944,7 @@ module.exports = {
   remoteCommand, onRemoteFrame,
   onFleetFrame, sendFleetFrame, isConnected: (name) => !!conns.get(name)?.connected,
   onSlaveRequest, sendToSlave, askMaster, onMasterFrame, onMasterConnect, masterConnected,
+  onSnapshot, pushStatus,
   CHANNEL_PATH,
   // exported for tests
   allowMessage, makeRateWindow, cleanClaude, FRAME_CAP, RATE_MAX, RS_RATE_MAX,

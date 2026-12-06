@@ -582,6 +582,8 @@ function init(options) {
 
   // Local printing (ctx.print, Setup → Drucker): state file beside the other platform stores; CUPS is only asked on demand.
   require('./platform-print').init({ appsDir: appManager.APPS_DIR });
+  // Printers of linked hosts (docs/print-fleet.md): advertised and reached over the peer link.
+  try { require('./print-fleet').init(); } catch (err) { console.warn('[print-fleet] init failed:', err.message); }
 
   // --- Embeddings (shared local model: memory + apps via ctx.embed) ---
   embeddings.init(appManager.APPS_DIR);
@@ -1789,7 +1791,9 @@ async function handleMessage(ws, msg, bc) {
       // Setup → Drucker. Owner only; every reply is the whole panel state.
       case 'app:print:get':
       case 'app:print:save':
-      case 'app:print:test': {
+      case 'app:print:test':
+      case 'app:print:retry':
+      case 'app:print:cancel': {
         const print = require('./platform-print');
         const reply = (extra) => print.adminState().then(
           (state) => send({ type: 'app:print:state', state, ...extra }),
@@ -1801,6 +1805,12 @@ async function handleMessage(ws, msg, bc) {
           if (msg.type === 'app:print:save') {
             await print.saveSettings(msg.settings || {});
             await reply({ notice: 'Saved.' });
+          } else if (msg.type === 'app:print:retry') {
+            const r = await print.retryJob(String(msg.id || ''));
+            await reply(r.ok ? { notice: r.status === 'queued' ? 'Queued again.' : 'Sent again.' } : { error: r.error });
+          } else if (msg.type === 'app:print:cancel') {
+            const r = await print.cancelJob(String(msg.id || ''));
+            await reply(r.ok ? { notice: 'Cancelled.' } : { error: r.error });
           } else {
             const r = await print.testPage();
             await reply(r.ok ? { notice: `Test page sent${r.jobId ? ' (' + r.jobId + ')' : ''}.` } : { error: r.error });
@@ -2813,6 +2823,8 @@ async function shutdown() {
   try { require('./fleet-data-up').shutdown(); } catch {}
   try { require('./fleet-remote-host').shutdown(); } catch {}
   try { require('./fleet-remote').shutdown(); } catch {}
+  try { require('./print-fleet').shutdown(); } catch {}
+  try { require('./platform-print').shutdown(); } catch {}
   platformCron.shutdown();
   require('./platform-login').shutdown();
   require('./platform-sysmon').shutdown();
