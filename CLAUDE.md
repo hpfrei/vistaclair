@@ -19,6 +19,7 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `docs/session-limits.md` | `src/session-prefs.js`: the session settings (`prefs:sessions:*`), "done needs verified" in `report()`, the choice at a second start, `persistFolderTotals()` |
 | `docs/session-retention.md` | `src/session-prune.js`: pruning session folders by age (`pruneImagesDays`, `pruneFolderDays`), what is never pruned, `GET /api/sessions/prune-preview` |
 | `docs/voice-middleman.md` | the voice middleman (`src/voice/`, `src/ws/voice-handler.js`, `public/voice-panel.js`): the 🎧 toggle on an Agent SDK toolbar, the engine's triggers and code-enforced rules, the heartbeat, `voice:*` messages, `POST /api/voice/utterance` |
+| `docs/voice-clients.md` | the voice middleman's typed input (`voice:text`, a text body on `POST /api/voice/utterance`), the client interface `{ id, deliver }`, text mode and `onTextOut`, `ctx.voice` |
 | `docs/inspector-tts.md` | `src/inspector-tts.js`, `src/ws/inspector-tts-handler.js`, `public/inspector-tts.js`, the ctx member `recordTts`: the Inspector's Speech (TTS) log: entries, audio files, keep time (`inspectorTtsKeepHours`), pruning, the `inspector:tts` message, `GET /api/inspector/tts/:id/audio` |
 | `docs/session-tools.md` | `src/session-tools.js`: the `tools/` folder of a session, the helper-tools block in the start prompts, the worker card's tool rule, the idle time `list_workers` shows |
 | `docs/session-measures.md` | `bin/session-baseline.js`: the measures of an orchestration run or app: cost, peak context, restart bytes |

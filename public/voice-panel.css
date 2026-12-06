@@ -39,6 +39,9 @@
 .vp-mic:disabled { cursor: default; opacity: .75; }
 .vp-hb-strip { display: none; color: var(--text-dim); font-size: 12px; }
 .vp-note { color: var(--text-dim); font-size: 12px; }
+.vp-text { display: flex; gap: 6px; margin: 0; }
+.vp-text-in { flex: 1; min-width: 0; padding: 8px; font-size: 14px; }
+.vp-text-send { padding: 8px 12px; }
 
 .vp-speaker { display: flex; align-items: center; gap: 8px; }
 .vp-speak-text { flex: 1; color: var(--text-dim); }

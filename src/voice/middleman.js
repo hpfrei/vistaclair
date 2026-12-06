@@ -22,7 +22,10 @@
 //     default, asked for with speech tags (allow-list, stripped everywhere the panel can see, never split across chunks);
 //   - the input carries the time (now, clock times, turn_running_s, state_since_s, owner_waiting_s);
 //   - the questions to the session (src/voice/ask-orch.js): wrapped, queued, never cutting in;
-//     the answer ("Voice: ...") is an `orch-answer` trigger that may only say.
+//     the answer ("Voice: ...") is an `orch-answer` trigger that may only say;
+//   - the voice client is an interface { id, deliver(message) } (a dashboard socket is one implementation);
+//     typed text is an utterance without transcription; with voice on and no client connected the engine
+//     runs in text mode: no TTS, the lines answering the owner go once to the one onTextOut consumer.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -37,6 +40,10 @@ const HINT = '\n\n[voice] The owner is on voice: one question at a time, few sho
 const LANE_MAX = 100;
 const SAY_MAX = 600;
 const SEND_MAX = 4000;
+const TEXT_MAX = 4000;              // a typed utterance
+const ASK_TEXT_MAX = 2000;          // a question template in text mode
+const CLIENT_ID_RE = /^[A-Za-z0-9._:-]{1,100}$/;
+const VIA_RE = /^[a-z0-9-]{1,32}$/;
 const CHUNK_MAX = 300;
 const STILL_MS = 180 * 1000;        // "still working on X", by template
 const TICKET_WAIT_MS = 30 * 1000;   // an earlier utterance still being transcribed holds the queue this long
@@ -60,6 +67,11 @@ const OWNER_TRIGGERS = new Set(['utterance']);
 const FREE_ACTIONS = new Set(['say', 'nothing']);
 const OWNER_ACTIONS = new Set(['send', 'interrupt', 'pause_run', 'answer', 'clarify', 'ask_orch']);
 const isAllowed = (trigger, type) => FREE_ACTIONS.has(type) || (OWNER_TRIGGERS.has(trigger) && OWNER_ACTIONS.has(type));
+
+// Text mode (voice on, no client connected): what each trigger's spoken line becomes for the onTextOut consumer.
+// The lines that answer the owner are emitted; heartbeat / "still working" / audio-on lines go to the lane only.
+const TEXT_OUT = { utterance: 'say', 'turn-end': 'say', 'orch-answer': 'say', fast: 'say', budget: 'say', ask: 'ask' };
+const textOutKind = (trigger) => TEXT_OUT[trigger] || null;
 
 // The speech tags the voice may perform (xAI native, as documented in platform/src/apps/media/speech-tags.js, docs/models.md
 // "Speech tags", the ai.tts section of _api-reference.md). Code removes any other tag before the text goes to speech.
@@ -464,6 +476,9 @@ function createMiddleman(opts = {}) {
   const sessions = new Map();          // sessId → A
   const memberIndex = new Map();       // member sessId → Set of attached sessIds
   const watched = new WeakSet();
+  const wsClients = new WeakMap();     // dashboard socket → its client { id, deliver, ws }
+  const externals = new Map();         // id → a client registered through the API (attach / on)
+  let textOutFn = null;                // the one onTextOut consumer
   let stateTimer = null;
   let interval = null;
   let closed = false;
@@ -489,12 +504,45 @@ function createMiddleman(opts = {}) {
     sessions.set(sessId, newRecord(sessId, saved));
   }
 
-  // ----- sockets and messages out -----
+  // ----- clients and messages out -----
+
+  // A voice client is { id, deliver(message) }: it receives what a dashboard socket receives (voice:state as seen
+  // by it, voice:say, voice:tick, voice:flush, voice:lane, voice:error). A socket is wrapped once (WeakMap) and is
+  // gone when it closes; an API client stays until detach().
+  function wsClient(ws) {
+    let c = wsClients.get(ws);
+    if (!c) {
+      c = { id: `ws:${shortId()}`, ws, deliver: (obj) => sendRaw(ws, obj) };
+      wsClients.set(ws, c);
+    }
+    return c;
+  }
+
+  // A socket, a client wrapper or an API client → the client (null for none). Throws on a malformed API client.
+  function asClient(x) {
+    if (x == null) return null;
+    if (wsClients.has(x)) return wsClients.get(x);
+    if (typeof x.deliver === 'function' && !x.ws) {
+      if (typeof x.id !== 'string' || !CLIENT_ID_RE.test(x.id) || x.id.startsWith('ws:')) throw Object.assign(new Error('a voice client needs an id ([A-Za-z0-9._:-], at most 100, not starting "ws:")'), { status: 400 });
+      return x;
+    }
+    if (x.ws && typeof x.deliver === 'function') return x;
+    if (typeof x.send === 'function') return wsClient(x);
+    throw Object.assign(new Error('a voice client is { id, deliver(message) }'), { status: 400 });
+  }
+
+  const isOpen = (c) => !!c && (c.ws ? c.ws.readyState === OPEN : externals.get(c.id) === c);
+  const deliverTo = (c, obj) => {
+    if (!c) return;
+    try { c.deliver(obj); } catch (e) { log(`client ${c.id}: ${e.message}`); }
+  };
 
   const liveClient = (A) => {
-    if (A.client && A.client.readyState !== OPEN) A.client = null;
+    if (A.client && !isOpen(A.client)) A.client = null;
     return A.client;
   };
+  // Voice on and nobody to hear it: text mode (no TTS, the onTextOut consumer gets the lines).
+  const modeOf = (A) => (!A.on ? 'off' : liveClient(A) ? 'audio' : 'text');
 
   function available() {
     let s = null;
@@ -514,10 +562,11 @@ function createMiddleman(opts = {}) {
     return A.lastFeedbackAt + sec * 1000;
   }
 
-  function sessionView(A, ws) {
-    const client = A.client && A.client.readyState === OPEN ? (A.client === ws ? 'you' : 'other') : 'none';
+  function sessionView(A, viewer) {
+    const live = liveClient(A);
+    const client = live ? (live === viewer ? 'you' : 'other') : 'none';
     return {
-      sessId: A.sessId, tabId: A.tabId, runId: A.runId, on: A.on, client, gen: A.gen,
+      sessId: A.sessId, tabId: A.tabId, runId: A.runId, on: A.on, client, mode: modeOf(A), gen: A.gen,
       lane: A.lane.slice(-LANE_MAX),
       heartbeat: { everySec: hbSec(), nextAt: nextAt(A), unchanged: A.unchanged },
       pendingAsk: pendingAskView(A),
@@ -526,21 +575,25 @@ function createMiddleman(opts = {}) {
     };
   }
 
-  function stateMessage(ws) {
+  // `viewer`: a socket or a client (its sessions say client 'you'), or nothing.
+  function stateMessage(viewer) {
     const av = available();
+    let c = null;
+    try { c = asClient(viewer); } catch { c = null; }
     return {
       type: 'voice:state', available: av.available, ...(av.reason ? { reason: av.reason } : {}),
       settings: { heartbeatSec: hbSec(), questionGapMin: gapMin() },
-      sessions: [...sessions.values()].map(A => sessionView(A, ws)),
+      sessions: [...sessions.values()].map(A => sessionView(A, c)),
     };
   }
 
-  const sendState = (ws) => sendRaw(ws, stateMessage(ws));
+  const sendState = (viewer) => { const c = asClient(viewer); deliverTo(c, stateMessage(c)); };
 
   function broadcastState() {
     if (stateTimer) { clearTimeout(stateTimer); stateTimer = null; }
     if (closed) return;
     for (const ws of sockets()) sendState(ws);
+    for (const c of externals.values()) sendState(c);
   }
 
   function scheduleState() {
@@ -555,11 +608,13 @@ function createMiddleman(opts = {}) {
     A.lane.push(entry);
     if (A.lane.length > LANE_MAX) A.lane.splice(0, A.lane.length - LANE_MAX);
     try { broadcaster.broadcast({ type: 'voice:lane', sessId: A.sessId, entry }); } catch {}
+    // an API client gets the lane of the session it is the client of (a socket has it from the broadcast)
+    if (A.client && !A.client.ws && isOpen(A.client)) deliverTo(A.client, { type: 'voice:lane', sessId: A.sessId, entry });
     persist();
     return entry;
   }
 
-  const toClient = (A, obj) => { const c = liveClient(A); if (c) sendRaw(c, obj); return !!c; };
+  const toClient = (A, obj) => { const c = liveClient(A); if (c) deliverTo(c, obj); return !!c; };
 
   // ----- members, documents, state -----
 
@@ -738,7 +793,7 @@ function createMiddleman(opts = {}) {
     if (item.template) {
       const gen = item.atDequeueGen ? A.gen : item.gen;
       if (gen !== A.gen) { addLane(A, 'dropped', clip(item.template, 120), { ref: item.ref }); return; }
-      if (await speakText(A, item.template, { gen, epoch: item.epoch, ref: item.ref })) pushLog(A, item.kind, null, [{ type: 'say', text: item.template }]);
+      if (await speakText(A, item.template, { gen, epoch: item.epoch, ref: item.ref, out: textOutKind(item.kind) })) pushLog(A, item.kind, null, [{ type: 'say', text: item.template }]);
       return;
     }
     // A non-owner item the owner has since talked over: no model call for it.
@@ -808,7 +863,7 @@ function createMiddleman(opts = {}) {
     } catch (e) {
       if (isSpendRefusal(e)) return budgetReached(A, e);
       addLane(A, 'note', `decide failed: ${clip(e.message, 200)}`);
-      if (item.owner && A.on && item.epoch === A.epoch && item.gen === A.gen && await speakText(A, T.failed(), { gen: item.gen, epoch: item.epoch })) did.push({ type: 'say', text: T.failed() });
+      if (item.owner && A.on && item.epoch === A.epoch && item.gen === A.gen && await speakText(A, T.failed(), { gen: item.gen, epoch: item.epoch, out: textOutKind(item.kind) })) did.push({ type: 'say', text: T.failed() });
       return;
     }
     const decideMs = now() - t0;
@@ -847,7 +902,7 @@ function createMiddleman(opts = {}) {
           if (item.kind === 'heartbeat') toClient(A, { type: 'voice:tick', sessId: A.sessId });
           return;
         }
-        if (await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs })) done('say', stripTags(action.text));
+        if (await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs, out: textOutKind(item.kind) })) done('say', stripTags(action.text));
         return;
       case 'clarify':
         if (speechStale) { addLane(A, 'dropped', clip(stripTags(action.text), 120)); return; }
@@ -859,7 +914,7 @@ function createMiddleman(opts = {}) {
           scheduleState();
           done('clarify', plain);
         }
-        await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs, quiet: true, noLane: true });
+        await speakText(A, action.text, { gen: item.gen, epoch: item.epoch, decideMs, quiet: true, noLane: true, out: 'clarify' });
         return;
       case 'send': if (sendToSession(A, action.text, { decideMs })) done('send', action.text); return;
       case 'interrupt': if (interruptSession(A, 'model')) done('interrupt'); return;
@@ -976,7 +1031,7 @@ function createMiddleman(opts = {}) {
 
   // ----- speaking -----
 
-  const say = (A, text, item) => speakText(A, text, { gen: item.gen, epoch: item.epoch });
+  const say = (A, text, item) => speakText(A, text, { gen: item.gen, epoch: item.epoch, out: textOutKind(item.kind) });
 
   // One retry after `retryMs` for a failure that is not a spend refusal (a network error); a refusal is never retried.
   // The voice is the platform TTS default (Setup → AI Config); `tags: true` makes the platform perform the speech tags
@@ -994,12 +1049,20 @@ function createMiddleman(opts = {}) {
   // it is ready. Stops at once when the speech went stale (barge-in, a new
   // utterance, stop, off). `text` may carry speech tags: only the allowed ones reach the voice;
   // everything the panel can see (lane, state, voice:say text) holds the text without tags.
-  async function speakText(A, text, { gen, epoch, ref, decideMs, quiet = false, noLane = false, force = false }) {
-    const live = () => A.on && epoch === A.epoch && gen === A.gen && !!liveClient(A);
+  // No client connected (text mode): no speech at all; `out` ('say' | 'clarify' | 'ask', or null for a line
+  // that answers nobody: heartbeat, "still working", audio on) decides whether the text goes to onTextOut.
+  async function speakText(A, text, { gen, epoch, ref, decideMs, quiet = false, noLane = false, force = false, out = null }) {
+    const current = () => A.on && epoch === A.epoch && gen === A.gen;
+    const live = () => current() && !!liveClient(A);
     const tagged = sanitizeTags(text);
     const body = clip(stripTags(tagged), SAY_MAX);
     if (!body) return false;
-    if (!force && !live()) { addLane(A, 'dropped', `${quiet ? '(not spoken) ' : ''}${clip(body, 120)}`, ref ? { ref } : {}); return false; }
+    if (!force && !current()) { addLane(A, 'dropped', `${quiet ? '(not spoken) ' : ''}${clip(body, 120)}`, ref ? { ref } : {}); return false; }
+    if (!liveClient(A)) {
+      // a question template is code's own text: its brackets are not speech tags
+      const plain = out === 'ask' ? clip(text, ASK_TEXT_MAX) : body;
+      return textOut(A, plain, { out, ref, decideMs, noLane });
+    }
     const svc = services();
     if (!svc || typeof svc.speak !== 'function') { addLane(A, 'dropped', `(no speech service) ${clip(body, 120)}`); return false; }
     const chunks = splitSentences(tagged);
@@ -1026,12 +1089,28 @@ function createMiddleman(opts = {}) {
     return sent > 0;
   }
 
+  // Text mode: the line goes once to the onTextOut consumer when it answers the owner (`out`), else to the lane only.
+  function textOut(A, text, { out, ref, decideMs, noLane }) {
+    const fn = out ? textOutFn : null;
+    if (!noLane) addLane(A, 'said', text, { mode: 'text', ...(fn ? { forwarded: true } : {}), ...(decideMs != null ? { ms: { decide: decideMs } } : {}), ...(ref ? { ref } : {}) });
+    if (fn) {
+      const msg = { sessId: A.sessId, tabId: A.tabId, kind: out, text, ...(out === 'ask' && ref ? { askId: ref } : {}), at: now() };
+      try {
+        const r = fn(msg);
+        if (r?.catch) r.catch((e) => log(`onTextOut: ${e.message}`));
+      } catch (e) { log(`onTextOut: ${e.message}`); }
+    }
+    if (out) { A.lastFeedbackAt = now(); A.waitingSince = null; }
+    scheduleState();
+    return true;
+  }
+
   // A refusal of the spend policy from any service: said once, noted, audio off.
   async function budgetReached(A, e) {
     if (A.budgetSaid) return;
     A.budgetSaid = true;
     addLane(A, 'note', `Voice budget reached (${clip(e?.message, 120)})`);
-    try { await speakText(A, T.budget(), { gen: A.gen, epoch: A.epoch, force: true }); } catch {}
+    try { await speakText(A, T.budget(), { gen: A.gen, epoch: A.epoch, force: true, out: 'say' }); } catch {}
     turnOff(A.sessId, 'budget');
   }
 
@@ -1075,14 +1154,34 @@ function createMiddleman(opts = {}) {
     const sttMs = now() - t0;
     if (!A.on) { A.waiting.delete(ticket); throw Object.assign(new Error('voice is off for this session'), { status: 409 }); }
     text = String(text || '').trim();
-    const id = shortId();
     if (!text) {
       A.waiting.delete(ticket);
       addLane(A, 'note', '(nothing heard)', { ms: { stt: sttMs } });
       pump(A);
-      return { id, text: '', fast: null };
+      return { id: shortId(), text: '', fast: null };
     }
-    addLane(A, 'heard', text, { ms: { stt: sttMs }, ref: id });
+    return heard(A, text, ticket, { ms: { stt: sttMs } });
+  }
+
+  // The owner's typed words: the utterance path without transcription (the same fast paths, the same
+  // authority, the same auto-send); the lane marks them typed. Throws an Error with .status.
+  async function typed({ sessId, text, via }) {
+    const A = sessions.get(String(sessId || ''));
+    if (!A?.on) throw Object.assign(new Error('voice is off for this session'), { status: 409 });
+    if (typeof text !== 'string') throw Object.assign(new Error('text must be a string'), { status: 400 });
+    const t = text.trim();
+    if (!t) throw Object.assign(new Error('the text is empty'), { status: 400 });
+    if (t.length > TEXT_MAX) throw Object.assign(new Error(`the text is too long (max ${TEXT_MAX} characters)`), { status: 413 });
+    const v = typeof via === 'string' && VIA_RE.test(via) ? via : 'api';
+    const ticket = ++A.ticket;
+    A.waiting.set(ticket, now());
+    return heard(A, t, ticket, { typed: true, via: v });
+  }
+
+  // A heard (transcribed or typed) text holding ticket `ticket`: the fast path or the inbox.
+  function heard(A, text, ticket, extra) {
+    const id = shortId();
+    addLane(A, 'heard', text, { ...extra, ref: id });
     A.lastFeedbackAt = now();
     const fast = fastPath(text);
     if (fast) {
@@ -1132,36 +1231,93 @@ function createMiddleman(opts = {}) {
     return null;
   }
 
-  function turnOn(sessId, ws) {
+  // A client (a socket or an API client) becomes the session's voice client; the one before it is replaced.
+  function setClient(A, c) {
+    if (!c) return;
+    if (!c.ws) externals.set(c.id, c);
+    else trackSocket(c.ws);
+    A.client = c;
+  }
+
+  // Voice on, the sender (a socket, an API client, or null: text mode) the voice client. Already on: the
+  // sender takes the audio over (a reload, a second window); null keeps the client there is.
+  // → { ok: true, mode } | { ok: false, error } (the error also goes to the sender as voice:error).
+  function on(sessId, x) {
     sessId = String(sessId || '');
+    const c = asClient(x);
     const av = available();
-    if (!av.available) { sendState(ws); return false; }
+    if (!av.available) { if (c) sendState(c); return { ok: false, error: av.reason }; }
     let A = sessions.get(sessId);
     if (A?.on) {
-      // Already on: this window takes the audio over (a reload, a second window).
-      A.client = ws;
-      trackSocket(ws);
+      setClient(A, c);
       broadcastState();
-      return true;
+      return { ok: true, mode: modeOf(A) };
     }
     const why = refusal(sessId);
-    if (why) { sendRaw(ws, { type: 'voice:error', sessId, error: why }); sendState(ws); return false; }
+    if (why) { if (c) { deliverTo(c, { type: 'voice:error', sessId, error: why }); sendState(c); } return { ok: false, error: why }; }
     const s = sessionOf(sessId);
     const st = s.getSettings?.()?.orchestration;
     if (!A) { A = newRecord(sessId); sessions.set(sessId, A); }
     if (!A.on) A.memo = '';     // a new audio-on after an off starts without the old note
     Object.assign(A, { on: true, offAt: null, tabId: s.tabId || null, runId: st?.role === 'orchestrator' ? st.runId || null : null,
-      client: ws, budgetSaid: false, waitingSince: null, unchanged: 0, stopAt: 0, lastFeedbackAt: now(), lastStillAt: now(), wasBusy: true });
+      client: null, budgetSaid: false, waitingSince: null, unchanged: 0, stopAt: 0, lastFeedbackAt: now(), lastStillAt: now(), wasBusy: true });
     A.epoch++; A.gen++;
     for (const m of [...A.members.keys()]) window_.drop(m);
     refreshMembers(A);
     A.lastFp = fingerprint(A);
-    trackSocket(ws);
-    addLane(A, 'note', 'audio on');
+    setClient(A, c);
+    addLane(A, 'note', c ? 'audio on' : 'voice on (text mode)');
     persist();
     broadcastState();
     enqueue(A, { kind: 'audio-on', owner: false, template: audioOnLine(A), atDequeueGen: true });
-    return true;
+    return { ok: true, mode: modeOf(A) };
+  }
+
+  // The dashboard's voice:on: true when on.
+  const turnOn = (sessId, ws) => on(sessId, ws).ok;
+
+  // Take over the audio of a session that is on (as voice:on on a session already on). Nothing is replayed:
+  // speech resumes with the next line.
+  function attach(sessId, x) {
+    const c = asClient(x);
+    if (!c) throw Object.assign(new Error('attach needs a client { id, deliver(message) }'), { status: 400 });
+    const A = sessions.get(String(sessId || ''));
+    if (!A?.on) {
+      const error = 'voice is off for this session';
+      deliverTo(c, { type: 'voice:error', sessId: String(sessId || ''), error });
+      return { ok: false, error };
+    }
+    setClient(A, c);
+    broadcastState();
+    return { ok: true, mode: modeOf(A) };
+  }
+
+  // The client leaves every session it is the client of (those go to text mode). → the sessIds it left.
+  function detach(clientId) {
+    const id = typeof clientId === 'string' ? clientId : clientId?.id;
+    const left = [];
+    for (const A of sessions.values()) if (A.client && A.client.id === id) { A.client = null; left.push(A.sessId); }
+    externals.delete(id);
+    if (left.length) scheduleState();
+    return left;
+  }
+
+  // The one consumer of the text-mode lines; a second registration replaces the first. → unsubscribe().
+  function onTextOut(fn) {
+    if (fn != null && typeof fn !== 'function') throw new TypeError('onTextOut takes a function');
+    textOutFn = fn || null;
+    const mine = textOutFn;
+    return () => { if (textOutFn === mine) textOutFn = null; };
+  }
+
+  // One session as seen from outside (no client is 'you').
+  function stateOf(sessId) {
+    const av = available();
+    const A = sessions.get(String(sessId || ''));
+    const base = { available: av.available, ...(av.reason ? { reason: av.reason } : {}) };
+    if (!A) return { ...base, sessId: String(sessId || ''), on: false, mode: 'off', clientId: null };
+    const live = liveClient(A);
+    return { ...base, ...sessionView(A, null), clientId: live ? live.id : null };
   }
 
   function turnOff(sessId, why = 'owner') {
@@ -1175,7 +1331,7 @@ function createMiddleman(opts = {}) {
     for (const m of [...A.members.keys()]) window_.drop(m);
     for (const set of memberIndex.values()) set.delete(A.sessId);
     A.members = new Map();
-    A.client = null;
+    A.client = null;     // an API client stays registered (it gets voice:state) until detach()
     addLane(A, 'note', why === 'owner' ? 'audio off' : `audio off (${why})`);
     persist();
     broadcastState();
@@ -1189,8 +1345,9 @@ function createMiddleman(opts = {}) {
   }
 
   function socketClosed(ws) {
+    const c = wsClients.get(ws);
     let changed = false;
-    for (const A of sessions.values()) if (A.client === ws) { A.client = null; changed = true; }
+    for (const A of sessions.values()) if (c && A.client === c) { A.client = null; changed = true; }
     if (changed) scheduleState();
   }
 
@@ -1279,19 +1436,33 @@ function createMiddleman(opts = {}) {
   // ----- lifecycle -----
 
   for (const A of sessions.values()) if (A.on) refreshMembers(A);
-  const detach = broadcaster?.onBroadcast ? broadcaster.onBroadcast(onBroadcast) : null;
+  const unlisten = broadcaster?.onBroadcast ? broadcaster.onBroadcast(onBroadcast) : null;
   if (timers) { interval = setInterval(() => tick(), 1000); interval.unref?.(); }
 
   function close() {
     closed = true;
     if (interval) clearInterval(interval);
     if (stateTimer) clearTimeout(stateTimer);
-    if (typeof detach === 'function') detach();
+    if (typeof unlisten === 'function') unlisten();
     store.flush();
   }
 
+  // The API other code (the platform, through ctx.voice; docs/voice-middleman.md "The API") uses.
+  const api = Object.freeze({
+    state: (sessId) => stateOf(sessId),
+    on: (sessId, client = null) => on(sessId, client),
+    attach: (sessId, client) => attach(sessId, client),
+    detach: (clientId) => detach(clientId),
+    off: (sessId) => ({ ok: turnOff(sessId, 'owner') }),
+    bargein: (sessId) => { bargeIn(sessId); },
+    text: (sessId, text, { via } = {}) => typed({ sessId, text, via }),
+    utterance: (sessId, buffer, mimeType, { language } = {}) => utterance({ sessId, buffer: Buffer.isBuffer(buffer) ? buffer : Buffer.alloc(0), mime: mimeType, language: typeof language === 'string' && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(language) ? language : '' }),
+    onTextOut: (fn) => onTextOut(fn),
+  });
+
   return {
-    available, stateMessage, sendState, broadcastState, turnOn, turnOff, bargeIn, utterance, trackSocket, socketClosed,
+    available, stateMessage, sendState, broadcastState, turnOn, turnOff, bargeIn, utterance, typed, trackSocket, socketClosed,
+    on, attach, detach, onTextOut, stateOf, api,
     onBroadcast, tick, close, flush: () => store.flush(), HINT, METER_KEY,
     // inspection (tests, the API)
     session: (sessId) => sessions.get(sessId) || null,

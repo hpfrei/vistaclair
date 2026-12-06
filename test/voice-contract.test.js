@@ -295,12 +295,13 @@ test('the chunks of one say, played by the panel queue, come out whole and in or
 // ---------- panel → engine ----------
 
 test('the messages the panel sends are the ones the engine\'s socket handler reads, with the fields it reads', async (t) => {
-  // What the panel's source sends: voice:get | voice:on | voice:off | voice:bargein, each with `sessId` only.
+  // What the panel's source sends: voice:get | voice:on | voice:off | voice:bargein with `sessId` only; voice:text with `sessId`, `text`.
   const sent = [...PANEL_SRC.matchAll(/send\(\{\s*type:\s*'(voice:[a-z]+)'([^}]*)\}\)/g)].map(m => ({ type: m[1], fields: [...m[2].matchAll(/(\w+):/g)].map(x => x[1]) }));
   const byType = Object.fromEntries(sent.map(s => [s.type, s.fields]));
-  assert.deepEqual(Object.keys(byType).sort(), ['voice:bargein', 'voice:get', 'voice:off', 'voice:on']);
+  assert.deepEqual(Object.keys(byType).sort(), ['voice:bargein', 'voice:get', 'voice:off', 'voice:on', 'voice:text']);
   assert.deepEqual(byType['voice:get'], []);
   for (const t of ['voice:on', 'voice:off', 'voice:bargein']) assert.deepEqual(byType[t], ['sessId'], t);
+  assert.deepEqual(byType['voice:text'], ['sessId', 'text']);
   assert.deepEqual(voiceHandler.PREFIXES, ['voice:']);
   assert.ok(PANEL_SRC.includes("registerModule?.('voice:'"), 'the panel registers for the prefix the handler serves');
 
