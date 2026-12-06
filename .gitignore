@@ -46,6 +46,7 @@ spend-ledger/*.json
 
 # Change requests between apps and the platform — runtime state
 change-requests.json
+change-requests-archive.jsonl
 app-deps.json
 peer-remote/
 

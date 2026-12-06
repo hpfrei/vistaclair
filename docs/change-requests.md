@@ -198,6 +198,22 @@ the outcome says so — with the restart note: the change takes effect at the ne
 control-room restart, which only the owner performs. `PLATFORM_GAPS.md` stays
 the path for a denial or a need outside the current task.
 
+**Retention.** `change-requests.json` keeps every open request and the 20
+(`KEEP_TERMINAL`) terminal ones that settled most recently, ranked by time
+(`settledAt`: `doneAt`, else `notOpenedAt`, `decidedAt`, `createdAt`), never by
+array position; `load()` puts the array in `createdAt` order whatever order the
+file has. A terminal record that falls out is appended to
+`<dataHome>/change-requests-archive.jsonl` (one JSON object per line,
+append-only) before it leaves the store, and a record that could not be
+archived stays. `status` and `wait` (and the routes' sender / target check)
+fall back to the archive by id through `lookup()`: the answer is the same as for
+a stored terminal request, read-only — an archived request is never re-opened,
+cancelled, delivered or listed. The archive keeps the newest 200
+(`ARCHIVE_KEEP`) by settled time and is rewritten once when an append passes
+that; a line that does not parse is skipped, so a record may also be seeded into
+the file by hand (`restored: true`, `restoredFrom` say so). It is read again
+when its size or mtime changes.
+
 Chains are bounded by the `changeRequestMaxDepth` platform setting (default 1,
 clamped 1..3): B may only ask C when the setting allows another hop, and an app
 already in the chain is refused as a cycle. One outgoing request per session,

@@ -12,6 +12,9 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = 'change-requests.json';
+// Terminal records the store pruned, one JSON object per line, append-only.
+// Read-only fallback for a lookup by id; see "Retention" in docs/change-requests.md.
+const ARCHIVE_FILE = 'change-requests-archive.jsonl';
 // The one reserved target name. `--to platform` never means an installed app.
 const PLATFORM = 'platform';
 // The pro repository's sessions. `tg-pro` is the Telegram control session
@@ -45,12 +48,17 @@ const OUTCOME_UNVERIFIED = 'unverified';
 // APP.md pre-flight chains a second session onto the first one's exit.
 let relaunchGraceMs = 2000;   // _internals.setRelaunchGraceMs: tests only
 const KEEP_TERMINAL = 20;
+// The archive keeps the newest ARCHIVE_KEEP records by settled time; older ones
+// are dropped when an append pushes it over (the file is rewritten once, then).
+const ARCHIVE_KEEP = 200;
 const DEPTH_MIN = 1;
 const DEPTH_MAX = 3;
 const PROMPT_MAX = 200000;
 
 let deps = {};
 let file = null;
+let archiveFile = null;
+let archiveCache = null; // { sig, byId: Map } of the archive file as last read
 let requests = [];
 const waiters = new Map(); // id -> Set<entry>, entry = { resolve, live }
 const heldTimers = new Map(); // id -> timer of an outcome held for a re-poll
@@ -61,6 +69,8 @@ const armedTabs = new Map(); // tabId -> { to, requestId }
 function init(options = {}) {
   deps = options;
   file = options.dataHome ? path.join(options.dataHome, FILE) : null;
+  archiveFile = options.dataHome ? path.join(options.dataHome, ARCHIVE_FILE) : null;
+  archiveCache = null;
   requests = [];
   waiters.clear();
   for (const t of heldTimers.values()) clearTimeout(t);
@@ -83,22 +93,92 @@ function load() {
   if (!file) return;
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (Array.isArray(raw?.requests)) requests = raw.requests;
+    // The array's order is the creation order, whatever order the file was
+    // written in (an older save() left it newest-first). Stable sort.
+    if (Array.isArray(raw?.requests)) requests = raw.requests.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   } catch {}
+}
+
+// When a terminal record settled: the time the pruning ranks by, never its
+// position in the array. `doneAt` is set by done / ended / cancelled, `notOpenedAt`
+// by a launch that never opened, `decidedAt` is the owner's deny.
+function settledAt(r) { return r.doneAt || r.notOpenedAt || r.decidedAt || r.createdAt || 0; }
+function bySettled(a, b) {
+  return settledAt(a) - settledAt(b) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
 }
 
 function save() {
   if (!file) return;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const keep = requests.filter((r) => !TERMINAL.has(r.state))
-      .concat(requests.filter((r) => TERMINAL.has(r.state)).slice(-KEEP_TERMINAL));
-    requests = keep;
+    // Keep every open record and the KEEP_TERMINAL most recently settled
+    // terminal ones; the rest go to the archive. Survivors keep their order.
+    const terminal = requests.filter((r) => TERMINAL.has(r.state));
+    if (terminal.length > KEEP_TERMINAL) {
+      const pruned = terminal.slice().sort(bySettled).slice(0, terminal.length - KEEP_TERMINAL);
+      if (!archive(pruned)) return;   // never drop a record that could not be archived
+      const gone = new Set(pruned);
+      requests = requests.filter((r) => !gone.has(r));
+    }
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ requests }, null, 2));
     fs.renameSync(tmp, file);
   } catch (err) {
     console.warn('[change-requests] save failed:', err.message);
+  }
+}
+
+// --- archive ---------------------------------------------------------------
+// Append-only JSONL next to the store. Records leave `change-requests.json` only
+// into it, and a lookup by id (lookup(), used by status / wait and the routes'
+// party check) falls back to it, read-only: an archived record is never
+// re-opened, delivered or mutated. Bounded to ARCHIVE_KEEP records.
+
+function archiveSig() {
+  try { const st = fs.statSync(archiveFile); return `${st.size}:${st.mtimeMs}`; } catch { return null; }
+}
+
+// id -> record, the later line of a repeated id wins. Re-read when the file changed.
+function archiveIndex() {
+  if (!archiveFile) return new Map();
+  const sig = archiveSig();
+  if (archiveCache && archiveCache.sig === sig) return archiveCache.byId;
+  const byId = new Map();
+  if (sig) {
+    let text = '';
+    try { text = fs.readFileSync(archiveFile, 'utf8'); } catch {}
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try { const r = JSON.parse(line); if (r && typeof r.id === 'string') byId.set(r.id, r); } catch {}
+    }
+  }
+  archiveCache = { sig, byId };
+  return byId;
+}
+
+// → true when every record is in the archive (or there is nowhere to archive to).
+function archive(records) {
+  if (!archiveFile || !records.length) return true;
+  try {
+    const have = archiveIndex();
+    const fresh = records.filter((r) => !have.has(r.id));
+    if (fresh.length) {
+      fs.mkdirSync(path.dirname(archiveFile), { recursive: true });
+      fs.appendFileSync(archiveFile, fresh.map((r) => JSON.stringify(r) + '\n').join(''));
+      archiveCache = null;
+      const all = archiveIndex();
+      if (all.size > ARCHIVE_KEEP) {
+        const kept = [...all.values()].sort(bySettled).slice(-ARCHIVE_KEEP);
+        const tmp = `${archiveFile}.tmp`;
+        fs.writeFileSync(tmp, kept.map((r) => JSON.stringify(r) + '\n').join(''));
+        fs.renameSync(tmp, archiveFile);
+        archiveCache = null;
+      }
+    }
+    return true;
+  } catch (err) {
+    console.warn('[change-requests] archive failed, nothing pruned:', err.message);
+    return false;
   }
 }
 
@@ -123,6 +203,9 @@ function markInterrupted() {
 // --- helpers -------------------------------------------------------------
 
 function byId(id) { return requests.find((r) => r.id === id) || null; }
+// byId, then the archive: a pruned terminal record, for READING only. Anything
+// that changes a request keeps using byId, so an archived one stays untouched.
+function lookup(id) { return byId(id) || (id ? archiveIndex().get(String(id)) || null : null); }
 function active() { return requests.filter((r) => !TERMINAL.has(r.state)); }
 function activeFrom(app) { return active().find((r) => r.from === app) || null; }
 function activeTo(app) { return active().filter((r) => r.to === app); }
@@ -1175,7 +1258,10 @@ function outcomeText(rec) {
 // a parked poll whose script died must not be counted as a delivery.
 function wait(id, timeoutMs, { onClose } = {}) {
   const rec = byId(id);
-  if (!rec) return Promise.resolve({ state: 'unknown' });
+  if (!rec) {
+    const old = lookup(id);   // pruned: settled long ago, answer from the archive
+    return Promise.resolve(old ? outcome(old) : { state: 'unknown' });
+  }
   rec.lastPollAt = Date.now();
   if (TERMINAL.has(rec.state)) {
     // This poll is what an outcome held for a re-poll was waiting for.
@@ -1208,7 +1294,10 @@ function wait(id, timeoutMs, { onClose } = {}) {
 function status(id) {
   ensureArmed();
   const rec = byId(id);
-  if (!rec) return { state: 'unknown' };
+  if (!rec) {
+    const old = lookup(id);
+    return old ? outcome(old) : { state: 'unknown' };
+  }
   if (rec.state === 'done' && rec.verified === false && !isPlatformTarget(rec)) {
     applyCheck(rec, verifyInterface(rec));
     if (rec.verified) { save(); broadcast(); }
@@ -1619,7 +1708,7 @@ module.exports = {
   onTabExit, targetPromptSection, platformTargetPromptSection, outcomeText, publicShape,
   SESSION_STAMPS: { app: STAMP_APP, request: STAMP_REQUEST, workspace: STAMP_WORKSPACE, workspaceDir: STAMP_WORKSPACE_DIR, remote: STAMP_REMOTE },
   _internals: {
-    byId, active, maxDepth, verifyInterface, deliver, snapshotCapability, documentsToken,
+    byId, lookup, active, maxDepth, verifyInterface, deliver, snapshotCapability, documentsToken,
     sectionText, readCapability, TERMINAL, REPOLL_GRACE_MS, DEPTH_MIN, DEPTH_MAX,
     PLATFORM, PRO_TAB, PRO_TAB_PREFIX, STAMP_APP, STAMP_REQUEST,
     get RELAUNCH_GRACE_MS() { return relaunchGraceMs; },
