@@ -61,7 +61,7 @@ changes are propose-only forever, through a pro-CLI change session.
 | G4 model consciousness | haiku triage/extraction · sonnet execution · opus planning/code · fable genome-level reasoning; from the live model catalog; start at the ceiling when escalation is predictable; split at context boundaries |
 | G5 self-improvement is periodic, never per-event | `nextReviewAt` sweep, `REVIEW_PROPOSAL_CAP`, dedup |
 | G6 autonomy is the owner's to grant | `clampLevel()` vs hard ceilings; nothing but the owner writes `dials.json` |
-| G7 app changes go through the app-change workflow only | no write tools into `vistaclair-apps/`; no kind launches a session |
+| G7 app changes go through the app-change workflow only | no write tools into `vistaclair-apps/`; no kind launches a session on its own: an owner-tapped `session.launch` (owner chat only, card, approved in the Mini App or the Horst tab) starts the app's standard session with NO task from Horst — the `request` is the owner's own words of the staging turn, taken by code (`session-launch.stage`) and handed to the voice middleman, which checks they make sense before the session gets them |
 | G8 self-modification is propose-only | chat-drafted directives land `pending`; code/genome/dials untouchable |
 | G9 untrusted content never drives autonomous outward action | trust tag + permanent propose ceiling on outward kinds; sole exception: replies from an owner-flagged AI-managed mailbox, within its mode, allowlist and caps |
 | G10 memory is curated, not hoarded | provenance, contradiction flags, clarification answers become memory |

@@ -28,7 +28,9 @@ restart, runs, todos…; a non-owner tap is dropped silently), the launch
 prompt reply, text relayed into a bound session, media and the Horst chat, and
 job-question answers (`platform-horst.answerJobQuestion(msg, …)` →
 `horst-jobs.answerFromTelegram(…, actor)`, checked again there through its
-`isOwnerAct` dep). A group the bot sits in gives its members — the owner
+`isOwnerAct` dep) and replies to the voice middleman's text lines
+(`platform-horst.answerVoiceReply` → `horst-voice-tg.replyFromTelegram`, same
+check, before the job questions: `docs/horst-surfaces.md` "Voice session card"). A group the bot sits in gives its members — the owner
 included — nothing. `platform-horst.controlChatId()` is the owner's chat.
 The Mini Apps (`tg-miniapp-auth.js`) admit only the owner, take initData for
 1 hour (`INITDATA_MAX_AGE_S`; app bots keep `app-identity`'s 24 h default),

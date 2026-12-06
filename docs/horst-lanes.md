@@ -146,6 +146,8 @@ Model, voice and size default to the configured media defaults
   ctx-only): Horst asks through the app's own tool, which stages the card.
   `peer.session.launch` asks the owner to run a session on a slave
   (`docs/remote-sessions.md`).
+- **session.launch: a card, owner chat only**: a voice session on an installed
+  app (`docs/horst-surfaces.md` "Voice session card"); ceiling-pinned.
 
 ## Not built
 

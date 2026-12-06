@@ -262,3 +262,19 @@ test('cli.edit answers with the tab, or with an error when the owner declined', 
   assert.deepEqual(ok.sent.find(m => m.id === 8).result, { tabId: 'app-demo' });
   assert.equal(ok.opened[0].mode, 'orchestrator');
 });
+
+test('launchChangeSession { mode: simple, model }: one plain session with the app\'s standard prompt and no task', async () => {
+  const h = harness();
+  const res = await apps.launchChangeSession('demo', { mode: 'simple', model: 'claude-sonnet-5-5' });
+  assert.equal(res.tabId, 'app-demo');
+  assert.equal(h.opened.length, 1);
+  const o = h.opened[0];
+  assert.equal(o.mode, 'simple', 'a voice session is never an orchestrator');
+  assert.equal(o.engine, 'sdk');
+  assert.equal(o.settings.model, 'claude-sonnet-5-5');
+  assert.equal(o.prompt, undefined, 'no task: the owner\'s words come through the voice middleman');
+  assert.equal(o.autoSubmit, false);
+  assert.equal(o.hidden, false);
+  assert.ok(o.settings.appendSystemPrompt.length > 0, 'the standard prompt');
+  assert.equal(o.settings.workerAppendSystemPrompt, undefined, 'no lean worker prompt');
+});

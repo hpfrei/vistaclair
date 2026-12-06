@@ -427,6 +427,16 @@ async function handleMessage(msg) {
     return;
   }
 
+  // A reply to one of the voice middleman's text lines (agent/horst-voice-tg.js)
+  // goes into that session — text only; any other reply gets a short note.
+  if (priv && msg.reply_to_message && !text.startsWith('/')) {
+    const voiceReply = await platformHorst.answerVoiceReply(msg);
+    if (voiceReply) {
+      await reply(chatId, voiceReply.text);
+      return;
+    }
+  }
+
   // A reply to a long-running tool's question (agent/horst-jobs.js) is its
   // answer, whatever else the chat is bound to.
   if (priv && text && msg.reply_to_message && !text.startsWith('/')) {
