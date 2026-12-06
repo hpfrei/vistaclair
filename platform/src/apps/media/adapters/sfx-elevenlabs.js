@@ -9,6 +9,7 @@
 //   ogg  → opus_48000_128  (an Ogg Opus file; anything else is refused)
 // ElevenLabs lists no sound-effect models (its /v1/models is TTS), so no listing.
 const { wavFromPcm, pcmSeconds, mp3Seconds, oggOpusSeconds, isOgg } = require('../audio-container');
+const { licence } = require('../licences');
 
 const FORMATS = ['mp3', 'wav', 'ogg', 'pcm'];
 const SAMPLE_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000];
@@ -45,6 +46,7 @@ module.exports = {
   classify: (id) => /^eleven_text_to_sound/.test(id),
   FORMATS, SAMPLE_RATES, DEFAULT_RATE,
 
+  licence: () => licence('elevenlabs'),
   describe(model) {
     return {
       params: ['durationSeconds', 'promptInfluence', 'format', 'sampleRate', ...(model === V2 ? ['loop'] : [])],
@@ -56,6 +58,7 @@ module.exports = {
       loop: model === V2,
       sampleRates: SAMPLE_RATES,
       defaultSampleRate: DEFAULT_RATE,
+      licence: licence('elevenlabs'),
     };
   },
 

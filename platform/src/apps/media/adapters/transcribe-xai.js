@@ -2,6 +2,7 @@
 // Returns { text, language, duration, words[{ text, start, end, speaker? }] }
 // — word timings always, speaker labels with `diarize: true`.
 const { bearer } = require('../http');
+const { licence } = require('../licences');
 
 module.exports = {
   method: 'ai.transcribe',
@@ -12,6 +13,7 @@ module.exports = {
   seedModels: ['grok-voice-transcribe-2.0'],
   classify: (id) => /^grok-.*transcribe/.test(id),
 
+  licence: () => licence('xai'),
   describe() {
     return {
       params: ['language', 'diarize'],
@@ -19,6 +21,7 @@ module.exports = {
       responseFormats: ['json'],
       timestamps: 'always', // word timings on every call — preprocessing keeps internal gaps
       diarize: true,
+      licence: licence('xai'),
     };
   },
 

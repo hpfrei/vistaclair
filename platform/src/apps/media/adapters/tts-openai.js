@@ -2,6 +2,7 @@
 // `instructions` (tone/style/accent); tts-1 / tts-1-hd ignore it and offer a
 // smaller voice set. A custom voice id (voice_…) is sent as { id }.
 const { bearer, listOpenAICompat } = require('../http');
+const { licence } = require('../licences');
 
 const VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'];
 const LEGACY_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'];
@@ -18,6 +19,7 @@ module.exports = {
   seedModels: ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
   classify: (id) => /(^|-)tts(-|$)/.test(id) && !/realtime|search/.test(id),
 
+  licence: () => licence('openai'),
   describe(model) {
     return {
       params: ['voice', 'format', 'speed', ...(legacy(model) ? [] : ['instructions'])],
@@ -29,6 +31,7 @@ module.exports = {
       speechTags: false,
       languages: null, // follows the input text
       customVoices: true,
+      licence: licence('openai'),
     };
   },
   voices: (model) => (legacy(model) ? LEGACY_VOICES : VOICES).map((id) => ({ id, name: titleCase(id) })),

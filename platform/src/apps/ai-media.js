@@ -377,6 +377,7 @@ async function aiTts(appName, params = {}, meta = {}) {
     model,
     provider: a.provider,
     voice: g.voice,
+    licence: a.licence(model),
     ...(ignored.length ? { ignored } : {}),
     ...(rendered ? { rendered } : {}),
     instanceId: `${appName}-tts-${spawnManager.currentId()}`,
@@ -404,11 +405,17 @@ async function aiTtsRender(appName, params = {}) {
     };
     const r = resolveMediaModel(appName, 'ai.tts', pick);
     const g = withDefaults('ai.tts', r, pick);
-    return { input: line.input, mode: speechTags.modeFor(r.adapter.describe(r.model)), instructions: g.instructions, model: r.model, provider: r.adapter.provider };
+    return { input: line.input, mode: speechTags.modeFor(r.adapter.describe(r.model)), instructions: g.instructions, model: r.model, provider: r.adapter.provider, licence: r.adapter.licence(r.model) };
   });
   const out = await speechTags.render(appName, items);
+  // This call is free; its only spend is the LLM pass of a line rendered by the
+  // model (via 'llm' not served from the cache, or its 'fallback'), which meters
+  // as the app's ai.prompt after this call returns — so that price is not known
+  // here: `costUsd` is 0 when no pass ran and null when one did.
+  const llmPass = out.some((x) => (x.via === 'llm' && !x.cached) || x.via === 'fallback');
   return {
-    lines: out.map((x, i) => ({ ...x, model: items[i].model, provider: items[i].provider })),
+    lines: out.map((x, i) => ({ ...x, model: items[i].model, provider: items[i].provider, licence: items[i].licence })),
+    costUsd: llmPass ? null : 0,
     instanceId: `${appName}-tts-render-${spawnManager.currentId()}`,
   };
 }
@@ -461,6 +468,7 @@ async function aiImage(appName, params = {}) {
   const images = out.images.map((im) => ({ data: im.data, mimeType: im.mimeType, dataUri: `data:${im.mimeType};base64,${im.data}` }));
   return {
     images, text: out.text || '', model, provider: a.provider,
+    licence: a.licence(model),
     ...(ignored.length ? { ignored } : {}),
     instanceId: `${appName}-image-${spawnManager.currentId()}`,
   };
@@ -549,6 +557,7 @@ async function aiSfx(appName, params = {}) {
     dataUri: `data:${out.mime};base64,${audio}`,
     model,
     provider: a.provider,
+    licence: a.licence(model),
     ...(g.loop && desc.loop ? { loop: true } : {}),
     ...(ignored.length ? { ignored } : {}),
     instanceId: `${appName}-sfx-${spawnManager.currentId()}`,
@@ -763,7 +772,9 @@ function reportTts(appName, params, meta, result, err, startedAt) {
     const ok = !err;
     const chars = input.length;
     let cost = null;
-    if (ok) {
+    if (ok && result && result.costUsd !== undefined) {
+      cost = result.costUsd; // the price the spend gate settled for this call
+    } else if (ok) {
       try {
         const p = require('./spend-pricing').price('ai.tts', meta.model, chars / 1000);
         cost = p.priced ? p.costUsd : null;
@@ -783,7 +794,7 @@ function reportTts(appName, params, meta, result, err, startedAt) {
     if (out && typeof out.catch === 'function') out.catch(() => {});
   } catch { /* the log never changes a call */ }
 }
-const meteredTts = spendGate.wrap('ai.tts', aiTts, (p) => _chars(p));
+const meteredTts = spendGate.wrap('ai.tts', aiTts, (p) => _chars(p), { cost: true });
 // Outside the spend gate: a call the gate refuses is logged too.
 async function loggedTts(appName, params = {}) {
   const startedAt = Date.now();
@@ -801,15 +812,15 @@ module.exports = {
     if (r && r.durationSec) return r.durationSec / 60;
     const bytes = r && r.rawBytes ? r.rawBytes : Math.floor(String((p && p.audio) || '').length * 0.75);
     return bytes / 120000; // ~16 kbps
-  }),
+  }, { cost: true }),
   aiTts: loggedTts,
   aiTtsRender,
   // sfx: billed per generated second — the measured output length.
-  aiSfx: spendGate.wrap('ai.sfx', aiSfx, (p, r) => (r && r.durationSeconds) || (p && Number(p.durationSeconds)) || 1),
+  aiSfx: spendGate.wrap('ai.sfx', aiSfx, (p, r) => (r && r.durationSeconds) || (p && Number(p.durationSeconds)) || 1, { cost: true }),
   elevenlabsDiagnose,
-  aiImage: spendGate.wrap('ai.image', aiImage, (p, r) => (r && Array.isArray(r.images) ? r.images.length : 1)),
-  aiTranslate: spendGate.wrap('ai.translate', aiTranslate, (p) => _chars(p)),
-  aiDetect: spendGate.wrap('ai.detect', aiDetect, (p) => _chars(p)),
+  aiImage: spendGate.wrap('ai.image', aiImage, (p, r) => (r && Array.isArray(r.images) ? r.images.length : 1), { cost: true }),
+  aiTranslate: spendGate.wrap('ai.translate', aiTranslate, (p) => _chars(p), { cost: true }),
+  aiDetect: spendGate.wrap('ai.detect', aiDetect, (p) => _chars(p), { cost: true }),
   translateDiagnose,
   resolveMediaModel,
   // The shared call-flow pieces other media engines reuse (ai-music.js).

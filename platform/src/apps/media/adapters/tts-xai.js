@@ -2,6 +2,7 @@
 // 'xai-tts' names it in the catalog and for metering. No `instructions` —
 // delivery is steered with inline speech tags ([pause], <whisper>…</whisper>).
 const { bearer, getJson } = require('../http');
+const { licence } = require('../licences');
 
 const FORMATS = ['mp3', 'wav', 'pcm', 'mulaw', 'alaw'];
 const LANGUAGES = ['auto', 'en', 'ar-EG', 'ar-SA', 'ar-AE', 'bn', 'zh', 'fr', 'de', 'hi', 'id', 'it', 'ja', 'ko', 'pt-BR', 'pt-PT', 'ru', 'es-MX', 'es-ES', 'tr', 'vi'];
@@ -18,6 +19,7 @@ module.exports = {
   seedModels: ['xai-tts'],
   classify: () => false, // no TTS model ids to discover
 
+  licence: () => licence('xai'),
   describe() {
     return {
       params: ['voice', 'format', 'speed', 'language', 'sampleRate', 'bitRate'],
@@ -31,6 +33,7 @@ module.exports = {
       sampleRate: [8000, 48000],
       bitRate: [32000, 192000],
       customVoices: true,
+      licence: licence('xai'),
     };
   },
   voices: () => VOICES.map((id) => ({ id, name: titleCase(id) })),

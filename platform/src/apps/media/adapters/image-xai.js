@@ -3,6 +3,7 @@
 // 'image_url' }). Always asks for b64_json so the result matches the others.
 const { bearer, imageInputs, getJson } = require('../http');
 const { fromDimensions } = require('../image-size');
+const { licence } = require('../licences');
 
 const RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20', '21:9', '5:2', 'auto'];
 
@@ -15,6 +16,7 @@ module.exports = {
   seedModels: ['grok-imagine-image-2.0'],
   classify: (id) => /^grok-imagine-image/.test(id),
 
+  licence: () => licence('xai'),
   describe(model) {
     return {
       params: ['image', 'aspectRatio', 'size', ...(/2\.0/.test(model) ? ['quality'] : [])],
@@ -23,6 +25,7 @@ module.exports = {
       qualities: /2\.0/.test(model) ? ['low', 'medium', 'auto'] : null,
       edit: true,
       maxInputImages: 1,
+      licence: licence('xai'),
     };
   },
 

@@ -1,6 +1,7 @@
 // ai.transcribe → OpenAI POST /v1/audio/transcriptions (multipart). whisper-1
 // is the model with word/segment timestamps and srt/vtt output.
 const { bearer, listOpenAICompat } = require('../http');
+const { licence } = require('../licences');
 
 module.exports = {
   method: 'ai.transcribe',
@@ -13,6 +14,7 @@ module.exports = {
   seedModels: ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1'],
   classify: (id) => /transcribe|^whisper/.test(id) && !/realtime/.test(id),
 
+  licence: () => licence('openai'),
   describe(model) {
     const whisper = /^whisper/.test(model);
     return {
@@ -21,6 +23,7 @@ module.exports = {
       responseFormats: whisper ? ['json', 'text', 'srt', 'verbose_json', 'vtt'] : ['json', 'text'],
       timestamps: whisper,
       diarize: false,
+      licence: licence('openai'),
     };
   },
 

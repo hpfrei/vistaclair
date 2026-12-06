@@ -318,12 +318,22 @@ function status(app, { principal } = {}) {
 
 // Wrap a service function (appName, params, ...) as a metered call: authorize
 // before, settle after (success only — a failed provider call is not billed).
-function wrap(method, fn, unitsOf) {
+// `opts.cost: true` adds `costUsd` to an object result: the number settle()
+// wrote to the ledger for this call (0 = free, null = unpriced); the result is
+// copied, never mutated, and every other field stays as the service returned it.
+function wrap(method, fn, unitsOf, opts = {}) {
   return async function metered(appName, params, ...rest) {
     authorize(appName, method, { via: 'ctx', meterKey: params && params.meterKey });
     const result = await fn(appName, params, ...rest);
-    try { settle(appName, method, { model: result && result.model, units: unitsOf ? unitsOf(params, result) : 1, meterKey: params && params.meterKey }); } catch {}
-    return result;
+    const units = unitsOf ? unitsOf(params, result) : 1;
+    let costUsd = null;
+    try {
+      const s = settle(appName, method, { model: result && result.model, units, meterKey: params && params.meterKey });
+      costUsd = s.priced ? s.costUsd : null;
+    } catch {
+      try { const p = spendPricing.price(method, result && result.model, units); costUsd = p.priced ? p.costUsd : null; } catch { /* unpriced */ }
+    }
+    return opts.cost && result && typeof result === 'object' && !Array.isArray(result) ? { ...result, costUsd } : result;
   };
 }
 

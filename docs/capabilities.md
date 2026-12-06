@@ -129,6 +129,13 @@ Media models are not in that registry: `ai.mediaModels` (`audio.js`) serves
 `src/apps/media/` adapters (`docs/models.md`). Speech tags (`ai.tts` `tags:
 true`, `ai.ttsRender`) have one implementation, `media/speech-tags.js`; its
 LLM pass is the app's own `ai-service.aiPrompt` (metered as `ai.prompt`).
+The cost and licence of a media result are one implementation each: `costUsd`
+is the number `spend-gate.wrap(…, { cost: true })` took from `settle()` for the
+call (the ledger's; `null` unpriced) and `licence` is the adapter's
+`licence(model)` block from `media/licences.js` — `ai.tts`, `ai.image`,
+`ai.sfx`, `ai.transcribe`, `ai.translate`, `ai.detect` carry `costUsd`;
+`ai.tts`, `ai.ttsRender` (per line), `ai.image`, `ai.sfx` carry `licence`;
+every `ai.mediaModels` entry has `params.licence`.
 
 The Horst side reads the same registry: `platform-horst.init` registers
 `capabilities.horstKinds()` into governance (`registerPlatformKinds`, before
