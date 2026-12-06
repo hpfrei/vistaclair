@@ -25,7 +25,7 @@ panel is a render of server state.
 | Setting | Default |
 |---|---|
 | `enabled` | `false` — also needs a default printer |
-| `printer` | `null` — the default printer (a CUPS name) for `pdf()` without `printer`; always registered |
+| `printer` | `null` — the default printer for `pdf()` without `printer`: a registered CUPS name, or a fleet id `<host>:<cups name>` (`docs/print-fleet.md`) |
 | `printers` | `[]` — registered printers `[{ name, shared }]`, at most 32; `shared` defaults to `true` |
 | `allowedApps` | `["gymihorst"]` — entries `app` (this host), `app@<host>` (that app of a linked host), `*@<host>` (every app of that host) |
 | `dailyPageCap` | `60` per app key (`app` or `app@host`), pages × copies, resets at the host's local midnight |
@@ -81,7 +81,9 @@ printer: `from`, `ref`), `remote` (this host's app on another host's printer:
 
 - `status()` → `{ available, printer, online, pagesLeftToday }` for the
   default printer. `available` = enabled AND the default printer still listed
-  AND the caller allowed; otherwise `printer` / `pagesLeftToday` are `null`.
+  (by CUPS, or for a fleet default in the fleet's list) AND the caller
+  allowed; otherwise `printer` / `pagesLeftToday` are `null`. A fleet default
+  reports its id and the advertised online state.
 - `printers()` → `[{ id, host, name, local, default, online, state, shared,
   pagesLeftToday }]`: registered printers (while enabled) and the fleet's
   shared ones; `[]` when this host's allow list does not name the app. `id` =
@@ -90,7 +92,7 @@ printer: `from`, `ref`), `remote` (this host's app on another host's printer:
   → `{ ok, jobId, printer, pages, status?, error?, code? }`. `pdf` is a
   `vc-artifact://` uri the app may read (`app-artifacts.canRead` as `{ type:
   'app', app }`); `copies` is clamped to 1–5. Without `printer` and printed at
-  once the answer is unchanged (`jobId` = the CUPS id); a queued job, or a call
+  once on a local default the answer is unchanged (`jobId` = the CUPS id); a queued job, or a call
   naming a `printer`, answers with the record id (`pj-…`) and `status`. Never
   throws; a refusal is `ok: false` with `error` and `code` and costs no pages.
 - `job(jobId)` → `{ ok, id, status, printer, host, pages, error, code, … }`
@@ -110,9 +112,11 @@ app (the engine lives in the dashboard process).
 Owner only (`ownerConnection`). The CUPS printers with state and device, each
 with **Registered**, **Share with fleet** and **Default**; enable,
 default duplex, allowed apps (comma list), daily cap, keep time, **Save** (one
-form group, `docs/apps-view.md`), **Print test page** (a one-page A4 PDF generated in code; needs a default printer, skips
+form group, `docs/apps-view.md`), **Print test page** (a one-page A4 PDF generated in code; needs a default
+printer of this host — disabled for a fleet default, `fleet-default` —, skips
 enabled / allow list / cap, still needs the printer online); the fleet's
-printers (read-only, host and online state); the last 20 jobs with
+printers (host, online state, a **Default** radio in the same group — a fleet
+default that left the list stays, shown "not advertised"); the last 20 jobs with
 **Retry** (a failed or expired job whose PDF is still kept; policy and
 cap are checked again) and **Cancel** (queued / waiting). The panel is in
 English like the rest of Setup.

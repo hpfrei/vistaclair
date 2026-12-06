@@ -31,6 +31,7 @@ const opts = { skip: CORE ? false : 'no core with public/tab-host.js' };
 
 // A small HTML parser for the fake DOM: tags, attributes, text, void and
 // self-closing elements. Enough for the panels apps.js builds.
+const BOOL_ATTRS = new Set(['checked', 'disabled', 'selected', 'readonly']);
 const VOID = new Set(['br', 'img', 'input', 'hr', 'link', 'meta', 'circle', 'path', 'rect']);
 function patchHtml(El) {
   function parse(parent, html) {
@@ -49,7 +50,7 @@ function patchHtml(El) {
         else if (a[1] === 'class') el.className = v;
         else if (a[1] === 'id') el.id = v;
         else if (a[1] === 'style') { for (const decl of v.split(';')) { const [k, ...r] = decl.split(':'); if (r.length) el.style[k.trim().replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = r.join(':').trim(); } }
-        else { el.attrs[a[1]] = v; el[a[1]] = v; }
+        else { el.attrs[a[1]] = v; el[a[1]] = BOOL_ATTRS.has(a[1]) ? true : v; }
       }
       top.appendChild(el);
       if (!selfClose && !VOID.has(tag.toLowerCase())) stack.push(el);
@@ -604,4 +605,41 @@ test('printers pane: a server update keeps an edit in progress', opts, () => {
   t.send({ type: 'app:print:state', state: { ...MIGRATED, jobs: [] } });
   assert.strictEqual(q('#printCap').value, '7');
   assert.strictEqual(save().disabled, false);
+});
+
+// A host without a CUPS printer of its own (a remote): a fleet printer is its
+// default — the fleet row's Default radio is in the same group and is saved.
+const REMOTE = {
+  ...printState({}), host: 'werkstatt', printers: [], defaultPrinter: null,
+  fleet: [{ id: 'master:HP_LaserJet', host: 'master', name: 'HP_LaserJet', online: true, state: 'idle' }],
+};
+const fleetRadio = (pane, id) => [...pane.querySelectorAll('input[name="printPrinter"]')].find((r) => r.value === id);
+
+test('printers pane (remote, fleet printer only): the fleet Default radio enables Save and is saved', opts, () => {
+  const { t, pane, q, save } = openPrint(REMOTE);
+  const radio = fleetRadio(pane, 'master:HP_LaserJet');
+  assert.ok(radio, 'the fleet row has a Default radio');
+  assert.ok(!radio.disabled, 'the fleet Default radio is usable');
+  assert.strictEqual(save().disabled, true, 'clean: Save disabled');
+  radio.checked = true; radio.dispatch('change');
+  assert.strictEqual(save().disabled, false, 'fleet Default chosen: Save enabled');
+  PRINT_EDITS.enabled(q);
+  save().click();
+  const msg = t.sent.filter((m) => m.type === 'app:print:save').pop();
+  assert.ok(msg, 'app:print:save sent');
+  assert.strictEqual(msg.settings.printer, 'master:HP_LaserJet');
+  assert.strictEqual(msg.settings.enabled, true);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(msg.settings.printers)), []);
+  t.send({ type: 'app:print:state', state: { ...REMOTE, selectedListed: true, defaultFleet: true, settings: { ...REMOTE.settings, ...msg.settings } } });
+  assert.strictEqual(save().disabled, true, 'clean again after the ack');
+  assert.strictEqual(fleetRadio(pane, 'master:HP_LaserJet').checked, true);
+  assert.strictEqual(q('[data-print="test"]').disabled, true, 'test page: local default only');
+});
+
+test('printers pane (remote): a fleet default that left the list stays checked, marked not advertised', opts, () => {
+  const settings = { ...REMOTE.settings, enabled: true, printer: 'master:HP_LaserJet' };
+  const { pane } = openPrint({ ...REMOTE, fleet: [], selectedListed: false, defaultFleet: true, settings });
+  const radio = fleetRadio(pane, 'master:HP_LaserJet');
+  assert.ok(radio && radio.checked, 'still the default');
+  assert.ok(/not advertised/.test(text(pane)) && /not in the fleet/.test(text(pane)));
 });

@@ -465,3 +465,53 @@ test('restart in the middle keeps the queue and the outbox; old single-printer s
   assert.equal(old.status, 'sent'); assert.equal(old.jobId, 'MP-3'); assert.equal(old.title, 'old');
   assert.equal((await e3.job('gymihorst', 'MP-3')).status, 'sent');
 });
+
+// ---- a host without a printer of its own: a fleet printer is its default -------
+
+test('a slave with no CUPS printer takes a fleet printer as its default; pdf() without printer goes there', async () => {
+  const f = await fleet({ s2: { printers: {}, settings: { printer: null, enabled: false, allowedApps: ['gymihorst'] } } });
+  const S2 = f.S2.engine;
+  assert.deepEqual(ids(await S2.printers('gymihorst')), ['master:MP', 's1:S1P']);
+  // No default yet: printing cannot be turned on.
+  await assert.rejects(S2.saveSettings({ enabled: true }), /default printer/);
+  // A fleet id this host does not see is refused.
+  await assert.rejects(S2.saveSettings({ printer: 's1:NOPE', enabled: true }), /not in the fleet/);
+  // The fleet printer as the default, printing on.
+  const saved = await S2.saveSettings({ printer: 'master:MP', enabled: true });
+  assert.equal(saved.printer, 'master:MP'); assert.equal(saved.enabled, true);
+  assert.deepEqual(saved.printers, [], 'a fleet default is not registered as a local printer');
+  assert.deepEqual(rt(await S2.status('gymihorst')), { available: true, printer: 'master:MP', online: true, pagesLeftToday: null });
+  assert.equal((await S2.printers('gymihorst')).find((p) => p.id === 'master:MP').default, true);
+  const admin = await S2.adminState();
+  assert.equal(admin.selectedListed, true); assert.equal(admin.defaultFleet, true);
+
+  // pdf() without `printer`: the owning host prints it, under its own policy.
+  const r = await S2.printPdf('gymihorst', { pdfBase64: b64(1), title: 'Default' });
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.jobId, /^pj-[0-9a-f]{16}$/); assert.equal(r.printer, 'master:MP'); assert.equal(r.status, 'sent');
+  assert.equal(f.M.cups.lp.length, 1); assert.equal(f.M.cups.lp[0].printer, 'MP');
+  assert.equal((await f.M.engine.adminState()).jobs[0].app, 'gymihorst@s2');
+  assert.equal((await S2.job('gymihorst', r.jobId)).host, 'master');
+  assert.equal((await S2.status('gymihorst')).pagesLeftToday, 59);
+  // This host's allow list still applies before sending.
+  assert.equal((await S2.printPdf('kids', { pdfBase64: b64(1) })).code, 'not-allowed');
+  // The test page stays local.
+  assert.equal((await S2.testPage()).code, 'fleet-default');
+  // The settings survive a reload of the state file.
+  const reread = JSON.parse(fs.readFileSync(path.join(f.S2.dir, '.platform-print.json'), 'utf-8')).settings;
+  assert.equal(reread.printer, 'master:MP'); assert.deepEqual(reread.printers, []);
+
+  // The master stops sharing MP: the default stays, reads as not available.
+  await f.M.engine.saveSettings({ printers: [{ name: 'MP', shared: false }] });
+  await f.settle();
+  assert.equal(S2.settings().printer, 'master:MP');
+  assert.equal((await S2.status('gymihorst')).available, false);
+  assert.equal((await S2.adminState()).selectedListed, false);
+  // Another save keeps it (not silently cleared).
+  assert.equal((await S2.saveSettings({ dailyPageCap: 10 })).printer, 'master:MP');
+
+  // Printing off on this host: pdf() is refused here, nothing is sent.
+  await S2.saveSettings({ enabled: false });
+  assert.equal((await S2.printPdf('gymihorst', { pdfBase64: b64(1) })).code, 'not-enabled');
+  assert.equal(f.M.cups.lp.length, 1);
+});
