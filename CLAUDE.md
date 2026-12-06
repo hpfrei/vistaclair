@@ -46,7 +46,8 @@ below that start with `src/`, `public/` or `scripts/` are under `platform/`.
 | `docs/change-requests.md` | cross-app and platform change requests (`app-change-requests.js`): asking another app or the platform for a change, depth and cycle limits |
 | `docs/app-boot.md` | the boot check (`app-boot.js`, `browser.bootCheck`, `app-lint --boot`): the child process, the fake host and Bridge, the throwaway `vc_bootcheck_*` schema, the findings, manifest `bootCheck` |
 | `docs/capabilities.md` | `src/apps/capabilities/*` (ctx, Bridge, manifest, kinds), the registry, fixtures, app-lint, the one-duty rule |
-| `docs/horst.md` | the agent core: principles, genome, how Horst acts (routines, email triage, missions, chat), memory, security invariants, module map |
+| `docs/horst.md` | the agent core: principles, genome, how Horst acts (routines, email triage, missions), memory, security invariants, module map |
+| `docs/horst-chat.md` | Horst's chat (Horst tab, Telegram control chat): the system prompt, chat-staged proposals and `<horst-*>` markers, long-running app tools (`horst-jobs.js`), files in and out, `composeChatReply` |
 | `docs/bus.md` | the platform bus: envelope, kinds, guardrails, subscriptions, policies, `src/apps/agent/horst-events.js` |
 | `docs/governance.md` | the approval plane: proposals, kinds, undo, dials, ledgers, cards, prior-action check, dedup (`src/apps/governance/`) |
 | `docs/horst-lanes.md` | `horst.lane` in a capability module: Horst's direct / card / never stance per member, the direct media tools (image, speech, transcribe, maps, page render) |

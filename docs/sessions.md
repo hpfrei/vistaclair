@@ -19,12 +19,12 @@ app directory, with a system prompt assembled by `app-builder-prompt.js`
 | **+ New app** (`app:create` → `app:created`) | `build` | `app-<name>` | `build.md`, auto-submits `Build the app "<name>": <description>` |
 | Tools tab | `build-tools` | `app-<name>-tools` | `build-tools.md`. Simple; CLI unless `msg.engine` |
 | APP.md upkeep | `recreate-appmd` | `app-<name>` | `recreate-appmd.md`. Simple; CLI unless `msg.engine` |
-| `cli.edit`, Telegram control bot, change request (`launchChangeSession`) | `extend` / `params.action` | `app-<name>` | Agent SDK orchestrator, the request auto-submitted (below) |
+| `cli.edit`, change request (`launchChangeSession`) | `extend` / `params.action` | `app-<name>` | Agent SDK orchestrator, the request auto-submitted (below) |
 
 Both entry points land in the `app:spawnCli` case of `handleMessage`; the
 action defaults to `extend` when the app dir has source and `build` when it
 holds only `manifest.json`. `launchChangeSession()` is the shared launcher for
-`cli.edit`, the Telegram control bot and change requests and owns the APP.md
+`cli.edit` and change requests and owns the APP.md
 pre-flight: an app with source but no `APP.md` runs a visible `recreate-appmd`
 session first (simple), chained through `cliSessionManager.onExit`; the raw `app:spawnCli` path has
 `registerAppMdCheck` as a post-exit net, on the ended session's engine. Both
@@ -229,7 +229,7 @@ request) ask nobody at a form: `openCli` with the mode, `engine: 'sdk'` and
 
 | Launch | `mode` | Notes |
 |---|---|---|
-| a change (`cli.edit`, Telegram, change-request target) | `orchestrator` | tab `app-<name>`, `runsDir` `<appDir>/.vistaclair/orchestrator`, `isolation: 'none'` (as `app:spawnCli`); `prompt` + `autoSubmit` as the caller gives them |
+| a change (`cli.edit`, change-request target) | `orchestrator` | tab `app-<name>`, `runsDir` `<appDir>/.vistaclair/orchestrator`, `isolation: 'none'` (as `app:spawnCli`); `prompt` + `autoSubmit` as the caller gives them |
 | APP.md pre-flight recreate | `simple` | the change follows on its exit |
 | a resume (change-request tier 3) or a hidden `cli.edit` | `simple` | an orchestrator always starts fresh and is never hidden |
 | platform change request | `orchestrator` | tab `pro-change-<id>`, cwd the pro repo, core's default isolation (a worktree per worker); `openSdkSession` |
@@ -238,23 +238,20 @@ Billing (`sdkBilling` in `index.js`): `ctx.resolveAuth('subscription')` names
 the credential. The subscription → `auth: 'subscription'`. An API key alone →
 `confirmApiKeyBilling` asks the owner first (a `pro-billing-*` entry in
 `ctx.pendingQuestions` + an `ask:question` broadcast bound to the tab: a
-reloaded dashboard shows it again, the Telegram Mini App of a chat bound to the
-tab answers it); no, cancel or no way to ask → nothing opens (`{ cancelled:
-true }`: `cli.edit` answers an error, Telegram unbinds the chat and says so,
+reloaded dashboard shows it again, the Telegram Mini App's sessions hub
+answers it); no, cancel or no way to ask → nothing opens (`{ cancelled:
+true }`: `cli.edit` answers an error,
 a change request goes back to `pending`). No `openCli`, no `resolveAuth` or no
 credential → the CLI terminal, as on an older core.
 
-**Telegram bindings** (`platform-tg-session.js`): a Telegram-launched change
-records its `runId` (`settings.orchestration.runId` of the opened tab) and
-resolves the run's current orchestrator tab on every use, by the stamp among
-`cliSessionManager.sessions` — a resume or a refresh moves it. Turns go through
-the session's own `submit()` / `interrupt()` (PTY and Agent SDK alike). Any
-orchestration run can also be followed from Telegram without launching it
-there (`docs/horst-surfaces.md` "Runs on Telegram").
+**Telegram.** A chat is not bound to a launched change. Telegram reaches
+agent sessions through Horst's `session.launch` card and the Mini App sessions
+hub (`docs/miniapp-voice.md`, `docs/horst-surfaces.md`); the control bot's
+owner and its run list are in `docs/telegram-control.md`. Any orchestration run
+can be followed from Telegram (`docs/horst-surfaces.md` "Runs on Telegram").
 
 **Not built:** Agent SDK commit sessions; the Telegram `tg-pro`
-session (CLI); a Telegram chat bound to a launch a restart interrupted is not
-unbound at boot.
+session (CLI).
 
 ## Cost of the saved-sessions list
 

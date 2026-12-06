@@ -17,7 +17,7 @@ What is deliberately NOT here:
 
 - **No cognition pipeline, no work stack, no planner.** What starts work is a
   routine bound to an event kind, the email triage sweep, a due mission
-  review, or the owner in chat (`docs/horst.md`, "How Horst acts").
+  review, or the owner in chat (`docs/horst-chat.md`, "How chat acts").
 - **No second implementation of a platform duty.** A read Horst needs is a
   read-only tool on the capability that owns the data; an act is a kind on the
   same capability. This directory holds the judgment, never a private copy of
