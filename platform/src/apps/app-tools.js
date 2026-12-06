@@ -432,12 +432,21 @@ const HOLDER_TYPES = new Set(['orchestrator', 'worker']);
 // runChat delivers them with the reply; a job's files go with its outcome.
 const horstTurns = new Map(); // sessionTag → { conversationId, chatId, surface }
 const horstTurnLinks = new Map(); // sessionTag → [resource_link], unique by uri
+// The tools a turn has called so far ({ app, tool }, in order): the taint
+// source "this turn read a non-platform app tool or an email" of
+// agent/horst-call.js (horstTurnTools).
+const horstTurnCalls = new Map(); // sessionTag → [{ app, tool }]
 
 function bindHorstTurn(sessionTag, { conversationId, chatId = null, surface = 'ui' } = {}) {
   if (!sessionTag || !conversationId) throw new Error('bindHorstTurn requires sessionTag and conversationId');
   horstTurns.set(sessionTag, { conversationId: String(conversationId), chatId: chatId == null ? null : String(chatId), surface: String(surface) });
   horstTurnLinks.set(sessionTag, []);
-  return () => { horstTurns.delete(sessionTag); horstTurnLinks.delete(sessionTag); };
+  horstTurnCalls.set(sessionTag, []);
+  return () => { horstTurns.delete(sessionTag); horstTurnLinks.delete(sessionTag); horstTurnCalls.delete(sessionTag); };
+}
+
+function horstTurnTools(sessionTag) {
+  return (horstTurnCalls.get(sessionTag) || []).map((c) => ({ ...c }));
 }
 
 function isHorstTurn(sessionTag) { return !!sessionTag && horstTurns.has(sessionTag); }
@@ -633,6 +642,7 @@ async function callAppToolHandler(appName, toolName, args, caller = { type: 'sel
     throw new Error(authz.reason);
   }
   grantArgArtifacts(appName, args, caller);
+  if (caller.type === 'horst') horstTurnCalls.get(caller.sessionTag)?.push({ app: appName, tool: toolName });
   const startedAt = Date.now();
   const audit = { ts: startedAt, callerType: caller.type, callerApp: caller.appName || null, caller: who, appName, toolName, ...flag };
   if (tool.kind === 'job' && caller.type === 'horst' && !opts.approved) {
@@ -738,6 +748,6 @@ module.exports = {
   registerAppTools, registerAppToolHandler, getToolsForApp, getPlatformToolUnion, clearAppTools,
   exposeAllows, authorizeToolCall, callerRecord, getToolAudit, recordToolCall, callAppToolHandler,
   mintToolToken, resolveToolToken, revokeToolToken, callCrossAppTool, callerView, currentCall, JOB_NOTE, HORST_JOB_NOTE, PLAN_MAX,
-  bindHorstTurn, isHorstTurn, resolveCaller, horstTurnFiles,
+  bindHorstTurn, isHorstTurn, resolveCaller, horstTurnFiles, horstTurnTools,
   SIDE_EFFECTS, checkShallow, contractOf, contractHash, compareContracts, returnsText,
 };

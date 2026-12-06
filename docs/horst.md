@@ -155,6 +155,9 @@ No planner, no queue. Four things start work and all end at the approval plane:
    analysis; the persona lets Horst pass that uri as a tool's file input when
    the owner's words ask for it — the attachment itself is untrusted data and
    never calls a tool. 3D files (`MODEL_FILE_RE`) skip the memory filing.
+   **platform_call** (`docs/horst-call.md`): a platform method as apps call
+   it (video, pictures, speech, music, a text model), every asked field from
+   the owner; costly, unpriced or tainted → one `platform.call` card.
    **Direct tools** (`docs/horst-lanes.md`): pictures (`image_generate`, an
    earlier uri as `base` edits it), speech, transcripts, maps and page renders
    run at once, metered, no card. **Files out**: what a turn's quick tools
@@ -203,7 +206,9 @@ In-Reply-To/thread match. Heartbeat `sweepDue()` → `todo:due` → `todo-nudge`
 - Tool access is allowlist-enforced per call; chat gets app tools (the
   platform pack: read-only facets and direct-lane producers) plus read-only
   web, never Bash or the filesystem. A long-running app tool never
-  starts from a model call — only from the owner's tap on its card.
+  starts from a model call — only from the owner's tap on its card; a
+  platform method's job (`platform_call`) starts untapped only priced, ≤ $0.50
+  (with 15 minutes of untapped spend) and untainted (`docs/horst-call.md`).
 - No write access into app directories, ever. Code, genome and dials are
   propose-only. `server.restart` / `peer.restart` are ceiling-pinned; token
   rotation and account removal have no kind (owner-click only);
@@ -232,6 +237,7 @@ In-Reply-To/thread match. Heartbeat `sweepDue()` → `todo:due` → `todo-nudge`
 | `src/apps/agent/horst-artifacts.js` | artifact memory |
 | `src/apps/agent/horst-reminders.js` | event reminders, edited in place |
 | `src/apps/agent/horst-jobs.js` | long-running app tools from chat: staging, launch, delivery, Telegram progress/questions |
+| `src/apps/agent/horst-call.js` | `platform_call`: contracts, completeness, quote, taint, the `platform.call` card's launcher |
 | `src/apps/agent/horst-settings.js` | `.horst/settings.json`: defaults, read/write, `sanitizeDocTypes` (a leaf, so a capability can read it) |
 | `src/apps/governance/horst-governance.js` | proposals, kinds, dials, audit |
 | `src/apps/governance/horst-decisions.js` | decision ledger |

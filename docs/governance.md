@@ -34,7 +34,11 @@
   (payload `{ key, patch }`, `notify: 'none'`), `app.tool.job` (propose,
   pinned; staged only by owner chat, `docs/horst.md` "How Horst acts";
   payload `plan?` ≤ 500 chars, args free of `_plan` / `_wait`; card: Plan,
-  then Arguments), and the chat-parity kinds:
+  then Arguments), `platform.call` (propose, pinned; staged only by
+  `platform_call` in owner chat; payload `{ conversationId, chatId?, calls:
+  [{ member, params, quote }], totalUsd, windowUsd, reasons, taint?, plan? }`;
+  the launcher refuses another origin and a price above the approved quote;
+  `docs/horst-call.md`), and the chat-parity kinds:
 
   | Kind | Ceiling / default | Undo |
   |---|---|---|

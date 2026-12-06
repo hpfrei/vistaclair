@@ -389,6 +389,7 @@ module.exports = {
       {
         def: {
           name: 'email_search',
+          untrusted: 'emails (sender, subject, snippet)',
           description: 'Search the user\'s synced email (hybrid semantic + fulltext over subject/body/sender). The query also understands operators, combined with free text: from: to: cc: participant:/with: subject: account: in:/folder: is:unread|read|starred has:attachment before: after: any: tag: -tag: — values may be quoted, e.g. `from:anna subject:"ferry booking" is:unread` or `tag:"Bills · IT services"` (a tag name or id from config_get email.tags; -tag: excludes). Returns compact rows: account, uid, from, subject, date, folder, snippet, tags. Read-only.',
           inputSchema: { type: 'object', properties: {
             query: { type: 'string', description: 'Search text (semantic + keywords), optionally with operators. Omit to list recent mail.' },
@@ -420,6 +421,7 @@ module.exports = {
       {
         def: {
           name: 'email_get',
+          untrusted: 'an email',
           description: 'Fetch one email\'s full headers and body plus attachment names. HTML-only mail is converted to compact markdown (headings, [text](url) links, aligned tables). Body capped at 8000 chars; bodyTruncated=true signals a cut. Read-only.',
           inputSchema: { type: 'object', properties: {
             account: { type: 'string' }, uid: { type: 'string' },
@@ -447,6 +449,7 @@ module.exports = {
       {
         def: {
           name: 'email_contacts',
+          untrusted: 'email contacts (names third parties chose)',
           description: 'Find people in the user\'s mail by name, domain or partial address. Returns each address with the display names it appeared under, how often, which header it was seen in (from/to/cc), when it was last seen, and up to three example messages. Use this to get a real address before drafting — never invent one. Read-only.',
           inputSchema: { type: 'object', properties: {
             query: { type: 'string', description: 'A name, a domain, or part of an address. All words must match.' },
@@ -476,6 +479,7 @@ module.exports = {
       {
         def: {
           name: 'email_attachment',
+          untrusted: 'an email attachment',
           description: 'Read the CONTENT of one attachment on a message (email_get returns only the names). Text-like files are returned verbatim; PDFs and images are transcribed. Content capped at 8000 chars. Read-only — reading never changes the mailbox.',
           inputSchema: { type: 'object', properties: {
             account: { type: 'string' }, uid: { type: 'string' },
@@ -507,6 +511,7 @@ module.exports = {
       {
         def: {
           name: 'email_draft_reply',
+          untrusted: 'an email (the draft quotes it)',
           description: 'Draft the TEXT of a reply to one message, through the platform\'s one drafting path (the correspondent\'s context, the owner\'s directives, the anti-echo check). Returns only the reply text; stage it with an email.send proposal ({"account","replyToUid","replyText"}) — the subject, quote and signature are added by code. Costs one model call. Read-only — nothing is sent or saved.',
           inputSchema: { type: 'object', properties: {
             account: { type: 'string' }, uid: { type: 'string' },

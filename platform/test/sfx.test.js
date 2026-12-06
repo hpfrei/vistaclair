@@ -262,7 +262,8 @@ test('sound_generate: the platform spend policy refuses with a readable result',
 
 test("Horst's sound_generate is the audio module's direct tool, on the same engine, stored as an audio artifact", async () => {
   const audio = require('../src/apps/capabilities/audio');
-  assert.equal(audio.horst.lane.direct['ai.sfx'], 'sound_generate');
+  assert.equal(audio.horst.lane.direct['ai.sfx'].tool, 'sound_generate');
+  assert.ok(audio.horst.lane.direct['ai.sfx'].call, 'ai.sfx is also callable through platform_call');
   const horstTool = audio.horst.tools.find((t) => t.def.name === 'sound_generate');
   const r = await horstTool.handler({ prompt: 'thunder', format: 'wav', durationSeconds: 2 }, { type: 'horst' });
   assert.ok(!r.isError, r.content[0].text);

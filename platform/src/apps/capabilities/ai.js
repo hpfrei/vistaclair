@@ -14,6 +14,10 @@ function readGrantArgs(target, reason) {
   return [target && typeof target === 'object' ? pick : target, reason ?? t.reason, { includeData: t.includeData ?? false }];
 }
 
+// The answer ceiling of an ai.prompt Horst runs (platform_call): forced, and
+// priced in full by its quote.
+const PROMPT_OUTPUT_CEILING = 4000;
+
 module.exports = {
   key: 'ai',
   title: 'AI',
@@ -93,9 +97,33 @@ module.exports = {
   // ---- Horst facet: senses ---------------------------------------------------
   horst: {
     lane: {
-      direct: { 'ai.models': { deferred: 'the daily model review reads the registry; no chat question needs the list yet' } },
-      never: ['ai.prompt', 'ai.usage', 'fs.requestReadGrant', 'fs.readGrants'],
-      why: 'Horst is himself a model call — a nested prompt is an app\'s tool; ai.usage is the calling app\'s own ledger (Horst reads spend_status); read grants are an app asking the owner, decided on the ai.readGrant card',
+      direct: {
+        'ai.models': { deferred: 'the daily model review reads the registry; no chat question needs the list yet' },
+        // A text model the owner names, with no tools and a capped answer
+        // (platform_call; docs/horst-call.md): to compare models, or to hand a
+        // text to another model. The quote prices input chars / 3.5 and the
+        // whole output ceiling at the model's registry prices.
+        'ai.prompt': { call: {
+          ask: ['model', 'message'],
+          optional: ['systemPrompt'],
+          fixed: { allowedTools: [], maxOutputTokens: PROMPT_OUTPUT_CEILING },
+          models: () => require('../ai-service').listModelsResolved()
+            .filter((m) => (m.lifecycle || 'current') !== 'retired' && !m.disabled)
+            .map((m) => ({ id: m.name, provider: m.providerKey || 'custom', usable: !!m.usable, inputUsdPerMTok: m.inputCostPerMTok ?? null, outputUsdPerMTok: m.outputCostPerMTok ?? null })),
+          options: () => ({ message: { note: `the whole prompt; the answer is capped at ${PROMPT_OUTPUT_CEILING} tokens and the model has no tools` } }),
+          quote: (p) => {
+            const m = require('../ai-service').listModelsResolved().find((x) => x.name === p.model || x.modelId === p.model);
+            const chars = String(p.message || '').length + String(p.systemPrompt || '').length;
+            if (!m || m.inputCostPerMTok == null || m.outputCostPerMTok == null) return { usd: null, basis: `${p.model} has no registry price` };
+            const inTok = Math.ceil(chars / 3.5);
+            const usd = Math.round((inTok * m.inputCostPerMTok) + (PROMPT_OUTPUT_CEILING * m.outputCostPerMTok)) / 1e6;
+            return { usd, basis: `~${inTok} input tokens × $${m.inputCostPerMTok}/M + up to ${PROMPT_OUTPUT_CEILING} output tokens × $${m.outputCostPerMTok}/M (${p.model})` };
+          },
+          examples: [{ params: { model: 'claude-sonnet-5-5', message: 'Say hello in one word.' } }],
+        } },
+      },
+      never: ['ai.usage', 'fs.requestReadGrant', 'fs.readGrants'],
+      why: 'ai.prompt is direct only through platform_call: the model the owner names, no tools, the answer capped (Horst himself stays the chat model); ai.usage is the calling app\'s own ledger (Horst reads spend_status); read grants are an app asking the owner, decided on the ai.readGrant card',
     },
     brief: 'ai: one-shot model calls for apps and for Horst himself (the proxy meters every call)',
     senses: [
