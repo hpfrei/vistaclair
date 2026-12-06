@@ -441,6 +441,12 @@
     if (f.kind === 'picture') {
       return '<img class="file-full" alt="' + esc(fileTitle(f)) + '" src="' + esc(f.src) + '" data-file-full="' + esc(f.id) + '">';
     }
+    if (f.kind === 'audio' || f.kind === 'video') {
+      // Two or more of the kind in this delivery: side by side (vista-media-grid.js).
+      var grid = window.VistaMediaGrid
+        ? VistaMediaGrid.gridHtml((files.detail && files.detail.batch) || [], f.kind, f.id) : '';
+      if (grid) return grid;
+    }
     if (f.kind === 'audio') return '<audio class="file-media" controls preload="metadata" src="' + esc(f.src) + '"></audio>';
     if (f.kind === 'video') return '<video class="file-media" controls playsinline preload="metadata" src="' + esc(f.src) + '"></video>';
     if (f.kind === 'model') {

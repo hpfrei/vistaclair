@@ -21,6 +21,7 @@ const art = require('../src/apps/app-artifacts');
 const deliveries = require('../src/apps/agent/horst-deliveries');
 const miniapp = require('../src/apps/platform-miniapp');
 const platformHorst = require('../src/apps/platform-horst');
+const grid = require('../public/vista/vista-media-grid');
 
 const OWNER = 42;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vc-vista-files-'));
@@ -175,6 +176,32 @@ test('kinds: pictures, audio, video, 3D models, documents', () => {
   assert.equal(deliveries.kindOf('model/gltf-binary', 'a.glb'), 'model');
   assert.equal(deliveries.kindOf('application/octet-stream', 'scene.STL'), 'model');
   assert.equal(deliveries.kindOf('application/pdf', 'a.pdf'), 'document');
+});
+
+test('a delivery of two videos: both come back with the batch and render as one side-by-side grid of players', async () => {
+  const a = await art.putPlatform(Buffer.from('video a'), { name: 'veo-3.mp4', mime: 'video/mp4' }, { producer: { platform: 'test' } });
+  const b = await art.putPlatform(Buffer.from('video b'), { name: 'grok-imagine-video.mp4', mime: 'video/mp4' }, { producer: { platform: 'test' } });
+  const one = await art.putPlatform(Buffer.from('doc'), { name: 'notes.txt', mime: 'text/plain' }, { producer: { platform: 'test' } });
+  const rec = deliveries.record([a.link, b.link, one.link], { source: 'chat', conversationId: 'tg42', title: 'compare' });
+  const d = await jsonOf(await authed(`/pro/vista/api/files/${rec[0].id}`));
+  assert.equal(d.body.batch.length, 3);
+  const html = grid.gridHtml(d.body.batch, 'video', d.body.file.id);
+  assert.equal((html.match(/<video /g) || []).length, 2);
+  assert.equal((html.match(/data-media-grid="video"/g) || []).length, 1);
+  assert.match(html, /mgrid-caption" title="veo-3\.mp4">veo-3</);
+  assert.match(html, />grok-imagine-video</);
+  for (const f of d.body.batch.filter((x) => x.kind === 'video')) assert.ok(html.includes(`src="${f.src}"`), 'the ticketed src is the player source');
+  assert.equal((html.match(/mgrid-cell active/g) || []).length, 1);
+  assert.doesNotMatch(html, /notes/);
+  // one video, or a missing one: no grid (the single player renders as before)
+  assert.equal(grid.gridHtml(d.body.batch.filter((x) => x.kind !== 'video' || x.id === d.body.file.id), 'video', ''), '');
+  assert.equal(grid.gridHtml(d.body.batch, 'document', ''), '');
+  assert.equal(grid.gridHtml(d.body.batch.map((x) => ({ ...x, missing: true })), 'video', ''), '');
+  // a hostile name is escaped everywhere
+  const bad = grid.gridHtml([{ id: 'x1', kind: 'video', name: '"><img src=x onerror=alert(1)>.mp4', src: 'api/artifacts/x?k=1' },
+    { id: 'x2', kind: 'video', name: 'ok.mp4', src: 'api/artifacts/y?k=1' }], 'video', 'x1');
+  assert.doesNotMatch(bad, /<img/);
+  assert.match(bad, /&lt;img src=x/);
 });
 
 test('Telegram: no public URL → no button, the text names the Horst tab; a big picture goes as a downscaled preview', async () => {
