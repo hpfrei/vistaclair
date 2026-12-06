@@ -408,6 +408,18 @@ const inspectorTts = createInspectorTts({
 });
 broadcaster.inspectorTts = inspectorTts;
 inspectorTts.start();
+// The voice middleman (src/voice/, docs/voice-middleman.md): its services (speech, fast prompt,
+// transcription) come from the platform descriptor's platformTools, read at each call.
+// Built before the add-on ctx: ctx.voice is its API (src/addon-host.js).
+const voice = createMiddleman({
+  mgr: cliSessionManager, broadcaster, orchestration, prefs: createSessionPrefs(DATA_HOME), dataHome: DATA_HOME,
+  services: () => addons.platformTools(),
+  answerAsk: (askId, answer, o) => broadcaster.answerAsk(askId, answer, o),
+  ownerSend: require('./src/ws/cli-handler').ownerSend,
+  pendingQuestions,
+});
+broadcaster.voice = voice;   // src/ws/voice-handler.js
+
 const addonCtx = createAddonCtx({
   dataHome: DATA_HOME,
   dashboard: {
@@ -415,7 +427,7 @@ const addonCtx = createAddonCtx({
     broadcaster, store, cliSessionManager,
     openCli: orchestration.openCli,
     sendToSession: orchestration.sendToSession,
-    orchestration, inspectorTts,
+    orchestration, inspectorTts, voice,
     scheduleRestart: () => scheduleRestart(),
     pendingQuestions,
     clearPendingQuestionsForTab: createProxyRouter.clearPendingQuestionsForTab,
@@ -469,17 +481,6 @@ function sweepSessionFolders() {
     for (const e of r.errors) console.warn(`  Session folders: ${e.dir}: ${e.error}`);
   } catch (e) { console.warn(`  Session folders: sweep failed — ${e.message}`); }
 }
-
-// The voice middleman (src/voice/, docs/voice-middleman.md): its services (speech, fast prompt,
-// transcription) come from the platform descriptor's platformTools, read at each call.
-const voice = createMiddleman({
-  mgr: cliSessionManager, broadcaster, orchestration, prefs: createSessionPrefs(DATA_HOME), dataHome: DATA_HOME,
-  services: () => addons.platformTools(),
-  answerAsk: (askId, answer, o) => broadcaster.answerAsk(askId, answer, o),
-  ownerSend: require('./src/ws/cli-handler').ownerSend,
-  pendingQuestions,
-});
-broadcaster.voice = voice;   // src/ws/voice-handler.js
 
 dashboardApp.use('/api', createApiRouter({ broadcaster, store, proxyPort: PROXY_PORT, dashboardPort: DASHBOARD_PORT, authToken: AUTH_TOKEN, cliSessionManager, sessionPrune, voice, inspectorTts }));
 

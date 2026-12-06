@@ -221,9 +221,15 @@
     note: { icon: '•', label: 'note' },
   };
 
+  // A typed utterance (`typed`) and a line given as text (`mode: 'text'`, no client connected) have their own mark.
+  const LANE_TYPED = { icon: '⌨', label: 'typed' };
+  const LANE_TEXT = { icon: '💬', label: 'said as text' };
+
   // → { id, kind, icon, label, text, ms: '' | 'stt 420 · decide 800 · tts 300 ms' }
   function laneItem(entry) {
-    const k = LANE_KINDS[entry?.kind] || LANE_KINDS.note;
+    let k = LANE_KINDS[entry?.kind] || LANE_KINDS.note;
+    if (entry?.kind === 'heard' && entry.typed) k = LANE_TYPED;
+    else if (entry?.kind === 'said' && entry.mode === 'text') k = LANE_TEXT;
     const ms = entry?.ms && typeof entry.ms === 'object'
       ? ['stt', 'decide', 'tts'].filter((n) => Number.isFinite(entry.ms[n])).map((n) => `${n} ${Math.round(entry.ms[n])}`).join(' · ')
       : '';
@@ -298,6 +304,14 @@
 
   // ---- audio helpers ----
 
+  // The typed line: voice:text for a non-empty text of at most TEXT_MAX characters, else null.
+  const TEXT_MAX = 4000;
+  function textMessage(sessId, text) {
+    const t = String(text ?? '').trim();
+    if (!sessId || !t || t.length > TEXT_MAX) return null;
+    return { type: 'voice:text', sessId, text: t };
+  }
+
   // A silent mono 8 kHz 16-bit WAV of `ms` — unlocks an <audio> element.
   function silentWav(ms = 50) {
     const rate = 8000;
@@ -317,7 +331,7 @@
     mmss, MicModel, micView, bindInputMic,
     createPlayQueue, speakerText,
     LANE_KINDS, LANE_MAX, laneItem, laneOrder, heartbeatText, ledgerItem, askView, ago,
-    silentWav,
+    silentWav, TEXT_MAX, textMessage,
   };
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
@@ -455,6 +469,19 @@
       this.hbStrip = el('span', 'vp-hb-strip');
       this.micWrap.append(this.micBtn, this.micCancel, this.hbStrip);
 
+      // The typed line: whenever voice is on, also when this window is not the audio client.
+      this.textRow = el('form', 'vp-text');
+      this.textIn = el('input', 'vp-text-in');
+      this.textIn.type = 'text';
+      this.textIn.maxLength = P.TEXT_MAX;
+      this.textIn.placeholder = 'Type to the middleman…';
+      this.textIn.setAttribute('aria-label', 'Type to the voice middleman');
+      this.textSend = el('button', 'vp-text-send', 'Send');
+      this.textSend.type = 'submit';
+      this.textRow.append(this.textIn, this.textSend);
+      this.textRow.addEventListener('submit', (e) => { e.preventDefault(); this.sendText(); });
+      this.textNote = el('div', 'vp-note vp-text-note hidden');
+
       this.speaker = el('div', 'vp-speaker');
       this.speakText = el('span', 'vp-speak-text');
       this.hush = el('button', 'vp-hush', 'Hush');
@@ -468,7 +495,7 @@
       this.lane = el('div', 'vp-lane');
       this.workers = el('div', 'vp-workers');
       this.body = el('div', 'vp-body');
-      this.body.append(this.status, this.resumeBtn, this.micWrap, this.micNote, this.speaker, this.hb, this.ask, this.reqs, this.workers, this.lane);
+      this.body.append(this.status, this.resumeBtn, this.micWrap, this.micNote, this.textRow, this.textNote, this.speaker, this.hb, this.ask, this.reqs, this.workers, this.lane);
       slot.append(this.head, this.body);
     }
 
@@ -507,6 +534,18 @@
       audio.stop();
       const id = this.sessId();
       if (id) send({ type: 'voice:bargein', sessId: id });
+    }
+    sendText() {
+      const id = this.sessId();
+      const m = P.textMessage(id, this.textIn.value);
+      if (!m) return;
+      send({ type: 'voice:text', sessId: id, text: m.text });
+      this.textIn.value = '';
+      this.textError('');
+    }
+    textError(text) {
+      this.textNote.textContent = text || '';
+      this.textNote.classList.toggle('hidden', !text);
     }
     async micClick() {
       const v = this.mic.view();
@@ -583,6 +622,11 @@
       this.status.classList.toggle('hidden', mode.mode !== 'unavailable');
       this.resumeBtn.textContent = mode.text;
       this.resumeBtn.classList.toggle('hidden', mode.mode !== 'resume');
+      const typing = mode.mode === 'resume' || mode.mode === 'live';
+      this.textRow.classList.toggle('hidden', !typing);
+      this.textIn.disabled = !typing;
+      this.textSend.disabled = !typing;
+      if (!typing) this.textError('');
       this.renderMic();
       this.renderLive();
     }
@@ -700,6 +744,9 @@
         break;
       case 'voice:tick': if (msg.sessId === activeSess) audio.tick(); break;
       case 'voice:flush': if (msg.sessId === activeSess) queue.flush(msg.gen); break;
+      case 'voice:error':
+        for (const v of views.values()) if (v.sessId() === msg.sessId) v.textError(String(msg.error || 'Voice failed'));
+        break;
     }
   }
   D.registerModule?.('voice:', handleMessage);

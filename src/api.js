@@ -189,13 +189,22 @@ function createApiRouter({ broadcaster, store, proxyPort, dashboardPort, authTok
   const router = express.Router();
   // Files and recordings from the input lines: raw bodies, before the JSON parser.
   router.use(require('./session-uploads').createUploadRouter({ mgr: cliSessionManager, platform: () => require('./addons').platformTools() }));
-  // The voice middleman's utterance (docs/voice-middleman.md): a raw recording, transcribed and handled by the engine.
+  // The voice middleman's utterance (docs/voice-middleman.md): a raw recording, transcribed and handled by the engine;
+  // a text body (text/plain, or JSON { text }) is the owner's typed words, handled without transcription.
   if (voice) {
     router.post('/voice/utterance', express.raw({ type: () => true, limit: require('./session-uploads').AUDIO_MAX }), async (req, res) => {
       try {
         const sessId = String(req.query.sessId || '');
         const language = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(String(req.query.language || '')) ? String(req.query.language) : '';
         const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        const ctype = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (ctype === 'text/plain' || ctype === 'application/json') {
+          let text = buffer.toString('utf8');
+          if (ctype === 'application/json') {
+            try { text = JSON.parse(text)?.text; } catch { return res.status(400).json({ error: 'the body is not JSON' }); }
+          }
+          return res.json(await voice.typed({ sessId, text, via: 'api' }));
+        }
         res.json(await voice.utterance({ sessId, buffer, mime: req.headers['content-type'], language }));
       } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
     });

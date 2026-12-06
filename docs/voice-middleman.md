@@ -5,7 +5,8 @@ An audio toggle on an Agent SDK session (a simple session, or a run's orchestrat
 decides what to do with it (send it on, interrupt, answer a pending question, ask to clarify), follows the live
 output of the session and of a run's workers, and speaks back with the platform text-to-speech.
 Engine: `src/voice/middleman.js` (+ `window.js`, `phrases.js`, `store.js`, `ask-orch.js`); socket: `src/ws/voice-handler.js`;
-route: `src/api.js`; panel: `public/voice-panel.js` (below).
+route: `src/api.js`; panel: `public/voice-panel.js` (below). Typed input, clients other than a dashboard socket, text mode
+(voice on, no client: no TTS, the lines go to one `onTextOut` consumer) and `ctx.voice`: `docs/voice-clients.md`.
 
 ## What the toggle changes, and what it does not
 
@@ -29,7 +30,7 @@ route: `src/api.js`; panel: `public/voice-panel.js` (below).
 
 | Trigger | When | Model call | Allowed actions |
 |---|---|---|---|
-| `utterance` | the owner's recording, transcribed | yes (not for a fast path) | all (and the auto-send below): `say`, `send`, `interrupt`, `pause_run`, `answer`, `clarify`, `ask_orch`, `nothing` |
+| `utterance` | the owner's recording, transcribed, or typed text | yes (not for a fast path) | all (and the auto-send below): `say`, `send`, `interrupt`, `pause_run`, `answer`, `clarify`, `ask_orch`, `nothing` |
 | `turn-end` | the attached session's `result` | yes | `say`, `nothing` |
 | `heartbeat` | something changed since the last check (below) | yes | `say`, `nothing` |
 | `ask` | a question of the session or a worker arrives | no: a template | the template is spoken |
@@ -61,7 +62,7 @@ A turn end within 10 s after a stop is not summarised. Speech is synthesized sen
 
 ## Ledger and lane
 
-- **Lane**: the last 100 entries `{ id, at (epoch ms), kind: heard|said|sent|asked|answered|dropped|note, text, ms?: { stt, decide, tts }, ref? }`, broadcast as `voice:lane`.
+- **Lane**: the last 100 entries `{ id, at (epoch ms), kind: heard|said|sent|asked|answered|dropped|note, text, ms?: { stt, decide, tts }, ref?, typed?, via?, mode?: 'text', forwarded? }`, broadcast as `voice:lane`.
 - **Ledger**: open requests `{ id, kind: send|decide|ask-orch|clarify, text, at, state: 'open' }`. A `send` closes at the next turn end, a `clarify` at the owner's next utterance, all at stop and off; one hour at most.
 - State file: `<dataHome>/data/voice-middleman.json` (on/off, lane, ledger per session; `store.js`, atomic). The window is not stored.
 
@@ -208,7 +209,8 @@ utterance while nothing has been spoken to him since, else `null`). `SYSTEM`: du
 ## Messages and route
 
 ```
-POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-Type audio/*, ≤ 25 MB
+POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-Type audio/*, ≤ 25 MB;
+                                                             text/plain or JSON { text }: typed (docs/voice-clients.md)
   200 { id, text, fast: 'stop'|'pause'|null }   409 { error: 'voice is off for this session' }   4xx/5xx { error }
 ```
 
@@ -218,15 +220,16 @@ POST /api/voice/utterance?sessId=<sessId>[&language=<iso>]   raw audio, Content-
 | `voice:on { sessId }` | audio on, this socket becomes the voice client (on a session already on: takes the audio over, no new line) |
 | `voice:off { sessId }` | off everywhere |
 | `voice:bargein { sessId }` | bumps `gen`, flushes the client |
+| `voice:text { sessId, text }` | typed words (`docs/voice-clients.md`) |
 
 | Server → client | |
 |---|---|
-| `voice:state` | `{ available, reason?, settings: { heartbeatSec, questionGapMin }, sessions: [{ sessId, tabId, runId, on, client: none\|other\|you, gen, lane, heartbeat: { everySec, nextAt (epoch ms\|null), unchanged }, pendingAsk, ledger, workers: [{ name, sessId, state, doing, remote, agy }] }] }`, broadcast on change, `client` computed per socket |
+| `voice:state` | `{ available, reason?, settings: { heartbeatSec, questionGapMin }, sessions: [{ sessId, tabId, runId, on, client: none\|other\|you, mode: off\|text\|audio, gen, lane, heartbeat: { everySec, nextAt (epoch ms\|null), unchanged }, pendingAsk, ledger, workers: [{ name, sessId, state, doing, remote, agy }] }] }`, broadcast on change, `client` computed per socket |
 | `pendingAsk` | `{ askId, from, questions: [{ id, question, options, multiSelect }] }` (`from`: the worker's name, `orchestrator`, `session`) or `{ kind: 'clarify', text }` or `null` |
 | `voice:lane` | broadcast `{ sessId, entry }` |
 | `voice:say` | voice client only: `{ sessId, sayId, gen, seq, last, text, mimeType, audio }` |
 | `voice:tick`, `voice:flush { gen }` | voice client only |
-| `voice:error` | to the sender of `voice:on` that was refused: `{ sessId, error }` |
+| `voice:error` | to the sender of a refused `voice:on` / `voice:text`: `{ sessId, error }` |
 
 ## The panel (`public/voice-panel.js`, `public/voice-panel.css`)
 
@@ -243,17 +246,18 @@ and the platform services.
 - **Mic**: "Tap to talk" → "● 0:07 — tap to send" (✕ discards) → "Transcribing…"; "Paused — input mic in use" while the input-area mic records
   (`vcinput:recording { on }`); "Mic unavailable — <reason>". A result line shows "Stopped" / "Paused the run" / the route's `error`. Starting the mic sends
   `voice:bargein`. One recording is posted to `POST /api/voice/utterance?sessId=&language=`.
+- **Typed line** (whenever voice is on, `resume` or `live`): an input and Send (Enter sends) → `voice:text`; ≤ 4000 characters (`textMessage`); a `voice:error` shows under it.
 - **Speaker**: "Speaking (n queued)" / "Not speaking" and Hush (barge-in). `createPlayQueue` plays the chunks of a `voice:say` in (`sayId`, `seq`) order,
   drops a chunk of an older `gen`, empties on `voice:flush` and barge-in; `voice:tick` is a 120 ms 660 Hz WebAudio tone. One `AudioContext` and one `<audio>`
   are unlocked by the toggle click.
 - **Heartbeat** line: "Next check in 42 s" (`heartbeat.nextAt`), "Checks off" (`everySec` 0), "Idle — no checks". **Pending question** card: "Session asks", the worker's name or "Middleman asks" (`clarify`), with the options.
 - **Open requests**: the ledger ("sent · waiting for turn end", "asked the session · waiting", "asked you · …"). **Workers** (runs only): name, state dot, doing row, "remote" / "agy" chips.
-- **Lane**, newest first: 🎙 heard, 🔊 said, ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
+- **Lane**, newest first: 🎙 heard (⌨ typed), 🔊 said (💬 as text), ➜ sent, ❓ middleman asks, ✔ answered, ⦸ dropped, • note, each with its `ms` ("stt 420 · decide 800 · tts 300 ms").
 - One audio-on session per browser (turning on B sends `voice:off` for A first); a reload sends `voice:get`; off from any window is off everywhere.
 
 ## Not built
 
 - Streaming speech, an open mic or voice activity detection (tap to talk only), a persistent model session; starting a session by voice.
-- The Horst agent as a target, Telegram, worker tabs, terminal tabs, a remote session as the target.
+- The Horst agent as a target, worker tabs, terminal tabs, a remote session as the target.
 - Stop / pause phrases beyond English and German (the model path catches the rest); a voice, model or persona choice per session; persisting the live window across a restart.
 - Questions to a worker; an own-initiative question outside the three templates; a second open question to the session.

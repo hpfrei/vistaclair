@@ -163,8 +163,22 @@ test('lane: every kind of the contract renders, newest first, with the ms per st
   assert.strictEqual(V.laneItem({ kind: 'asked', text: 'q' }).label, 'middleman asks');
   assert.strictEqual(V.laneItem({ kind: 'heard', text: 'x' }).ms, '');
   assert.strictEqual(V.laneItem({ kind: 'weird', text: 'x' }).kind, 'note');
+  // a typed utterance and a line given as text (no audio client) have their own mark
+  assert.deepStrictEqual([V.laneItem({ kind: 'heard', typed: true, text: 'x' }).icon, V.laneItem({ kind: 'heard', typed: true, text: 'x' }).kind], ['⌨', 'heard']);
+  assert.strictEqual(V.laneItem({ kind: 'heard', text: 'x' }).icon, '🎙');
+  assert.strictEqual(V.laneItem({ kind: 'said', mode: 'text', text: 'x' }).icon, '💬');
+  assert.strictEqual(V.laneItem({ kind: 'said', text: 'x' }).icon, '🔊');
   const order = V.laneOrder([{ id: 1, at: 10 }, { id: 2, at: 30 }, { id: 3, at: 30 }, { id: 4, at: 20 }]).map((e) => e.id);
   assert.deepStrictEqual(order, [3, 2, 4, 1]);
+});
+
+test('typed line: voice:text for a trimmed text of 1 to 4000 characters, else nothing', () => {
+  assert.deepStrictEqual(V.textMessage('S1', '  hello  '), { type: 'voice:text', sessId: 'S1', text: 'hello' });
+  assert.strictEqual(V.textMessage('S1', '   '), null);
+  assert.strictEqual(V.textMessage('', 'hi'), null);
+  assert.strictEqual(V.textMessage('S1', 'x'.repeat(4001)), null);
+  assert.strictEqual(V.textMessage('S1', 'x'.repeat(4000)).text.length, 4000);
+  assert.strictEqual(V.TEXT_MAX, 4000);
 });
 
 test('heartbeat, requests and pending question texts', () => {
