@@ -85,6 +85,10 @@
 
   var params = new URLSearchParams(location.search);
   var deepRun = params.get('run');
+  // The voice views (tg-voice.js, docs/miniapp-voice.md): ?launch=<proposalId> / ?voice=<sessId> replace the runs UI.
+  var voiceLaunch = params.get('launch');
+  var voiceSess = params.get('voice');
+  var voiceOnly = !!((voiceLaunch || voiceSess) && window.VcTgVoice && window.VcVoicePure);
 
   // --- small helpers -----------------------------------------------------------
 
@@ -1407,7 +1411,7 @@
 
   // One fetch at a time, at the cadence of the current view; hidden = no fetch.
   async function tick() {
-    if (document.hidden) return;
+    if (voiceOnly || document.hidden) return;
     if (inflight) { return; }
     var now = Date.now();
     if (now < retryAt) return;
@@ -1487,6 +1491,31 @@
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) refreshNow();
   });
+
+  if (voiceOnly) {
+    var voiceEl = el('voice');
+    voiceEl.hidden = false;
+    runActions.hidden = true;
+    var vc = window.VcTgVoice.create({
+      doc: document, win: window, nav: navigator, tg: tg, app: app, EventSource: window.EventSource,
+      P: window.VcVoicePure, pickMime: window.VcAttach && window.VcAttach.pickRecorderMime,
+      mount: voiceEl, videoSrc: 'keep-awake.mp4',
+      // The hash carries Telegram's launch data: kept.
+      setUrl: function (q) { try { history.replaceState(null, '', location.pathname + '?' + q + location.hash); } catch (e) { /* optional */ } },
+      title: function (t) { titleEl.textContent = t; },
+    });
+    var voiceOpened = false;
+    setStatus('', 'voice');
+    app.boot(function () {
+      if (!voiceOpened) {
+        voiceOpened = true;
+        if (voiceLaunch) vc.openLaunch(voiceLaunch);
+        else vc.openVoice(voiceSess, params.get('app') || '');
+      }
+      vc.tick();
+    }, TICK_MS);
+    return;
+  }
 
   pickerEl.hidden = false;
   renderPicker();

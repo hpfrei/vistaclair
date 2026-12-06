@@ -239,3 +239,47 @@ button.icon {
 #overlay-msg { font-size: 15px; margin-bottom: 14px; }
 #overlay-actions { display: flex; gap: 10px; }
 #overlay-actions button { flex: 1; }
+
+/* --- voice (tg-voice.js): the launch card and the phone voice panel --------- */
+#voice { overflow-y: auto; padding: 12px 12px calc(16px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.keep-awake { position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; left: 0; bottom: 0; }
+.tv-head { display: flex; align-items: center; gap: 8px; }
+.tv-title { flex: 1 1 auto; font-weight: 600; font-size: 17px; }
+.tv-diag { font-size: 12px; color: var(--hint); font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.tv-status, .tv-launch-msg { color: var(--hint); }
+.tv-launch-msg { color: var(--fg); }
+.tv-launch { display: flex; flex-direction: column; gap: 10px; }
+.tv-meta { display: grid; gap: 4px; background: var(--card); border-radius: 10px; padding: 10px 12px; }
+.tv-kv { display: flex; gap: 8px; }
+.tv-k { color: var(--hint); min-width: 64px; }
+.tv-v { overflow-wrap: anywhere; }
+.tv-request { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border-radius: 10px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; }
+.tv-start, .tv-mic, .tv-action {
+  width: 100%; min-height: 64px; border: 0; border-radius: 14px; font-size: 19px; font-weight: 600;
+  background: var(--accent); color: var(--accent-fg); cursor: pointer;
+}
+.tv-start { min-height: 88px; font-size: 22px; }
+.tv-start:disabled, .tv-mic:disabled { opacity: 0.55; }
+.tv-hint, .tv-note, .tv-hb { font-size: 13px; color: var(--hint); }
+.tv-err { color: var(--danger); }
+.tv-mic-wrap { display: flex; gap: 8px; align-items: stretch; }
+.tv-mic { min-height: 120px; font-size: 22px; }
+.tv-mic[data-kind="recording"] { background: var(--danger); }
+.tv-mic-cancel { flex: 0 0 64px; border: 0; border-radius: 14px; background: var(--card); color: var(--fg); font-size: 22px; }
+.tv-speaker { display: flex; align-items: center; gap: 8px; }
+.tv-speak-text { flex: 1 1 auto; color: var(--hint); }
+.tv-hush { border: 0; border-radius: 10px; padding: 10px 18px; background: var(--card); color: var(--fg); font-weight: 600; }
+.tv-ask { background: var(--card); border-left: 3px solid var(--warn); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.tv-ask-title { font-weight: 600; }
+.tv-ask-q { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-ask-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.tv-opt { border: 1px solid var(--accent); background: transparent; color: var(--fg); border-radius: 18px; padding: 8px 14px; font-size: 15px; }
+.tv-ask-hint { font-size: 12px; color: var(--hint); }
+.tv-text { display: flex; gap: 8px; }
+.tv-text-in { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.tv-text-send { border: 0; border-radius: 10px; padding: 0 16px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.tv-sub { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--hint); margin-top: 4px; }
+.tv-req, .tv-lane-row { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.tv-req-text, .tv-lane-text { flex: 1 1 auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tv-req-st, .tv-ms { font-size: 12px; color: var(--hint); flex: 0 0 auto; }
+.tv-lane-row.k-heard .tv-lane-text { font-weight: 600; }

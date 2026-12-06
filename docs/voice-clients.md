@@ -63,7 +63,9 @@ replayed. A consumer that throws or rejects is logged.
 
 A malformed client throws (`.status` 400). Tests: `test/voice-text-mode.test.js`.
 
+Clients built on it: the Telegram Mini App's voice view (an SSE stream per client, `docs/miniapp-voice.md`); Telegram delivery of
+`onTextOut` lines and replies: `docs/horst-surfaces.md` "Voice session card".
+
 ## Not built
 
-- The Telegram Mini App audio transport (platform side, on `ctx.voice`). Telegram delivery of `onTextOut` lines and replies: `docs/horst-surfaces.md` "Voice session card".
 - Replaying lines spoken or emitted while no client listened; more than one `onTextOut` consumer.

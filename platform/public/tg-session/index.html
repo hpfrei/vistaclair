@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Vistaclair Session</title>
+<!-- Same-origin only, plus Telegram's SDK script (docs/miniapp-voice.md "CSP"): media and recordings as blob:,
+     the keep-awake video from here, the voice stream and the API on this origin. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="tg-session.css">
 </head>
@@ -47,12 +50,18 @@
     </footer>
   </section>
 
+  <!-- The voice views (tg-voice.js): ?launch=<proposalId> and ?voice=<sessId>. -->
+  <section id="voice" class="view" hidden></section>
+
   <div id="sheet" hidden><div id="sheet-body"></div></div>
   <div id="overlay" hidden><div id="overlay-box"><div id="overlay-msg"></div><div id="overlay-actions"></div></div></div>
 </div>
 <script src="/pro/marked.min.js"></script>
 <script src="/pro/purify.min.js"></script>
 <script src="/pro/tg-common/miniapp.js"></script>
+<script src="core/voice-panel.js"></script>
+<script src="core/attach-files.js"></script>
+<script src="tg-voice.js"></script>
 <script src="tg-session.js"></script>
 </body>
 </html>
