@@ -48,9 +48,9 @@ const NATIVE_MODELS = {
     { modelId: 'grok-imagine-image-2.0', label: 'Grok Imagine Image 2.0', kind: 'image', usedBy: 'ai.image', price: '$0.04 / image', description: "ai.image with provider: 'xai'" },
     { modelId: 'grok-imagine-image', label: 'Grok Imagine Image', kind: 'image', usedBy: 'ai.image', price: '$0.02 / image' },
     { modelId: 'grok-imagine-image-quality', label: 'Grok Imagine Image Quality', kind: 'image', usedBy: 'ai.image', price: '$0.05 / image' },
-    { modelId: 'grok-imagine-video-1.5', label: 'Grok Imagine Video 1.5', kind: 'video', price: '$0.08 / sec' },
-    { modelId: 'grok-imagine-video-1.5-lite', label: 'Grok Imagine Video 1.5 Lite', kind: 'video', price: '$0.02 / sec' },
-    { modelId: 'grok-imagine-video', label: 'Grok Imagine Video', kind: 'video', price: '$0.05 / sec' },
+    { modelId: 'grok-imagine-video-1.5', label: 'Grok Imagine Video 1.5', kind: 'video', usedBy: 'ai.video.generate', price: '$0.08 / sec', description: "ai.video.generate with provider: 'xai' — text- or image-to-video (first and last frame), 1–15 s, 480p / 720p / 1080p native, native audio; flat price per second" },
+    { modelId: 'grok-imagine-video-1.5-lite', label: 'Grok Imagine Video 1.5 Lite', kind: 'video', usedBy: 'ai.video.generate', price: '$0.02 / sec', description: '1.5 at the lowest price; 1080p is upscaled from 720p' },
+    { modelId: 'grok-imagine-video', label: 'Grok Imagine Video', kind: 'video', usedBy: 'ai.video.generate', price: '$0.05 / sec', description: 'Classic model: up to 720p, no last frame' },
   ],
 };
 

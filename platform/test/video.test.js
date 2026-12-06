@@ -361,10 +361,11 @@ test('the owner\'s video default fills the gaps a call leaves; the call wins', (
 
 test('mediaModels({ kind: "video" }) lists the model with its price per second and resolution, params and licence', () => {
   const cat = mediaCatalog.list({ kind: 'video' });
-  assert.deepEqual(cat.models.map((m) => m.modelId), ['gemini-omni-1.2-flash']);
+  assert.deepEqual(cat.models.filter((m) => m.provider === 'google').map((m) => m.modelId), ['gemini-omni-1.2-flash']);
+  assert.deepEqual(cat.models.filter((m) => m.provider === 'xai').map((m) => m.modelId), ['grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video']);
   assert.deepEqual(cat, { ...mediaCatalog.list({ method: 'ai.video.generate' }), refreshing: cat.refreshing });
   assert.deepEqual(cat.defaults['ai.video.generate'], { model: 'gemini-omni-1.2-flash', provider: 'google' });
-  const m = cat.models[0];
+  const m = cat.models.find((x) => x.modelId === 'gemini-omni-1.2-flash');
   assert.deepEqual([m.kind, m.method, m.provider, m.usable, m.builtinDefault, m.isDefault], ['video', 'ai.video.generate', 'google', true, true, true]);
   assert.deepEqual(m.unitPrice, { unit: 'second', usd: 0.07, byResolution: { '360p': 0.023, '720p': 0.07, '1080p': 0.104, '4k': 0.209 } });
   const p = m.params;
@@ -372,15 +373,16 @@ test('mediaModels({ kind: "video" }) lists the model with its price per second a
     [3, 15, ['16:9', '9:16'], ['360p', '720p', '1080p', '4k'], 'native', true, false, { maxDurationSeconds: 10 }, 6, false, false]);
   assert.equal(p.licence.watermark, 'synthid');
   keys = {};
-  assert.equal(mediaCatalog.list({ kind: 'video' }).models[0].unusableReason, 'no-credential');
+  assert.equal(mediaCatalog.list({ kind: 'video' }).models.find((x) => x.modelId === 'gemini-omni-1.2-flash').unusableReason, 'no-credential');
 });
 
 test('core\'s native catalog carries the row with its price', () => {
   core.listNativeModels = require('../../src/native-models').listNativeModels;
   try {
     const m = mediaCatalog.list({ kind: 'video' }).models;
-    assert.deepEqual(m.map((x) => x.modelId), ['gemini-omni-1.2-flash']);
+    assert.deepEqual(m.map((x) => x.modelId), ['gemini-omni-1.2-flash', 'grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite', 'grok-imagine-video']);
     assert.equal(m[0].price, '$0.07 / sec (720p)');
+    assert.deepEqual(m.slice(1).map((x) => x.price), ['$0.08 / sec', '$0.02 / sec', '$0.05 / sec']);
   } finally { core.listNativeModels = undefined; }
 });
 

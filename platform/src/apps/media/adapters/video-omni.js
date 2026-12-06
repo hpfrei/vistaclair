@@ -104,6 +104,9 @@ module.exports = {
   },
   // Poll URL of an answer that is not finished yet (status in_progress …).
   pollUrl: (id) => `${INTERACTIONS}/${encodeURIComponent(id)}`,
+  pollRequest(id, key) { return { url: this.pollUrl(id), init: { method: 'GET', headers: googleHeaders(key) } }; },
+  // The delivery uri is fetched with the key.
+  downloadHeaders: (key) => ({ 'x-goog-api-key': key }),
 
   // A vendor refusal on content grounds (prompt or output blocked).
   isBlocked(status, text) {

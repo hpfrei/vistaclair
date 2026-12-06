@@ -28,6 +28,7 @@ const ADAPTERS = [
   require('./adapters/music-local'),
   require('./adapters/music-lyria'),
   require('./adapters/video-omni'),
+  require('./adapters/video-xai'),
 ];
 
 // The catalog `kind` each method serves, and the vendor whose default model is

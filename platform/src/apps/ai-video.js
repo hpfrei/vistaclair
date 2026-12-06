@@ -1,9 +1,11 @@
 // Video generation (ai.video.generate) — the one engine behind ctx.video.generate
-// and the Bridge job `ai.video.generate`. Text- or image-to-video through the
-// Gemini Interactions API (media/adapters/video-omni.js). The model comes from
-// the media resolution chain (ai-media.resolveMediaModel: call `model` /
-// `provider` > the platform default `mediaDefaults['ai.video.generate']` > the
-// built-in default, gemini-omni-1.2-flash). Gated and ledgered per generated
+// and the Bridge job `ai.video.generate`. Text- or image-to-video through an
+// adapter (media/adapters/video-omni.js: Gemini Interactions API;
+// video-xai.js: xAI Grok Imagine Video). The model comes from the media
+// resolution chain (ai-media.resolveMediaModel: call `model` / `provider` > the
+// platform default `mediaDefaults['ai.video.generate']` > the built-in default,
+// gemini-omni-1.2-flash). The limits (durations, resolutions, aspect ratios,
+// frames, audio) are the resolved adapter's describe(model), not constants here. Gated and ledgered per generated
 // second (spend-gate, unit `second`, price by resolution in spend-pricing):
 // authorize in prepare(), settle only after a delivered video — a block, a
 // cancel or a failure adds no ledger row.
@@ -17,7 +19,6 @@ const media = require('./media');
 const spendGate = require('./spend-gate');
 const spendPricing = require('./spend-pricing');
 const mediaFfmpeg = require('./media-ffmpeg');
-const { googleHeaders } = require('./media/http');
 
 const METHOD = 'ai.video.generate';
 const TIMEOUT_MS = 600000;
@@ -150,7 +151,9 @@ function prepare(appName, params = {}, { outHint, resolvePath } = {}) {
 
   const hasFirst = given(params.image);
   const hasLast = given(params.lastImage);
+  if (hasFirst && !desc.imageToVideo) throw bad(`${model} takes no image (text-to-video only)`);
   if (hasLast && !hasFirst) throw bad('lastImage needs image (the first frame)');
+  if (hasLast && !desc.lastFrame) throw bad(`${model} takes no lastImage (no last-frame control)`);
   const maxSeconds = hasLast ? desc.lastFrame.maxDurationSeconds : desc.maxDurationSeconds;
   const durationSeconds = wholeSeconds(given(merged.durationSeconds) ? merged.durationSeconds : desc.defaultDurationSeconds, desc.minDurationSeconds, maxSeconds,
     hasLast ? 'durationSeconds with a first and a last frame' : 'durationSeconds');
@@ -230,6 +233,7 @@ async function execute(plan, opts = {}) {
   let res = await request(req.url, req.init, { signal, deadline });
   if (!res.ok) throw await failedStatus(plan, res);
   let answer;
+  let jobId = null;
   for (;;) {
     let body;
     try { body = await res.json(); } catch (err) {
@@ -238,17 +242,21 @@ async function execute(plan, opts = {}) {
     }
     answer = a.readAnswer(body);
     if (answer.state !== 'pending') break;
+    jobId = answer.id || jobId;
+    if (!jobId) throw fail('E_PROVIDER_UNAVAILABLE', `${a.label} sent no id to ask for the video again`);
     // Not finished yet: ask again until it is, the deadline passes or the job is cancelled.
     progress(30, 'generating');
     await new Promise((resolve, reject) => {
-      const t = setTimeout(resolve, opts.pollMs != null ? opts.pollMs : POLL_MS);
+      const t = setTimeout(resolve, opts.pollMs != null ? opts.pollMs : a.pollMs || POLL_MS);
       if (signal) signal.addEventListener('abort', () => { clearTimeout(t); reject(cancelled()); }, { once: true });
     });
     if (Date.now() >= deadline) throw fail('E_TIMEOUT', 'Video generation timed out');
-    res = await request(a.pollUrl(answer.id), { method: 'GET', headers: googleHeaders(plan.key) }, { signal, deadline });
+    const poll = a.pollRequest(jobId, plan.key);
+    res = await request(poll.url, poll.init, { signal, deadline });
     if (!res.ok) throw await failedStatus(plan, res);
   }
   if (answer.state === 'blocked') throw blockedError(answer.reason);
+  if (answer.state === 'invalid') throw bad(`${a.label} refused the request: ${safeReason(answer.reason)}`);
   if (answer.state !== 'done') throw fail('E_PROVIDER_UNAVAILABLE', `${a.label} returned no video (${safeReason(answer.reason)})`);
 
   progress(70, 'downloading');
@@ -257,7 +265,7 @@ async function execute(plan, opts = {}) {
     buf = Buffer.from(answer.video.data, 'base64');
   } else {
     // delivery 'uri': fetch it now, with the key, before it expires.
-    const dl = await request(answer.video.uri, { method: 'GET', headers: { 'x-goog-api-key': plan.key } }, { signal, deadline });
+    const dl = await request(answer.video.uri, { method: 'GET', headers: a.downloadHeaders(plan.key) }, { signal, deadline });
     if (!dl.ok) throw fail('E_PROVIDER_UNAVAILABLE', `Downloading the video failed (${dl.status})`, { status: dl.status });
     try { buf = Buffer.from(await dl.arrayBuffer()); } catch (err) {
       if (signal && signal.aborted) throw cancelled();
@@ -271,8 +279,10 @@ async function execute(plan, opts = {}) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   const ignored = plan.ignored.slice();
   let stripped = false;
-  if (g.audio === false) {
-    // Omni always makes sound; the track is dropped without re-encoding the picture.
+  if (g.audio === false && !plan.desc.audioToggle) {
+    // The model cannot be told to make no sound (Omni always has it); the track
+    // is dropped without re-encoding the picture. A model with `audioToggle`
+    // (xAI: generate_audio) is asked for a silent video instead.
     const raw = `${outFile}.full.mp4`;
     fs.writeFileSync(raw, buf);
     try {
