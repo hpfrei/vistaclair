@@ -195,7 +195,7 @@ BEFORE using it — app-lint checks (`unread-capability`). Advertise what you us
 - `analytics` — `ctx.analytics` — site stats, no IPs stored
 - `platform-cron` — `platform.cron.schedule/list` — cross-app persistent jobs
 - `sysmon` — `sysmon.get/subscribe/processes` — host RAM/CPU/disk; `<vc-sysmon>`
-- `print` — `print.status/pdf` — print a PDF
+- `print` — `print.pdf/printers` — print a PDF
 - `governance` — `governance.propose/list/decide/registerKind` — owner approvals
 - `spend` — `spend.status` / `ctx.spendStatus()` — the policy in force
 - `fleet` — `ctx.fleet` — slaves, specs, data publish, remote calls

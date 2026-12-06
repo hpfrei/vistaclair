@@ -46,12 +46,12 @@
   master flows are read-only, summary-level senses: status snapshots
   (versions, deployed commits, per-app health and sites, `docs/sites.md`), app errors / crash loops,
   sysmon pressure, terminal peer-job transitions, a daily spend/storage
-  summary; the snapshot also carries `claude` (below) and `specs` (hardware, `docs/fleet-specs.md`), and the
+  summary; the snapshot also carries `claude` (below), `specs` (hardware, `docs/fleet-specs.md`) and shared `printers` (`docs/print-fleet.md`), and the
   progress of an app's remote jobs (`fr:job`, `docs/fleet-remote.md`), and
   a slave's data-publish requests to its master (`fr:req`, answered by
   `fr:reply`; `docs/fleet-data-up.md`). Master → slave is pings,
   remote-session commands and those replies plus the up transfers' record
-  pushes (`fr:fd`). Ingest is guarded (frame/rate caps per
+  pushes (`fr:fd`) and the fleet's printers (`fr:pr`; slave asks `pr.*`). Ingest is guarded (frame/rate caps per
   connection, then the bus's per-kind rate/storm caps) and every relayed
   envelope is tagged `{ host, hop }`. The upgrade takes the token from the
   `X-Vistaclair-Peer-Token` header only, and its failures count into

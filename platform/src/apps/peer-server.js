@@ -37,6 +37,9 @@
 //     /fleet-remote/:name/…              fleet remote call / job (fleet-remote-host.js,
 //                                        docs/fleet-remote.md): GET info, POST call,
 //                                        POST jobs, GET|DELETE jobs/:job
+//     /print/…                           fleet printing (print-fleet.js,
+//                                        docs/print-fleet.md): POST jobs (raw PDF),
+//                                        GET|DELETE jobs/:ref, GET outbox/:ref
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -573,6 +576,58 @@ function createPeerRouter(opts = {}) {
   router.get('/fleet-remote/:name/jobs/:job', fr(async (name, req) => fleetRemoteHost.jobStatus(name, req.params.job)));
 
   router.delete('/fleet-remote/:name/jobs/:job', fr(async (name, req) => fleetRemoteHost.cancelJob(name, req.params.job)));
+
+  // ---- Fleet printing (docs/print-fleet.md) --------------------------------
+  // The master hands this slave a job for one of its printers (the PDF as the
+  // raw body, the job in the query), asks after it or cancels it, and pulls a
+  // PDF this slave staged for a printer elsewhere (outbox). `from` is the
+  // master's word: it holds the peer token, the centre of the star.
+  const pf = () => require('./print-fleet').get();
+  const printMax = require('./platform-print').MAX_PDF_BYTES;
+  const pfReady = (res) => {
+    const f = pf();
+    if (!f) res.status(503).json({ error: 'printing is not ready on this host', code: 'unavailable' });
+    return f;
+  };
+  router.post('/print/jobs', async (req, res) => {
+    const f = pfReady(res); if (!f) return;
+    const len = /^\d{1,9}$/.test(String(req.headers['content-length'] ?? '')) ? Number(req.headers['content-length']) : NaN;
+    if (!(len >= 1)) return res.status(411).json({ error: 'Content-Length required', code: 'bad-request' });
+    if (len > printMax) { res.set('Connection', 'close'); return res.status(413).json({ error: 'PDF is larger than 20 MB', code: 'too-large' }); }
+    const chunks = [];
+    let n = 0;
+    try {
+      for await (const c of req) {
+        n += c.length;
+        if (n > len) break;
+        chunks.push(c);
+      }
+    } catch { return res.destroy(); }
+    if (n !== len) return res.status(400).json({ error: 'body length does not match Content-Length', code: 'bad-request' });
+    try { res.json({ ok: true, code: 'ok', job: await f.receive(req.query || {}, Buffer.concat(chunks)) }); } catch (err) { res.status(500).json({ error: err.message, code: 'error' }); }
+  });
+  const pfJob = (op) => async (req, res) => {
+    const f = pfReady(res); if (!f) return;
+    try {
+      const job = await f[op](String(req.params.ref || ''), String(req.query.from || ''));
+      if (!job) return res.status(404).json({ error: 'unknown job', code: 'unknown-job' });
+      res.json({ ok: true, code: 'ok', job });
+    } catch (err) { res.status(500).json({ error: err.message, code: 'error' }); }
+  };
+  router.get('/print/jobs/:ref', pfJob('jobStatus'));
+  router.delete('/print/jobs/:ref', pfJob('jobCancel'));
+  router.get('/print/outbox/:ref', (req, res) => {
+    const f = pfReady(res); if (!f) return;
+    const file = f.outboxFile(String(req.params.ref || ''));
+    let size = 0;
+    try { size = file ? fs.statSync(file).size : 0; } catch {}
+    if (!file || !size) return res.status(410).json({ error: 'no such staged PDF', code: 'not-offered' });
+    res.status(200).set({ 'Content-Type': 'application/pdf', 'Content-Length': String(size) });
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => res.destroy());
+    req.on('close', () => stream.destroy());
+    stream.pipe(res);
+  });
 
   return router;
 }

@@ -574,14 +574,20 @@ From routes.js: `ctx.sysmon.get()`, `ctx.sysmon.processes()`, `ctx.sysmon.arm(tt
 <!-- /API:SECTION -->
 <!-- API:SECTION key=print -->
 ### Printing
-Print a PDF on the printer attached to the platform host (CUPS). It works **only if the owner set a printer up** in Setup → Drucker and put your app on its allow list; otherwise it reports `available: false`. Never shell out to `lp` / `lpr` yourself and never call `window.print()` for a sheet the owner wants on paper.
+Print a PDF on a printer the owner set up (CUPS) — on this host or, when hosts are linked into a fleet, on a printer another host shares. It works **only if the owner set printing up** in Setup → Drucker and put your app on the allow list (on the printer's host too, for a fleet printer); otherwise `status()` reports `available: false` and `printers()` is empty. Never shell out to `lp` / `lpr` yourself and never call `window.print()` for a sheet the owner wants on paper.
 
-- `ctx.print.status()` / `Bridge.call('print.status')` — `{ available, printer, online, pagesLeftToday }`. `available` is true only when printing is enabled, the selected printer still exists and **this app** is allowed. `printer` is its CUPS name (`null` when not available), `online` is false while the printer is disabled or stopped, `pagesLeftToday` is this app's remaining pages (pages × copies) under the owner's daily cap, which resets at local midnight. Show your "Drucken" button only when `available`.
-- `ctx.print.pdf({ pdf?, pdfBase64?, title, copies?, duplex? })` / `Bridge.call('print.pdf', …)` — `{ ok, jobId, printer, pages, error? }`. It **never throws** for a rejection: check `ok` and show `error`.
+- `ctx.print.status()` / `Bridge.call('print.status')` — `{ available, printer, online, pagesLeftToday }` for this host's default printer. `available` is true only when printing is enabled, the default printer still exists and **this app** is allowed. `printer` is its CUPS name (`null` when not available), `online` is false while the printer is disabled or stopped, `pagesLeftToday` is this app's remaining pages (pages × copies) under the owner's daily cap, which resets at local midnight. Show your "Drucken" button only when `available` (or when `printers()` lists one).
+- `ctx.print.printers()` / `Bridge.call('print.printers')` — `[{ id, host, name, local, default, online, state, shared, pagesLeftToday }]`: this host's registered printers and the fleet's shared ones. `id` (`<host>:<name>`) is what `pdf({ printer })` takes; `pagesLeftToday` is `null` for a fleet printer until a job there reported it.
+- `ctx.print.pdf({ pdf?, pdfBase64?, title, copies?, duplex?, printer?, whenOffline? })` / `Bridge.call('print.pdf', …)` — `{ ok, jobId, printer, pages, status?, error?, code? }`. It **never throws**: check `ok` and show `error`; `code` names the reason (`not-allowed`, `cap`, `printer-offline`, `not-shared`, `offline`, `queue-full`, …).
   - `pdf` — a `vc-artifact://` uri of a PDF this app may read (preferred; make it with `ctx.artifacts.put`). `pdfBase64` — the bytes, for small files. Max 20 MB, must start with `%PDF-`.
   - `title` — the job's name in the print queue (control characters are stripped, cut at 80 characters).
   - `copies` — whole number, clamped to 1–5 (default 1). `duplex` — two-sided, long edge; default is the owner's setting.
-- Rejected with `ok: false`: not enabled, this app not allowed, daily cap exceeded, not a PDF, over 20 MB, no/unknown artifact, the printer missing or offline. Nothing is printed and nothing counts against the cap.
+  - `printer` — an `id` from `printers()`; without it the job goes to this host's default printer.
+  - `whenOffline` — `'queue'` (default): a job for a printer that is off, or for a host that is not reachable, is kept and sent when it comes back (`ok: true`, `status: 'queued'` or `'waiting-for-host'`; it expires after the owner's keep time, 24 h by default). `'reject'`: refused with `code: 'printer-offline'` / `'offline'` instead.
+  - Without `printer`, a page that goes out at once answers `{ ok: true, jobId, printer, pages }` with the CUPS job id; a queued job, or a call that named a `printer`, answers with the platform's job id and `status`.
+- `ctx.print.job(jobId)` / `Bridge.call('print.job', { jobId })` — `{ ok, id, status, printer, host, pages, error, code, … }` for one of this app's jobs (either id `pdf` returned). `status`: `waiting-for-host`, `queued`, `sent`, `printing`, `done`, `failed`, `expired`, `cancelled`. A fleet job is asked of its printer's host.
+- `ctx.print.cancel(jobId)` / `Bridge.call('print.cancel', { jobId })` — `{ ok, status, error?, code? }`; only a `queued` or `waiting-for-host` job (its pages count again); a job already with the printer answers `code: 'already-sent'`.
+- Rejected with `ok: false`: not enabled, this app not allowed (here, or on the printer's host), daily cap exceeded, not a PDF, over 20 MB, no/unknown artifact, the printer missing or not shared, and — with `whenOffline: 'reject'` — offline. Nothing is printed and nothing counts against the cap.
 
 ```js
 // routes.js — print a practice sheet that the app already made as a PDF artifact
@@ -589,9 +595,10 @@ const st = await ctx.print.status();
 if (!st.available) return { printed: false, reason: 'no printer set up' };
 const r = await ctx.print.pdf({ pdf: sheet.uri, title: 'Übungsblatt Mathe', copies: 1 });
 if (!r.ok) throw new Error(r.error);
+if (r.status === 'queued') return { printed: false, queued: r.jobId };   // prints when the printer is back
 ```
 
-The owner sees every job (app, title, pages, result) in Setup → Drucker.
+The owner sees every job (app, title, pages, result) in Setup → Drucker, and can send a failed one again or cancel a queued one.
 
 <!-- /API:SECTION -->
 <!-- API:SECTION key=memory -->
