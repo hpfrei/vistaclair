@@ -11,8 +11,6 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const EXEMPT = ['/pro/tg-session', '/pro/tg-common'];
-// Exempt as exact paths: the read-only markdown libraries.
-const EXEMPT_FILES = ['/pro/marked.min.js', '/pro/purify.min.js'];
 
 test('tg-session page loads only exempt or Telegram assets', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/tg-session/index.html'), 'utf8');
@@ -22,10 +20,10 @@ test('tg-session page loads only exempt or Telegram assets', () => {
     if (/^https:\/\/telegram\.org\//.test(ref)) continue;
     // A relative ref resolves under /pro/tg-session/ itself.
     const abs = ref.startsWith('/') ? ref : '/pro/tg-session/' + ref;
-    assert.ok(EXEMPT.some((p) => abs === p || abs.startsWith(p + '/')) || EXEMPT_FILES.includes(abs), `${ref} is not under an auth-exempt path`);
+    assert.ok(EXEMPT.some((p) => abs === p || abs.startsWith(p + '/')), `${ref} is not under an auth-exempt path`);
   }
   const indexJs = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8');
-  for (const p of [...EXEMPT, ...EXEMPT_FILES]) assert.ok(indexJs.includes(`'${p}'`), `${p} is no longer auth-exempt in index.js`);
+  for (const p of EXEMPT) assert.ok(indexJs.includes(`'${p}'`), `${p} is no longer auth-exempt in index.js`);
 });
 
 // A relayed remote ask is labelled and set apart; its images load only as
@@ -52,12 +50,11 @@ test('tg-session labels remote asks and shows only data: images', () => {
 test('tg-session lists remote sessions as text and answers naming the tab', () => {
   const js = fs.readFileSync(path.join(ROOT, 'public/tg-session/tg-session.js'), 'utf8');
   const html = fs.readFileSync(path.join(ROOT, 'public/tg-session/index.html'), 'utf8');
-  assert.match(html, /<main id="picker"[^>]*>\s*<div id="remote-list" hidden><\/div>\s*<div id="picker-runs"><\/div>/);
-  assert.doesNotMatch(js, /pickerEl\.innerHTML\s*=/, 'the runs re-render must not wipe the remote list');
-  assert.match(js, /applyRuns\(data\.runs, data\.remote\)/);
+  assert.match(html, /<main id="picker"[^>]*>\s*<div id="remote-list" hidden><\/div>\s*<div id="hub-list"><\/div>/);
+  assert.doesNotMatch(js, /pickerEl\.innerHTML\s*=/, 'the hub re-render must not wipe the remote list');
+  assert.match(js, /remoteGroups = Array\.isArray\(data && data\.remote\) \? data\.remote : \[\];/, 'the remote section comes from the hub');
   assert.match(js, /app\.api\('remote\/answer', \{ method: 'POST', body: answerBody\(ask, answer\) \}\)/);
   assert.match(js, /if \(p\.remote && typeof p\.remote\.tabId === 'string'\) body\.tabId = p\.remote\.tabId;/);
-  assert.match(js, /body: answerBody\(pending\[0\], answer\)/);
   const list = js.slice(js.indexOf('// --- remote sessions'), js.indexOf('// --- navigation'));
   assert.ok(list.length > 500, 'the remote list section');
   assert.doesNotMatch(list, /innerHTML/, 'nothing in the remote list goes through innerHTML');
@@ -82,4 +79,32 @@ test('tg-session page CSP: same-origin media / connect, blob: media, Telegram sc
   assert.deepEqual(dir['object-src'], ["'none'"]);
   assert.deepEqual(dir['base-uri'], ["'self'"]);
   assert.ok(html.indexOf('http-equiv="Content-Security-Policy"') < html.indexOf('<script'), 'the policy comes before any script');
+});
+
+// The home page is the hub (docs/miniapp-voice.md "Sessions hub"): one fetch of
+// api/hub, hub/seen and presence; the single bound session of before and the
+// run transcript view are gone.
+test('tg-session page: hub, hub/seen and presence; no legacy single-session calls, no run transcript view', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'public/tg-session/tg-session.js'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'public/tg-session/index.html'), 'utf8');
+  assert.match(js, /app\.api\('hub'\)/);
+  assert.match(js, /app\.api\('hub\/seen', \{ method: 'POST', body: \{ key: key \} \}\)/);
+  assert.match(js, /app\.api\('presence', \{ method: 'POST', body: body \}\)/);
+  assert.match(js, /HUB_POLL_MS = 3000/);
+  assert.match(js, /ITEM_POLL_MS = 5000/);
+  assert.doesNotMatch(js, /app\.api\('(state|send|answer|esc|end|runs)'/, 'the removed single-session and run-list routes');
+  assert.doesNotMatch(js, /applyLegacy|pollLegacy|enterLegacy|endLegacy/);
+  assert.doesNotMatch(js, /renderMarkdown|marked|DOMPurify|conversation|inputbar|picker-runs/);
+  // Server text is only ever set as text: no innerHTML besides the static <option> of a form dropdown.
+  assert.deepEqual(js.match(/\.innerHTML\s*=[^\n]*/g), [".innerHTML = '<option value=\"\" disabled selected>Choose…</option>';"]);
+  assert.match(js, /No live agent sessions\. Ask Horst in the chat to start one\./);
+  // The page is one hub plus a session view; the old run-view ids are gone.
+  for (const id of ['conversation', 'inputbar', 'picker-runs', 'msg-input', 'run-actions', 'marked.min.js', 'purify.min.js']) assert.ok(!html.includes(id), id);
+  for (const id of ['hub-list', 'remote-list', 'back-btn', 'voice']) assert.ok(html.includes(`id="${id}"`), id);
+  // tg-presence.js comes before the page script.
+  const at = (f) => html.indexOf(`src="${f}"`);
+  assert.ok(at('tg-presence.js') > 0 && at('tg-presence.js') < at('tg-session.js'), 'tg-presence.js loads before tg-session.js');
+  assert.ok(at('tg-voice.js') < at('tg-session.js'));
+  // Leaving a session closes the stream; Off is the only voice/off.
+  assert.doesNotMatch(js, /voice\/off/);
 });

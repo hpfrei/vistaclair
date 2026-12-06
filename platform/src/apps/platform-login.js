@@ -143,7 +143,7 @@ async function edit(chatId, messageId, text, markup) {
 // --- /start login_<code> ----------------------------------------------------------
 
 // Handles a `/start login_…` message. Always consumes it (never reaches the
-// menu, a bound session, Horst or a claim); replies only to the owner.
+// menu, Horst or a claim); replies only to the owner.
 async function handleStart(msg) {
   if (!login) return true;
   if (!isOwnerAct(msg.chat, msg.from)) return true;

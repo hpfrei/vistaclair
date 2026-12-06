@@ -50,7 +50,8 @@ function harness(t, { fastPrompt, dataHome } = {}) {
     getSettings: () => ({ name: 'Main' }),
     sessionDir: () => sessDir,
   };
-  const sessions = new Map([['S1', session]]);
+  const second = { ...session, sessId: 'S2', tabId: 'tab2', state: 'idle', getSettings: () => ({ name: 'Second' }) };
+  const sessions = new Map([['S1', session], ['S2', second]]);
   const mgr = { getBySessId: (id) => sessions.get(id) || null, get: (tab) => [...sessions.values()].find(s => s.tabId === tab) || null, getExternal: () => null, getByInstanceId: () => null };
   const listeners = new Set();
   const clients = new Set();
@@ -297,6 +298,42 @@ test('attach after text mode: audio again from the next line, nothing replayed; 
   assert.deepEqual(h.engine.api.off('S1'), { ok: true });
   assert.equal(c.of('voice:state').at(-1).sessions[0].on, false);
   assert.deepEqual(h.engine.api.off('S1'), { ok: false });
+});
+
+test('one client hears one session: switching moves the audio, the other stays on in text mode', async (t) => {
+  const h = harness(t, { fastPrompt: async (a) => reply('question', { type: 'say', text: String(a.message).includes('"Second"') ? 'Two here.' : 'One here.' }) });
+  const out = [];
+  h.engine.api.onTextOut((m) => out.push(m));
+  // an API client (the Mini App's stream) on S1, then on S2: S1 stays on, in text mode
+  const c = fakeClient('mini-sw');
+  h.engine.api.on('S1', c);
+  h.engine.api.on('S2', null);
+  assert.deepEqual(h.engine.api.attach('S2', c), { ok: true, mode: 'audio' });
+  assert.equal(h.engine.api.state('S1').on, true, 'switching never turns the other session off');
+  assert.equal(h.engine.api.state('S1').mode, 'text');
+  assert.equal(h.engine.api.state('S2').mode, 'audio');
+  assert.equal(h.engine.api.state('S2').clientId, 'mini-sw');
+  assert.ok(c.of('voice:flush').some(m => m.sessId === 'S1'), 'what was queued for the left session is flushed');
+  await settle(); h.reset(); c.got.length = 0; out.length = 0;
+  await h.engine.api.text('S1', 'how is one');
+  await settle();
+  assert.equal(c.of('voice:say').length, 0, 'the left session speaks no more to the client');
+  assert.equal(h.calls.speak.length, 0);
+  assert.equal(out.length, 1, 'its line goes out as text');
+  assert.equal(out[0].sessId, 'S1');
+  assert.equal(h.engine.session('S1').lane.at(-1).kind, 'said', 'and lands in its lane');
+  assert.equal(h.engine.session('S1').lane.at(-1).mode, 'text');
+
+  // a dashboard socket: voice:on for S2 takes the audio there; S1 stays on, text mode
+  const ws = fakeWs(); h.clients.add(ws);
+  h.engine.turnOn('S1', ws);
+  assert.equal(h.engine.api.state('S1').mode, 'audio');
+  h.engine.turnOn('S2', ws);
+  assert.equal(h.engine.api.state('S1').on, true);
+  assert.equal(h.engine.api.state('S1').mode, 'text');
+  const view = ws.of('voice:state').at(-1).sessions;
+  assert.equal(view.find(s => s.sessId === 'S2').client, 'you');
+  assert.equal(view.find(s => s.sessId === 'S1').client, 'none');
 });
 
 test('a restart keeps voice on, in text mode until a client attaches', async (t) => {

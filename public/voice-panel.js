@@ -510,8 +510,8 @@
       const id = this.sessId();
       if (!id) return;
       audio.unlock();               // the click is the gesture
-      // One audio-on session per browser: the other one goes off first.
-      for (const [other, s] of model.sessions) if (other !== id && s.on && s.client === 'you') send({ type: 'voice:off', sessId: other });
+      // One audio session per window: the server moves this window's audio here; the session it leaves
+      // stays on, in text mode (docs/voice-clients.md "Clients").
       if (activeSess !== id) { queue.reset(); activeSess = id; }
       send({ type: 'voice:on', sessId: id });
     }

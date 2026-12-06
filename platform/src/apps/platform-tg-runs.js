@@ -59,7 +59,7 @@ const tabRuns = new Map();    // tabId → runId (a tab that exited keeps its ru
 let sweepTimer = null;
 
 // init({ orchestration, cliSessionManager, store, broadcaster, pendingQuestions,
-//        state: { get() → { runs }, save() }, controlChatId?,
+//        state: { get() → { runs }, save() }, controlChatId?, present?() (tg-hub.js),
 //        tgCall?(method, params), remoteStatus?(tabId), now?, cardEditMs?, settleMs?,
 //        refreshDebounceMs?, sweepMs? })
 function init(options = {}) {
@@ -93,7 +93,7 @@ function runs() {
 
 function save() { deps.state.save(); }
 
-function getBinding(runId) { return runs()[runId] || null; }
+function followOf(runId) { return runs()[runId] || null; }
 
 function boundRuns(chatId) {
   return Object.entries(runs()).filter(([, b]) => chatId == null || String(b.chatId) === String(chatId)).map(([runId]) => runId);
@@ -357,7 +357,7 @@ function openMarkup(runId) {
 async function bind(chatId, runId) {
   if (chatId == null) throw new Error('no chat');
   const d = await mustDescribe(runId);
-  let b = getBinding(runId);
+  let b = followOf(runId);
   if (b && String(b.chatId) === String(chatId)) {
     await serial(runId, () => refresh(runId, { resend: true }));
     return b;
@@ -388,7 +388,7 @@ async function bind(chatId, runId) {
 }
 
 async function unbind(runId, { note = '⏏ Disconnected from Telegram.' } = {}) {
-  const b = getBinding(runId);
+  const b = followOf(runId);
   if (!b) return false;
   await serial(runId, async () => {
     const t = timers.get(runId);
@@ -427,7 +427,7 @@ async function send(chatId, runId, text) {
   const body = String(text || '').trim();
   if (!body) throw new Error('text required');
   const { session } = await liveOrchestrator(runId);
-  if (!getBinding(runId) && chatId != null) await bind(chatId, runId);
+  if (!followOf(runId) && chatId != null) await bind(chatId, runId);
   if (typeof session.submit === 'function') session.submit(body);
   else { session.writeWhenReady(body); session.writeWhenReady('\r', undefined, 400); }
   return { ok: true };
@@ -449,7 +449,7 @@ async function answerAsk(runId, askId, answer, { via = 'Mini App', tabId = null 
   if (!pending || askRun(pending) !== runId) throw new Error('question not pending for this run');
   const refusal = tabRefusal(pending, tabId);
   if (refusal) throw new Error(refusal);
-  const b = getBinding(runId);
+  const b = followOf(runId);
   if (b && b.asks && b.asks[askId]) await closeAsk(b, askId, `✅ Answered in the ${via}.`);
   pending.resolve(answer);
   try { deps.broadcaster?.broadcast({ type: 'ask:answered', askId }); } catch {}
@@ -563,7 +563,7 @@ function gone(res) {
 
 // Send or edit the card now. Runs inside the run's serial chain.
 async function flushCard(runId, { resend = false } = {}) {
-  const b = getBinding(runId);
+  const b = followOf(runId);
   const want = cards.get(runId);
   if (!b || !want || !want.pending) return;
   const { text, markup } = want.pending;
@@ -586,7 +586,7 @@ async function flushCard(runId, { resend = false } = {}) {
 function scheduleCard(runId, text, markup, { resend = false } = {}) {
   let want = cards.get(runId);
   if (!want) { want = { text: null, editedAt: 0, pending: null }; cards.set(runId, want); }
-  if (!resend && want.text === text && JSON.stringify(want.markup) === JSON.stringify(markup) && getBinding(runId)?.cardId) return null;
+  if (!resend && want.text === text && JSON.stringify(want.markup) === JSON.stringify(markup) && followOf(runId)?.cardId) return null;
   want.pending = { text, markup };
   want.markup = markup;
   if (resend) return flushCard(runId, { resend: true });
@@ -599,14 +599,17 @@ function scheduleCard(runId, text, markup, { resend = false } = {}) {
   return null;
 }
 
+// While a Mini App page is open (tg-hub.js presence) nothing is pushed: its badges say it.
+const muted = () => { try { return !!(deps.present && deps.present()); } catch { return false; } };
+
 async function push(runId, text) {
-  const b = getBinding(runId);
-  if (!b) return;
+  const b = followOf(runId);
+  if (!b || muted()) return;
   await tg('sendMessage', { chat_id: b.chatId, text: text.slice(0, 4096), ...(openMarkup(runId) ? { reply_markup: openMarkup(runId) } : {}) });
 }
 
 function requestRefresh(runId, delay) {
-  if (!getBinding(runId) || refreshes.has(runId)) return;
+  if (!followOf(runId) || refreshes.has(runId)) return;
   const t = setTimeout(() => { refreshes.delete(runId); serial(runId, () => refresh(runId)); }, delay ?? deps.refreshDebounceMs ?? REFRESH_DEBOUNCE_MS);
   if (t.unref) t.unref();
   refreshes.set(runId, t);
@@ -614,7 +617,7 @@ function requestRefresh(runId, delay) {
 
 // The run's present: pushes for what is new, then the card. Serial per run.
 async function refresh(runId, { resend = false } = {}) {
-  const b = getBinding(runId);
+  const b = followOf(runId);
   if (!b) return;
   const d = await describe(runId);
   if (!d) {
@@ -714,8 +717,9 @@ function questionsOf(askId, msg) {
 }
 
 async function postQuestion(runId, askId, msg) {
-  const b = getBinding(runId);
+  const b = followOf(runId);
   if (!b || (b.asks && b.asks[askId])) return; // a replay of one already posted
+  if (muted()) return;                          // the Mini App is open: no message
   const q = questionsOf(askId, msg);
   if (!q) return;
   b.asks = b.asks || {};
@@ -741,7 +745,7 @@ async function postQuestion(runId, askId, msg) {
   if (open) rows.push(open);
   const res = await tg('sendMessage', { chat_id: b.chatId, text, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) });
   const messageId = res && res.result && res.result.message_id;
-  if (!getBinding(runId) || !b.asks[askId]) { // answered or unbound while it was being sent
+  if (!followOf(runId) || !b.asks[askId]) { // answered or unbound while it was being sent
     if (messageId) await tg('editMessageText', { chat_id: b.chatId, message_id: messageId, text: `${text}\n\nNo longer waiting.` });
     return;
   }
@@ -773,14 +777,14 @@ function bindingOfAsk(askId) {
 function handleBroadcast(msg) {
   if (!enabled() || !msg || !msg.type) return;
   try {
-    if (msg.type === 'orchestration:run' && msg.runId && getBinding(msg.runId)) {
+    if (msg.type === 'orchestration:run' && msg.runId && followOf(msg.runId)) {
       requestRefresh(msg.runId);
     } else if (msg.type === 'ask:question' && (msg.tabId || isRemoteAsk(msg))) {
       // A relayed ask: its pending entry, else the message's remote tab.
       const runId = isRemoteAsk(msg)
         ? askRun((deps.pendingQuestions && deps.pendingQuestions.get(msg.askId)) || msg)
         : runOfTab(msg.tabId);
-      if (runId && getBinding(runId)) serial(`ask:${msg.askId}`, () => postQuestion(runId, msg.askId, msg));
+      if (runId && followOf(runId)) serial(`ask:${msg.askId}`, () => postQuestion(runId, msg.askId, msg));
     } else if ((msg.type === 'ask:answered' || msg.type === 'ask:timeout') && msg.askId) {
       const hit = bindingOfAsk(msg.askId);
       if (hit) {
@@ -789,11 +793,11 @@ function handleBroadcast(msg) {
       }
     } else if (msg.type === 'cli:exit' && msg.tabId) {
       const runId = runOfTab(msg.tabId);
-      if (runId && getBinding(runId)) requestRefresh(runId);
+      if (runId && followOf(runId)) requestRefresh(runId);
     } else if (msg.type === 'cli:paused') {
       for (const runId of Object.keys(runs())) requestRefresh(runId);
     } else if (msg.type === 'sdk:event' && msg.runId && msg.ev && msg.ev.platform && msg.ev.platform.kind === 'status') {
-      if (getBinding(msg.runId)) requestRefresh(msg.runId);
+      if (followOf(msg.runId)) requestRefresh(msg.runId);
     }
   } catch (err) {
     console.error('[tg-runs] broadcast handler error:', err.message);
@@ -801,7 +805,7 @@ function handleBroadcast(msg) {
 }
 
 // ---------------------------------------------------------------------------
-// The control bot: the Sessions list and the card / question buttons
+// The control bot: the Runs list and the card / question buttons
 // ---------------------------------------------------------------------------
 
 // Paused: the run is, and its orchestrator is not open.
@@ -813,7 +817,7 @@ function listed(r) {
   return listPaused(r) || r.pausing || (r.state && !['exited', 'closed', 'ended', 'stopped'].includes(r.state));
 }
 
-// The "💻 Sessions" view: live and paused runs; tap = bind (+ card), a paused
+// The "💻 Runs" view: live and paused runs; tap = bind (+ card), a paused
 // one offers Resume (which binds too).
 async function sessionsView(chatId) {
   const list = (await listRuns()).filter(listed).slice(0, 8);
@@ -821,7 +825,7 @@ async function sessionsView(chatId) {
   const lines = ['Orchestrator runs — tap one to follow it here:', ''];
   const rows = [];
   for (const r of list) {
-    const bound = getBinding(r.runId) && String(getBinding(r.runId).chatId) === String(chatId);
+    const bound = followOf(r.runId) && String(followOf(r.runId).chatId) === String(chatId);
     const label = clip(r.title || r.name || r.runId, 40);
     const state = listPaused(r) ? 'paused' : r.pausing ? 'pausing' : r.state;
     lines.push(`${bound ? '🔗' : '•'} ${label} — ${state}${r.workerCount ? `, ${r.workerCount} worker${r.workerCount === 1 ? '' : 's'}` : ''}`);
@@ -859,7 +863,7 @@ async function handleCallback(chatId, data, message) {
     const posted = hit && hit.b.asks[askId];
     const refusal = tabRefusal(pending, posted && posted.tabId);
     if (refusal) return say(`Not answered: ${refusal} — open the Mini App.`);
-    const b = getBinding(runId);
+    const b = followOf(runId);
     if (b && b.asks && b.asks[askId]) await closeAsk(b, askId, `✅ Answered: ${opt.label}`);
     pending.resolve([{ id: q.id, question: q.question, answer: opt.value }]);
     try { deps.broadcaster?.broadcast({ type: 'ask:answered', askId }); } catch {}
@@ -893,7 +897,7 @@ function runsSummary(list, chatId) {
   return list.map((r) => ({
     runId: r.runId, name: r.name || `orch-${r.runId}`, title: r.title || null, engine: r.engine || 'cli',
     state: r.state || null, busy: !!r.busy, paused: !!r.paused, pausing: !!r.pausing,
-    bound: !!getBinding(r.runId) && (chatId == null || String(getBinding(r.runId).chatId) === String(chatId)),
+    bound: !!followOf(r.runId) && (chatId == null || String(followOf(r.runId).chatId) === String(chatId)),
     workerCount: r.workerCount || 0, pendingQuestions: counts.get(r.runId) || 0, updatedAt: r.updatedAt || null,
   }));
 }
@@ -915,7 +919,7 @@ async function runDetail(runId, since, chatId) {
   const listedRun = (await listRuns()).find((r) => r.runId === runId) || {};
   const phase = phaseOf(d);
   const t = transcript.read(transcriptSource(d), since);
-  const b = getBinding(runId);
+  const b = followOf(runId);
   return {
     runId,
     name: listedRun.name || d.orchestrator || `orch-${runId}`,
@@ -939,8 +943,8 @@ async function runDetail(runId, since, chatId) {
 }
 
 // The run routes of the Mini App, under the tg-session base and its auth.
-// 404 for an unknown run, and for every route on a core without runs (the
-// client then falls back to the legacy single session); other errors 400.
+// 404 for an unknown run, and for every route on a core without runs; other
+// errors 400.
 function mountApi(router, base, authed) {
   const guard = (handler) => authed(async (req, res, rec) => {
     if (!enabled()) return res.status(404).json({ error: 'not found: this server has no orchestration runs' });
@@ -1012,6 +1016,7 @@ async function _settled() {
 module.exports = {
   init, enabled, handleBroadcast, handleCallback, sessionsView, mountApi,
   bind, unbind, send, interrupt, answerAsk, answerRemote, remoteSessions, pauseRun, resumeRun, refreshOrchestrator,
-  getBinding, boundRuns, runOfTab, askRun, orchestratorTabOf, inlineOptions, runDetail,
+  followOf, boundRuns, runOfTab, askRun, orchestratorTabOf, inlineOptions, runDetail,
+  listRuns, describe, phaseOf, trulyIdle,
   refresh: (runId) => serial(runId, () => refresh(runId)), _settled,
 };

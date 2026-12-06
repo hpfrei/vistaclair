@@ -237,7 +237,6 @@ test('d. external work: horst.chat, governance decide/update, change requests an
         assert.match(cr.request({ instanceId: 'x', to: 'other', prompt: 'p' }).error, refused, `${label}: change request`);
         assert.match(cr.launch('nope').error || '', /unknown request|not available/);
         assert.throws(() => require('../src/apps/cli-workspace').open('plain', { title: 't', instructions: 'i' }), refused, `${label}: workspace`);
-        assert.throws(() => require('../src/apps/platform-tg-session').launch(1, { type: 'platform' }, 'p'), refused, `${label}: control-bot session`);
         await assert.rejects(() => require('../src/apps/peer-remote-master').launch('peer', {}, { kind: 'owner' }), refused, `${label}: remote session`);
         await assert.rejects(() => require('../src/apps/peer-remote-host').launch({}), refused, `${label}: remote worker`);
         assert.throws(() => aiPower.assertMay('session', { app: 'plain' }), (e) => e.code === 'E_EXTERNAL_CEILING');
@@ -266,7 +265,7 @@ test('d. every platform session launch site goes through the one gate', () => {
     // A core launchSession call, or a remote-session launch (Agent SDK on a peer).
     if (/\.launchSession\(/.test(src) || /^peer-remote-(master|host|slave)\.js$/.test(f)) sites.push([f, src]);
   }
-  assert.deepEqual(sites.map(([f]) => f).sort(), ['app-change-requests.js', 'cli-workspace.js', 'index.js', 'peer-remote-host.js', 'peer-remote-master.js', 'peer-remote-slave.js', 'platform-tg-session.js'],
+  assert.deepEqual(sites.map(([f]) => f).sort(), ['app-change-requests.js', 'cli-workspace.js', 'index.js', 'peer-remote-host.js', 'peer-remote-master.js', 'peer-remote-slave.js'],
     'a new launch site must be added here AND gated');
   for (const [f, src] of sites) {
     assert.ok(src.includes("assertMay('session'"), `${f} launches a session without the ai-power gate`);

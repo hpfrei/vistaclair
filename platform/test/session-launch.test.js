@@ -1,11 +1,10 @@
-// The session.launch kind (session-launch.js, declared in capabilities/apps.js)
-// and the voice middleman's text fallback (agent/horst-voice-tg.js): the
+// The session.launch kind (session-launch.js, declared in capabilities/apps.js): the
 // staged `request` is the owner's own turn text whatever the model passes; only
 // the owner's chat stages one; Telegram's callback approve is refused while a
 // Mini App exists, the Mini App's approve (right version) launches through the
 // dashboard's launcher and hands the request to the middleman in text mode; the
-// card is its own Telegram message with the web_app button; the launch view API;
-// onTextOut lines reach the chat prefixed and a reply routes back. The launcher,
+// card is its own Telegram message with the web_app button; the launch view API.
+// The launcher,
 // ctx.voice and Telegram are stubs; governance, the kind and the card are real.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +17,6 @@ const appManager = require('../src/apps/app-manager');
 const capabilities = require('../src/apps/capabilities');
 const governance = require('../src/apps/governance/horst-governance');
 const sessionLaunch = require('../src/apps/session-launch');
-const voiceTg = require('../src/apps/agent/horst-voice-tg');
 const platformHorst = require('../src/apps/platform-horst');
 const tgSession = require('../src/apps/platform-tg-session');
 const telegram = require('../src/apps/telegram');
@@ -222,53 +220,8 @@ test('the launch view and approve routes: shapes, 404 for another kind or an unk
   // Mounted on the Mini App's router under /pro/tg-session/api/launch.
   const routes = [];
   const router = { get: (p2) => routes.push(`GET ${p2}`), post: (p2) => routes.push(`POST ${p2}`) };
-  tgSession.init({ deps: {}, secretStore: { readSecretFile: () => ({ sessions: {}, runs: {} }), writeSecretFile() {} }, appsDir: tmp, cliSessionManager: { get: () => null }, broadcaster: {}, controlChatId: () => 42 });
+  tgSession.init({ deps: {}, secretStore: { readSecretFile: () => ({ runs: {} }), writeSecretFile() {} }, appsDir: tmp, cliSessionManager: { get: () => null }, broadcaster: {}, controlChatId: () => 42 });
   tgSession.mountApi(router);
   assert.ok(routes.includes('GET /pro/tg-session/api/launch/:proposalId'));
   assert.ok(routes.includes('POST /pro/tg-session/api/launch/:proposalId/approve'));
-});
-
-// --- text fallback ---------------------------------------------------------------
-test('onTextOut lines reach the control chat prefixed, a reply routes into the session', async () => {
-  const sent = [];
-  let consumer = null;
-  const texts = [];
-  voiceTg.init({
-    dir: tmp,
-    voice: { onTextOut: (fn) => { consumer = fn; return () => { consumer = null; }; }, text: async (s, t, o) => { texts.push([s, t, o]); } },
-    controlChatId: () => 42,
-    isOwnerAct: () => true,
-    telegram: { call: async (method, params) => { sent.push({ method, ...params }); return { ok: true, result: { message_id: 700 + sent.length } }; } },
-  });
-  assert.equal(typeof consumer, 'function', 'one consumer registered');
-  await consumer({ sessId: 'sess-9', tabId: 'app-notes', kind: 'say', text: 'Done: dark mode is in.', at: 1 });
-  await consumer({ sessId: 'sess-9', tabId: 'app-notes', kind: 'ask', text: 'Which theme?', askId: 'a1', at: 2 });
-  assert.equal(sent[0].text, '🎧 notes · Done: dark mode is in.');
-  assert.equal(sent[1].text, '🎧 notes asks · Which theme?');
-  assert.equal(sent[0].reply_markup, undefined, 'no buttons');
-  assert.ok(sent.every((s) => s.method === 'sendMessage'), 'no voice messages out');
-  assert.equal(fs.existsSync(path.join(tmp, 'voice-tg.json')), true);
-
-  const msg = (over) => ({ chat: { id: 42 }, from: { id: 1 }, text: 'dark blue', reply_to_message: { message_id: 701 }, ...over });
-  assert.deepEqual(await voiceTg.replyFromTelegram(msg()), { ok: true, text: '→ Sent to the session.' });
-  assert.deepEqual(texts, [['sess-9', 'dark blue', { via: 'telegram' }]]);
-  assert.equal((await voiceTg.replyFromTelegram(msg({ reply_to_message: { message_id: 702 } }))).ok, true, 'the question line too');
-  // Not one of ours: the caller goes on.
-  assert.equal(await voiceTg.replyFromTelegram(msg({ reply_to_message: { message_id: 5 } })), null);
-  // A voice note or a picture: a short note, nothing reaches the session.
-  const n = texts.length;
-  const note = await voiceTg.replyFromTelegram(msg({ text: undefined, voice: { file_id: 'x' } }));
-  assert.equal(note.ok, false);
-  assert.match(note.text, /Reply with text/);
-  assert.equal(texts.length, n);
-  // Entries live 24 hours: a restart (reload from the file) still routes.
-  voiceTg.init({ dir: tmp, voice: { onTextOut: () => () => {}, text: async () => {} }, controlChatId: () => 42, isOwnerAct: () => true, telegram: { call: async () => ({}) } });
-  assert.equal((await voiceTg.replyFromTelegram(msg())).ok, true);
-  voiceTg.init({ dir: tmp, now: () => Date.now() + 25 * 3600 * 1000, voice: { text: async () => {} }, controlChatId: () => 42, isOwnerAct: () => true, telegram: { call: async () => ({}) } });
-  assert.equal(await voiceTg.replyFromTelegram(msg()), null, 'older than 24 hours: forgotten');
-});
-
-test('a reply from anyone but the owner is not routed', async () => {
-  voiceTg.init({ dir: tmp, voice: { onTextOut: () => () => {}, text: async () => { throw new Error('must not run'); } }, controlChatId: () => 42, isOwnerAct: () => false, telegram: { call: async () => ({}) } });
-  assert.equal(await voiceTg.replyFromTelegram({ chat: { id: 42 }, from: { id: 9 }, text: 'x', reply_to_message: { message_id: 701 } }), null);
 });

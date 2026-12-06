@@ -128,15 +128,29 @@ test('a run binding follows the run to its current orchestrator tab', async () =
   await settle();
 });
 
-test('an app-change binding resolves its run\'s current orchestrator by stamp', async () => {
+test('while a Mini App page is open, a followed run pushes nothing; the card is still kept', async () => {
   const w = world();
-  fs.writeFileSync(w.statePath, JSON.stringify({ sessions: { [CHAT]: { tabId: 'app-x', target: { type: 'app', name: 'x' }, runId: 'r1', startedAt: 1 } }, runs: {} }));
-  w.init();
-  w.sessions.set('tab-C', fakeSession('r1'));
-  w.sessions.get('tab-A').running = false;
-  tgSession.sendTurn(CHAT, 'hello');
-  assert.deepEqual(w.sessions.get('tab-C').submits, ['hello']);
+  const tgHub = require('../src/apps/tg-hub');
+  await tgRuns.bind(CHAT, 'r1');
   await settle();
+  const cardId = w.saved().runs.r1.cardId;
+  tgHub.touch();                                     // the Mini App says it is open
+  w.sent.length = 0;
+  w.ask('q-open', 'tab-A', [{ id: 'q', type: 'select', question: 'Which?', options: ['A', 'B'] }]);
+  w.run.orchestratorState = 'idle';
+  w.broadcaster.broadcast({ type: 'sdk:event', runId: 'r1', sessId: 's-1', ev: { platform: { kind: 'status', state: 'idle' } } });
+  await settle();
+  assert.equal(w.sent.filter((s) => s.method === 'sendMessage').length, 0, 'no push, no question message');
+  assert.ok(w.sent.some((s) => s.method === 'editMessageText' && s.params.message_id === cardId), 'the card is edited');
+  tgHub.away();
+  w.sent.length = 0;
+  w.run.orchestratorState = 'busy';
+  w.broadcaster.broadcast({ type: 'orchestration:run', runId: 'r1' });
+  await settle();
+  w.run.orchestratorState = 'idle';
+  w.broadcaster.broadcast({ type: 'orchestration:run', runId: 'r1' });
+  await settle();
+  assert.equal(w.sent.filter((s) => s.method === 'sendMessage' && /is idle/.test(s.params.text)).length, 1, 'absent: pushed');
 });
 
 test('sending is refused while the run is pausing or paused', async () => {
@@ -547,7 +561,7 @@ test('the Mini App reads 404 for an unknown run, and for runs on a core without 
   tgRuns.init({ state: { get: () => ({}), save() {} } });
   const off = await get('GET /pro/tg-session/api/runs', {});
   assert.equal(off.status, 404);
-  assert.match(off.body.error, /not found/i); // the client's legacy-fallback test
+  assert.match(off.body.error, /not found/i);
   assert.ok(w);
 });
 
@@ -703,7 +717,7 @@ test('remote answers from Telegram reach the right peer (peer-remote-master)', a
 
     // The run's remote ask: a chat button answers it for the tab it was posted for.
     const runAsk = [...w.pendingQuestions.keys()].find((id) => id.includes(t3.remoteTabId));
-    assert.equal(tgRuns.getBinding('r1').asks[runAsk].tabId, t3.tabId);
+    assert.equal(tgRuns.followOf('r1').asks[runAsk].tabId, t3.tabId);
     await tgRuns.handleCallback(CHAT, `vq:${runAsk}:0`);
     await settle();
     assert.deepEqual(calls.filter((c) => c.op === 'answer').at(-1), { peer: 's1', op: 'answer', args: { askId: `a-${t3.remoteTabId}`, answer: [{ id: 'go', question: 'Go?', answer: true }] } });

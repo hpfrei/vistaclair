@@ -1,5 +1,6 @@
 /* The CLI-session Mini App as a live voice client of core's voice middleman
-   (docs/miniapp-voice.md). Two views, both inside #voice of index.html:
+   (docs/miniapp-voice.md). Views inside #voice of index.html (the hub, the
+   home page, is tg-session.js; a tap on its card opens a session view here):
 
    - launch  ?launch=<proposalId>: a `session.launch` card (app, mode, model,
              the request verbatim) and ONE big "Start with voice" button. Its
@@ -7,12 +8,18 @@
              <audio>), asks for the microphone, keeps the screen awake, and
              then approves the card with the version shown; the page polls the
              launch until it names the session, then opens the voice view.
-   - voice   ?voice=<sessId>[&app=<name>]: the panel (mic, Hush, the speaking
-             line, the pending question with option buttons, a text input, open
-             requests, the lane newest first) over an SSE stream
-             (api/voice/stream with a ticket from api/voice/ticket): the stream
-             IS the voice client; it is closed whenever the webview hides, so
-             the middleman falls back to text mode (Telegram gets the lines).
+   - voice   ?voice=<sessId>[&app=<name>] (or ?run=<runId>): the panel (mic,
+             Hush, the speaking line, the pending question with option buttons,
+             a text input, open requests, the lane newest first) over an SSE
+             stream (api/voice/stream with a ticket from api/voice/ticket): the
+             stream IS the voice client, ONE session per stream. It is opened
+             when the view opens (voice off there -> voice/on at once, no tap)
+             and closed when the webview hides or the view is left (close(),
+             openVoice of another session): the session stays on in text mode,
+             its lines land in its lane. Leaving never posts voice/off. A run
+             adds a workers strip (from the voice state) and a follow toggle
+             (run/:id/bind | unbind); a run without a session (paused, exited)
+             shows its state and a Resume button until the hub item has one.
 
    The panel's logic is core's (public/voice-panel.js, VcVoicePure, served at
    core/voice-panel.js): the play queue, the mic model, the lane, the ask view,
@@ -98,7 +105,7 @@
 
   // env: { doc, win, nav, tg, app ({ api, raw }), EventSource, P (VcVoicePure),
   //        pickMime?(isSupported), mount (element), videoSrc, setUrl?(query),
-  //        setStatus?(cls, text), title?(text), setTimeout?, setInterval?, clearTimeout?, now? }
+  //        setStatus?(cls, text), title?(text), onOpen?(sessId, appName), setTimeout?, setInterval?, clearTimeout?, now? }
   function create(env) {
     var doc = env.doc, win = env.win || {}, nav = env.nav || {}, tg = env.tg || null, app = env.app, P = env.P;
     var later = env.setTimeout || setTimeout, cancelLater = env.clearTimeout || clearTimeout;
@@ -199,6 +206,7 @@
       wanted: false, lock: null, video: null,
       // In the Start tap: the API when there is one (a refusal falls back to the video), else the video now.
       start: function () {
+        if (this.wanted && (this.lock || this.video)) return;
         this.wanted = true;
         if (keepAwakePlan(nav) === 'api') this.request();
         else this.startVideo('no Wake Lock API');
@@ -261,12 +269,23 @@
     function gesture() {
       audio.unlock();
       var micP = askMic();
+      goLive();
+      return micP;
+    }
+
+    // Keep-awake and the closing confirmation, from a tap or the automatic voice/on.
+    function goLive() {
       wake.start();
       live = true;
       tgTry(function (t) { t.expand(); });
       tgTry(function (t) { t.disableVerticalSwipes && t.disableVerticalSwipes(); });
       tgTry(function (t) { t.enableClosingConfirmation && t.enableClosingConfirmation(); });
-      return micP;
+    }
+
+    // A tap that opens a session (a hub card): the audio unlock and keep-awake, no microphone prompt.
+    function unlock() {
+      audio.unlock();
+      goLive();
     }
 
     // The permission prompt; the tracks are released at once (each tap to talk opens its own).
@@ -296,15 +315,18 @@
 
     // ---- the stream (the voice client) ----
     var es = null, retryMs = 1000, retryTimer = null, connecting = false;
+    var epoch = 0;               // bumped when a session view is left: a ticket asked for the old one is dropped
 
     function connect() {
       if (!sessId || hidden || es || connecting) return;
       connecting = true;
+      var my = epoch, id = sessId;
       diag.stream = 'connecting'; onDiag();
-      app.api('voice/ticket', { method: 'POST', body: { sessId: sessId } }).then(function (t) {
+      app.api('voice/ticket', { method: 'POST', body: { sessId: id } }).then(function (t) {
+        if (my !== epoch) return;
         connecting = false;
         if (!sessId || hidden || es) return;
-        var src = new env.EventSource('api/voice/stream?sessId=' + encodeURIComponent(sessId) + '&k=' + encodeURIComponent(t.k));
+        var src = new env.EventSource('api/voice/stream?sessId=' + encodeURIComponent(id) + '&k=' + encodeURIComponent(t.k));
         es = src;
         src.onopen = function () { if (es !== src) return; retryMs = 1000; diag.stream = 'connected'; onDiag(); };
         src.onmessage = function (e) {
@@ -319,6 +341,7 @@
           if (src.readyState === 2) { closeStream(); retry(); } else { diag.stream = 'reconnecting'; onDiag(); }
         };
       }, function (e) {
+        if (my !== epoch) return;
         connecting = false;
         diag.stream = 'failed (' + (e && e.message || e) + ')';
         onDiag();
@@ -359,6 +382,7 @@
         }
         onDiag();
         render();
+        if (!autoOnDone && es && model.available) autoOn();
       } else if (msg.type === 'voice:lane') {
         P.applyLane(model, msg);
         renderLive();
@@ -379,6 +403,17 @@
     }
     function setNote(t) { note = t || ''; if (V.note) { V.note.textContent = note; V.note.hidden = !note; } }
 
+    // Opening a session view turns its voice on at once (no tap): the stream is open, so it becomes the audio client.
+    // Once per view: after an explicit Off the session stays off. A refusal leaves the "Turn voice on" button.
+    var autoOnDone = false;
+    function autoOn() {
+      autoOnDone = true;
+      var s = sess();
+      if (s && s.on) return;
+      goLive();
+      post('voice/on', { sessId: sessId }).then(function () { setNote(''); }, function (e) { setNote((e && e.message) || 'Could not turn voice on'); });
+    }
+
     function turnOn() {
       gesture();
       post('voice/on', { sessId: sessId }).then(function () { setNote(''); }, function (e) { setNote(e.message); });
@@ -390,6 +425,17 @@
       audio.stop();
       releaseLive();
       post('voice/off', { sessId: sessId }).catch(function (e) { setNote(e.message); });
+    }
+    var followBusy = false;
+    function followClick() {
+      if (!item || item.kind !== 'run' || !item.runId || followBusy) return;
+      var it = item, want = !it.followed;
+      followBusy = true;
+      renderRun();
+      post('run/' + encodeURIComponent(it.runId) + (want ? '/bind' : '/unbind'), {}).then(function () {
+        it.followed = want;
+        setNote('');
+      }, function (e) { setNote((e && e.message) || 'Could not change that'); }).then(function () { followBusy = false; renderRun(); });
     }
     function bargeIn() {
       queue.bargeIn();
@@ -503,6 +549,11 @@
       V.title = el('span', 'tv-title');
       V.off = btn('tv-off small ghost', 'Off', turnOff);
       V.head.append(V.title, V.off);
+      V.run = el('div', 'tv-run');
+      V.follow = btn('tv-follow small ghost', '📌 Follow in chat', followClick);
+      V.workers = el('div', 'tv-workers');
+      V.run.append(V.follow, V.workers);
+      V.run.hidden = true;
       diagEl = el('div', 'tv-diag');
       V.status = el('div', 'tv-status');
       V.action = btn('tv-action', '', turnOn);
@@ -535,7 +586,7 @@
       V.hb = el('div', 'tv-hb');
       V.reqs = el('div', 'tv-reqs');
       V.lane = el('div', 'tv-lane');
-      mount.append(V.head, diagEl, V.status, V.action, V.micWrap, V.micNote, V.speaker, V.ask, V.form, V.note, V.hb, V.reqs, V.lane);
+      mount.append(V.head, V.run, diagEl, V.status, V.action, V.micWrap, V.micNote, V.speaker, V.ask, V.form, V.note, V.hb, V.reqs, V.lane);
       setNote(note);
       onDiag();
       render();
@@ -545,6 +596,7 @@
       if (!V.mic) return;
       var s = sess();
       V.title.textContent = '🎧 Voice · ' + (appName || 'session');
+      renderRun();
       var mode = !model.answered ? { mode: 'connecting', text: 'Connecting…' } : P.sessionMode(model, s, { audioUnlocked: audio.unlocked });
       var m = mode.mode;
       V.status.textContent = m === 'connecting' ? mode.text : m === 'unavailable' ? mode.text : m === 'off' ? 'Voice is off for this session.' : '';
@@ -558,6 +610,32 @@
       V.input.disabled = !typing; V.send.disabled = !typing;
       renderMic();
       renderLive();
+    }
+
+    // A run: the follow toggle and the workers strip (the voice state's `workers`).
+    function renderRun() {
+      if (!V.run) return;
+      var it = item && item.kind === 'run' ? item : null;
+      V.run.hidden = !it;
+      if (!it) return;
+      V.follow.textContent = it.followed ? 'Unfollow' : '📌 Follow in chat';
+      V.follow.disabled = followBusy;
+      var s = sess();
+      var list = (s && s.workers) || [];
+      var sig = JSON.stringify(list);
+      if (sig === V.wSig) return;
+      V.wSig = sig;
+      V.workers.hidden = !list.length;
+      V.workers.replaceChildren.apply(V.workers, list.map(function (w) {
+        var row = el('div', 'tv-worker');
+        var st = String((w && w.state) || 'unknown').toLowerCase().replace(/[^a-z-]/g, '');
+        row.append(el('span', 'tv-dot st-' + (st || 'unknown')), el('span', 'tv-w-name', (w && w.name) || 'worker'));
+        if (w && w.remote) row.append(el('span', 'tv-chip', 'remote'));
+        if (w && w.agy) row.append(el('span', 'tv-chip', 'agy'));
+        row.title = String((w && w.state) || '');
+        if (w && w.doing) row.append(el('span', 'tv-w-doing', w.doing));
+        return row;
+      }));
     }
 
     function renderMic() {
@@ -624,13 +702,103 @@
     }
 
     // ---- views ----
-    function openVoice(id, name) {
+    var item = null;             // the hub item in view (a run's follow state and workers), or null
+    var pausedView = false;      // a run without a session: its state and Resume
+
+    // Leaves the session in view: recording discarded, queue emptied, stream closed (the server detaches, so the
+    // session stays on in text mode). NEVER voice/off: that is the Off button only.
+    function leave() {
+      discard();
+      queue.reset();
+      audio.stop();
+      epoch++;
+      connecting = false;
+      closeStream();
+      retryMs = 1000;
+      model = P.emptyModel();
+      mic.done('');
+    }
+
+    // Back to the hub, or away: leave() and let go of keep-awake. The audio element stays unlocked.
+    function close() {
+      leave();
+      sessId = null;
+      item = null;
+      pausedView = false;
+      releaseLive();
+    }
+
+    // opts: { noUrl (the page set the URL itself), item (the hub item) }. Another session in view is left first.
+    function openVoice(id, name, opts) {
+      opts = opts || {};
+      leave();
+      pausedView = false;
       sessId = String(id);
-      appName = name || appName || '';
-      if (env.setUrl) env.setUrl('voice=' + encodeURIComponent(sessId) + (appName ? '&app=' + encodeURIComponent(appName) : ''));
+      appName = name || '';
+      item = opts.item || null;
+      autoOnDone = false;
+      note = '';
+      followBusy = false;
+      if (env.setUrl && !opts.noUrl) env.setUrl('voice=' + encodeURIComponent(sessId) + (appName ? '&app=' + encodeURIComponent(appName) : ''));
       if (env.title) env.title('Voice · ' + (appName || 'session'));
+      if (env.onOpen) env.onOpen(sessId, appName);
       buildVoice();
       connect();
+    }
+
+    // A hub item of kind run: its session view, or (no session: paused, exited) its state with Resume.
+    function openRun(it) {
+      if (it && it.sessId) openVoice(it.sessId, it.app || it.title || '', { noUrl: true, item: it });
+      else openPaused(it);
+    }
+
+    var P_ = {};
+    function openPaused(it) {
+      leave();
+      sessId = null;
+      item = it;
+      pausedView = true;
+      clear();
+      P_ = {};
+      P_.box = el('div', 'tv-launch');
+      P_.msg = el('div', 'tv-launch-msg');
+      P_.resume = btn('tv-action', '▶ Resume', resumeClick);
+      P_.note = el('div', 'tv-note tv-err');
+      P_.note.hidden = true;
+      P_.box.append(P_.msg, P_.resume, P_.note);
+      mount.append(P_.box);
+      renderPaused();
+    }
+    function renderPaused() {
+      if (!P_.msg || !item) return;
+      P_.msg.textContent = 'This run is ' + String(item.state || 'not running') + '.';
+      P_.resume.hidden = item.state === 'pausing';
+      P_.resume.disabled = !!P_.busy;
+    }
+    function resumeClick() {
+      if (!item || !item.runId || P_.busy) return;
+      P_.busy = true;
+      P_.note.hidden = true;
+      renderPaused();
+      post('run/' + encodeURIComponent(item.runId) + '/resume', {}).then(function () {
+        P_.msg.textContent = 'Resuming…';
+      }, function (e) {
+        P_.note.textContent = (e && e.message) || 'Could not resume';
+        P_.note.hidden = false;
+      }).then(function () { P_.busy = false; if (pausedView) renderPaused(); });
+    }
+
+    // The hub's current item for what is in view (every few seconds): follow state, state, and a run that
+    // got (or changed) its session.
+    function setItem(it) {
+      if (!it) return;
+      if (it.kind === 'run') {
+        if (pausedView) { if (it.sessId) openRun(it); else { item = it; renderPaused(); } return; }
+        if (!it.sessId && sessId) { openPaused(it); return; }
+        if (it.sessId && sessId && it.sessId !== sessId) { openRun(it); return; }
+      }
+      item = it;
+      renderRun();
     }
 
     var L = {};
@@ -734,10 +902,10 @@
     function tick() { if (V.mic) renderLive(); }
 
     return {
-      openLaunch: openLaunch, openVoice: openVoice, tick: tick, handle: handle,
+      openLaunch: openLaunch, openVoice: openVoice, openRun: openRun, setItem: setItem, unlock: unlock, close: close, tick: tick, handle: handle,
       // tests
       _diag: diag, _queue: queue, _model: function () { return model; }, _views: function () { return { V: V, L: L }; },
-      _hidden: onHidden, _visible: onVisible, _wake: wake, _stream: function () { return es; },
+      _mount: function () { return mount; }, _hidden: onHidden, _visible: onVisible, _wake: wake, _stream: function () { return es; },
     };
   }
 

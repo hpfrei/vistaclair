@@ -14,18 +14,17 @@ const platformLogin = require('./platform-login');
 // claim the bot, and an unclaimed bot serves nobody.
 //
 // This chat is also HORST's Telegram chat (docs/horst-surfaces.md): free-text messages in
-// the claimed chat — when no CLI session is bound — go to Horst's chat pipeline
-// and he answers here. The briefing is NOT pushed here: it restates what the
+// the claimed chat go to Horst's chat pipeline and he answers here (a reply to a
+// long-running job's question is that job's answer). The briefing is NOT pushed here: it restates what the
 // owner has already seen, so it is journalled and read through an app
 // (ctx.horst.briefing()) instead of landing in this chat.
 //
-// Control capabilities: launch app-change / platform CLI sessions (interaction via the
-// /pro/tg-session/ Mini App, notifications in chat), restart the server, and
-// end a bound session with a safety assessment. While a session is bound,
-// plain messages go to that session — /menu always shows the buttons.
-// "💻 Sessions" follows orchestration runs (platform-tg-runs.js): a live card
-// per run and pushes, messages to a run only through the Mini App — plain
-// text never goes to a run.
+// Agent sessions are started through Horst (his `session.launch` card) and used
+// in the /pro/tg-session/ Mini App ("🎧 Sessions", its hub); the chat binds no
+// session and plain text never reaches one. While no Mini App page is open, a
+// session's question or its finished work is one message here (tg-hub.js).
+// "💻 Runs" follows orchestration runs (platform-tg-runs.js): a live card per
+// run and pushes. Restart the server with a confirm.
 //
 // EVERY control action is privileged: isPrivileged(message | callback) needs
 // restricted mode, a PRIVATE chat, and the sender to be the claimed owner
@@ -40,8 +39,6 @@ const KEY = '__platform__';
 const APPS_PER_PAGE = 8;
 let appManager = null;
 let scheduleRestart = null;
-// chatId → { mode: 'awaiting-app-prompt', appName } | { mode: 'awaiting-pro-prompt' }
-const chatStates = new Map();
 
 // The one privilege check. `actor` is the inbound message OR callback query
 // (chat + sender). Anything else — a bare chat id included — is refused.
@@ -66,20 +63,12 @@ function isOwnerChat(chatId) {
 function mainKeyboard(chatId) {
   if (!isOwnerChat(chatId)) return undefined;
   const rows = [];
-  const bound = tgSession.getBinding(chatId);
-  if (bound) {
-    const open = tgSession.openSessionMarkup();
-    if (open) rows.push(open.inline_keyboard[0]);
-    rows.push([{ text: '⏹ End session', callback_data: 'vc_end_session' }]);
-  } else {
-    rows.push([
-      { text: '🛠 Change app', callback_data: 'vc_change_app:0' },
-      { text: '💻 Vistaclair-pro CLI', callback_data: 'vc_pro_cli' },
-    ]);
-  }
+  // The sessions hub of the Mini App (no public URL: no Mini App, no button).
+  const hubUrl = tgSession.miniAppUrl();
   rows.push([
+    ...(hubUrl ? [{ text: '🎧 Sessions', web_app: { url: hubUrl } }] : []),
     { text: '📒 Directives', callback_data: 'vc_directives' },
-    ...(tgRuns.enabled() ? [{ text: '💻 Sessions', callback_data: 'vr_list' }] : []),
+    ...(tgRuns.enabled() ? [{ text: '💻 Runs', callback_data: 'vr_list' }] : []),
   ]);
   // Approvals open the Mini App directly — it is the decision surface now.
   // With no public URL there is no Mini App, so the button falls back to the
@@ -109,32 +98,14 @@ async function reply(chatId, text, markup, parseMode) {
 }
 
 function menuText(chatId) {
-  const binding = tgSession.getBinding(chatId);
-  if (binding) {
-    return `Horst here — a CLI session is bound to this chat: ${tgSession.describeTarget(binding.target)}. `
-      + 'Plain messages go to that session as your next instruction; /menu brings these buttons back, '
-      + 'and I\'ll chat with you again once the session ends.';
-  }
   if (isOwnerChat(chatId)) {
     return 'Horst here — this is the Vistaclair control chat. Just write to me to chat, '
-      + 'or pick a control action below. (/menu shows this again.)';
+      + 'or ask me to start an agent session on an app; 🎧 Sessions opens the live ones. '
+      + '(/menu shows this again.)';
   }
   return 'Vistaclair control bot. No actions are available in this chat: control actions '
     + '(sessions, restart) and chatting with Horst all require restricted mode '
     + 'with this chat claimed by its owner — see the dashboard Apps setup page.';
-}
-
-function appListKeyboard(page) {
-  const apps = appManager ? appManager.list() : [];
-  const start = page * APPS_PER_PAGE;
-  const slice = apps.slice(start, start + APPS_PER_PAGE);
-  const rows = slice.map((a) => [{ text: a.name, callback_data: `vc_app:${a.name}` }]);
-  const nav = [];
-  if (page > 0) nav.push({ text: '◀ Prev', callback_data: `vc_change_app:${page - 1}` });
-  if (start + APPS_PER_PAGE < apps.length) nav.push({ text: 'Next ▶', callback_data: `vc_change_app:${page + 1}` });
-  if (nav.length) rows.push(nav);
-  rows.push([{ text: '✖ Cancel', callback_data: 'vc_cancel' }]);
-  return { rows, count: apps.length };
 }
 
 // All installed apps and every configured app bot. Bots with a known username
@@ -299,38 +270,10 @@ async function handleCallback(cq) {
     const page = parseInt(data.split(':')[1], 10) || 0;
     const view = appsBotsView(page);
     await reply(chatId, view.text, view.markup);
-  } else if (data.startsWith('vc_change_app:')) {
-    if (tgSession.getBinding(chatId)) {
-      await reply(chatId, 'A session is already bound to this chat. End it first.', mainKeyboard(chatId));
-      return;
-    }
-    const page = parseInt(data.split(':')[1], 10) || 0;
-    const { rows, count } = appListKeyboard(page);
-    if (!count) {
-      await reply(chatId, 'No apps installed yet.', mainKeyboard(chatId));
-      return;
-    }
-    await reply(chatId, 'Which app do you want to change?', { inline_keyboard: rows });
-  } else if (data.startsWith('vc_app:')) {
-    const appName = data.slice('vc_app:'.length);
-    chatStates.set(chatId, { mode: 'awaiting-app-prompt', appName });
-    await reply(chatId, `Reply with the change you want for "${appName}".\n\n(Or /cancel to abort.)`);
-  } else if (data === 'vc_pro_cli') {
-    if (tgSession.getBinding(chatId)) {
-      await reply(chatId, 'A session is already bound to this chat. End it first.', mainKeyboard(chatId));
-      return;
-    }
-    chatStates.set(chatId, { mode: 'awaiting-pro-prompt' });
-    await reply(chatId, 'Reply with your instruction for the platform CLI.\n\n(Or /cancel to abort.)');
   } else if (data === 'vc_cancel') {
-    chatStates.delete(chatId);
     await reply(chatId, 'Cancelled.', mainKeyboard(chatId));
   } else if (data === 'vc_restart') {
-    const binding = tgSession.getBinding(chatId);
-    const warn = binding
-      ? `⚠️ A session is bound to this chat (${tgSession.describeTarget(binding.target)}) — a restart will interrupt any in-flight turn. `
-      : '';
-    await reply(chatId, `${warn}Restart Vistaclair now?`, {
+    await reply(chatId, 'Restart Vistaclair now?', {
       inline_keyboard: [[
         { text: '✅ Yes, restart', callback_data: 'vc_restart_confirm' },
         { text: '✖ Cancel', callback_data: 'vc_cancel' },
@@ -343,34 +286,9 @@ async function handleCallback(cq) {
     }
     await reply(chatId, 'Restarting Vistaclair…');
     scheduleRestart();
-  } else if (data === 'vc_end_session') {
-    if (!tgSession.getBinding(chatId)) {
-      await reply(chatId, 'No session is bound to this chat.', mainKeyboard(chatId));
-      return;
-    }
-    try {
-      const result = await tgSession.endSession(chatId, {});
-      if (!result.ended) {
-        await reply(chatId, 'Claude is still working on a turn. End anyway?', {
-          inline_keyboard: [[
-            { text: '⏹ End anyway', callback_data: 'vc_end_force' },
-            { text: '⏳ Keep waiting', callback_data: 'vc_cancel' },
-          ]],
-        });
-      }
-      // ended: endSession already sent the summary message
-    } catch (err) {
-      await reply(chatId, `End session failed: ${err.message}`);
-    }
   } else if (data === 'vr_list' || data.startsWith('vr:') || data.startsWith('vq:')) {
     // Orchestration runs: the list, a card's buttons, a question's answers.
     await tgRuns.handleCallback(chatId, data, cq.message);
-  } else if (data === 'vc_end_force') {
-    try {
-      await tgSession.endSession(chatId, { force: true });
-    } catch (err) {
-      await reply(chatId, `End session failed: ${err.message}`);
-    }
   }
 }
 
@@ -383,13 +301,12 @@ async function handleMessage(msg) {
   // `/start claim_<code>` reaches us only after telegram.js redeemed the code
   // (a bad one never gets here): this private chat now is the owner's.
   if (telegram.isClaimStart({ message: msg })) {
-    chatStates.delete(chatId);
     if (priv) await reply(chatId, '✅ This chat now controls Vistaclair. Only you can use this bot.', mainKeyboard(chatId));
     return;
   }
 
   // A dashboard login QR (`/start login_<code>`) comes first: it never reaches
-  // the menu, a bound session or Horst, and only the owner gets a reply.
+  // the menu or Horst, and only the owner gets a reply.
   if (telegram.isLoginStart({ message: msg })) {
     if (priv) await platformLogin.handleStart(msg);
     return;
@@ -397,7 +314,6 @@ async function handleMessage(msg) {
   if (/^\/sessions(?:@\w+)?$/.test(text) && priv && await platformLogin.handleSessionsCommand(msg)) return;
 
   if (text === '/cancel') {
-    chatStates.delete(chatId);
     await reply(chatId, 'Cancelled.', mainKeyboard(chatId));
     return;
   }
@@ -407,55 +323,15 @@ async function handleMessage(msg) {
     return;
   }
 
-  const pending = chatStates.get(chatId);
-  if (pending && text && priv) {
-    chatStates.delete(chatId);
-    try {
-      const target = pending.mode === 'awaiting-app-prompt'
-        ? { type: 'app', name: pending.appName }
-        : { type: 'pro' };
-      tgSession.launch(chatId, target, text);
-      const open = tgSession.openSessionMarkup();
-      await reply(chatId,
-        `Session started for ${tgSession.describeTarget(target)}. `
-        + (open ? 'Open it below to follow along — you\'ll also get notified here when Claude needs you.'
-                : 'No public URL is configured, so the Mini App button is unavailable — you\'ll get chat notifications; plain messages go to Claude.'),
-        open || mainKeyboard(chatId));
-    } catch (err) {
-      await reply(chatId, `Could not start the session: ${err.message}`, mainKeyboard(chatId));
-    }
-    return;
-  }
-
-  // A reply to one of the voice middleman's text lines (agent/horst-voice-tg.js)
-  // goes into that session — text only; any other reply gets a short note.
-  if (priv && msg.reply_to_message && !text.startsWith('/')) {
-    const voiceReply = await platformHorst.answerVoiceReply(msg);
-    if (voiceReply) {
-      await reply(chatId, voiceReply.text);
-      return;
-    }
-  }
-
   // A reply to a long-running tool's question (agent/horst-jobs.js) is its
-  // answer, whatever else the chat is bound to.
+  // answer. Nothing else in the chat reaches a session: agent sessions are
+  // talked to in the Mini App.
   if (priv && text && msg.reply_to_message && !text.startsWith('/')) {
     const answered = platformHorst.answerJobQuestion(msg, msg.reply_to_message.message_id, text);
     if (answered) {
       await reply(chatId, answered.text);
       return;
     }
-  }
-
-  // Bound session: plain text = next instruction for Claude.
-  if (priv && tgSession.getBinding(chatId) && text && !text.startsWith('/')) {
-    try {
-      tgSession.sendTurn(chatId, text);
-      await reply(chatId, '→ Sent to Claude.');
-    } catch (err) {
-      await reply(chatId, `Send failed: ${err.message}`);
-    }
-    return;
   }
 
   // Media in the claimed chat (voice/photo/document): enrich into text so the
@@ -476,7 +352,7 @@ async function handleMessage(msg) {
     }
   }
 
-  // Free text (or enriched media) in the claimed chat with no bound session:
+  // Free text (or enriched media) in the claimed chat:
   // this is Horst's chat. He replies here; directives his reply proposes get
   // confirm buttons.
   if (priv && effectiveText) {
@@ -590,7 +466,6 @@ function setRestricted(restricted) {
 
 function removeAllowedChat(chatId) {
   const result = telegram.removeAllowedChat(KEY, chatId);
-  chatStates.delete(Number(chatId));
   return result;
 }
 
