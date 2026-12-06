@@ -57,10 +57,12 @@ const status = (port, id, url) => send(port, { method: 'GET', url, headers: { 'X
 const partials = (a) => { try { return fs.readdirSync(a.partialDir); } catch { return []; } };
 
 // n bytes after an mp4 head, generated lazily (never held whole).
-function generated(n, head = MP4_HEAD) {
+// onRead(sentBytes) runs before each chunk is produced (the backpressure probe).
+function generated(n, head = MP4_HEAD, onRead = null) {
   let sent = 0;
   return new Readable({
     read() {
+      if (onRead) onRead(sent);
       if (sent === 0 && head) { this.push(head); sent = head.length; return; }
       if (sent >= n) return this.push(null);
       const len = Math.min(1 * MB, n - sent);
@@ -73,14 +75,25 @@ function generated(n, head = MP4_HEAD) {
 test('a 64 MB streamed body (chunked, no Content-Length) completes without buffering', async () => {
   const a = await mkApp({ subdir: 'footage', maxBytes: 8 * 2 ** 30, accept: ['video/*'] });
   try {
-    const rss0 = process.memoryUsage().rss;
-    const r = await send(a.port, { headers: { 'Content-Type': 'application/octet-stream', 'X-Upload-Name': 'big.mp4' }, body: generated(64 * MB) });
+    // What is measured: bytes in flight = bytes the client has produced minus bytes
+    // the server has already written to its .part file, sampled at every chunk the
+    // client produces. A streamed body keeps this bounded by the socket and stream
+    // buffers (a few MB); a body buffered in memory before it is written lets it
+    // grow towards the whole 64 MB. Unlike an RSS delta it does not depend on when
+    // the GC runs or on what else the machine is doing.
+    let maxInFlight = 0;
+    const probe = (sent) => {
+      let written = 0;
+      try { for (const f of partials(a)) written += fs.statSync(path.join(a.partialDir, f)).size; } catch {}
+      maxInFlight = Math.max(maxInFlight, sent - written);
+    };
+    const r = await send(a.port, { headers: { 'Content-Type': 'application/octet-stream', 'X-Upload-Name': 'big.mp4' }, body: generated(64 * MB, MP4_HEAD, probe) });
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.mimeType, 'video/mp4');
     assert.equal(r.json.size, 64 * MB);
     assert.equal(r.json.path, path.join(a.uploadsDir, 'footage', 'big.mp4'));
     assert.equal(fs.statSync(r.json.path).size, 64 * MB);
-    assert.ok(process.memoryUsage().rss - rss0 < 48 * MB, 'body was not buffered');
+    assert.ok(maxInFlight < 32 * MB, `body was not buffered (peak in flight ${(maxInFlight / MB).toFixed(1)} MB)`);
     assert.deepEqual(partials(a).filter((f) => f.endsWith('.part')), []);
   } finally { await a.close(); }
 });
