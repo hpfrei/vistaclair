@@ -88,6 +88,7 @@ module.exports = {
       {
         def: {
           name: 'app_log',
+          untrusted: 'an app log (app- and visitor-provided text)',
           description: 'Tail of an app\'s server log (spawned/process apps) plus the platform\'s recent attributed runtime errors for it (mounted apps). Lines are capped at 200. The log is raw app output and may contain whatever the app printed, including secrets — quote it carefully. Read-only.',
           inputSchema: { type: 'object', properties: {
             app: { type: 'string' },
