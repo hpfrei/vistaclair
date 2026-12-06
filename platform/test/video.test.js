@@ -166,7 +166,7 @@ test('success: request body, file written, measured facts, licence, costUsd, ign
   const c = calls[0];
   assert.equal(c.url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
   assert.equal(c.headers['x-goog-api-key'], 'g-test-key');
-  assert.deepEqual(c.body, { model: 'gemini-omni-1.2-flash', input: 'a fox in snow', response_format: { type: 'video', aspect_ratio: '9:16', resolution: '720p', duration: 10, delivery: 'inline' } });
+  assert.deepEqual(c.body, { model: 'gemini-omni-1.2-flash', input: 'a fox in snow', response_format: { type: 'video', aspect_ratio: '9:16', resolution: '720p', duration: '10s' } });
   assert.deepEqual(fs.readFileSync(path.join(dir, 'v/fox.mp4')), MP4);
   assert.equal(r.out, path.join(dir, 'v/fox.mp4'));
   assert.deepEqual([r.mimeType, r.durationSeconds, r.width, r.height, r.fps, r.hasAudio, r.measured], ['video/mp4', 10.02, 1280, 720, 24, true, true]);
@@ -203,7 +203,7 @@ test('without ffprobe the measured fields are null and `measured` is false', asy
   assert.equal(r.bytes, MP4.length);
 });
 
-test('frames: an app path, a data: URI and an artifact reach the request as image parts; the last frame is marked', async () => {
+test('frames: an app path, a data: URI and an artifact reach the request as image parts; the last frame comes second', async () => {
   fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'frames/first.png'), PNG);
   const view = await art.putPlatform(PNG, { mime: 'image/png', name: 'last.png' }, { producer: { platform: 'horst', tool: 'image_generate' } });
@@ -213,8 +213,8 @@ test('frames: an app path, a data: URI and an artifact reach the request as imag
   await ctx.video.generate({ prompt: 'move', out: 'f.mp4', image: 'frames/first.png', lastImage: view.uri, durationSeconds: 6 });
   const input = calls[0].body.input;
   assert.equal(input.length, 3);
-  assert.deepEqual([input[0].type, input[0].mime_type, input[0].role, input[0].data], ['image', 'image/png', 'first_frame', PNG.toString('base64')]);
-  assert.deepEqual([input[1].type, input[1].role, input[1].data], ['image', 'last_frame', PNG.toString('base64')]);
+  assert.deepEqual([input[0].type, input[0].mime_type, input[0].role, input[0].data], ['image', 'image/png', undefined, PNG.toString('base64')]);
+  assert.deepEqual([input[1].type, input[1].role, input[1].data], ['image', undefined, PNG.toString('base64')], 'the order says first and last frame (Google docs: no role)');
   assert.deepEqual(input[2], { type: 'text', text: 'move' });
 
   await ctx.video.generate({ prompt: 'move', out: 'f2.mp4', image: 'data:image/png;base64,' + PNG.toString('base64') });

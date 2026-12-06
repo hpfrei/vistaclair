@@ -32,10 +32,10 @@ AI Studio and must be attached to the key's billing project.
 
 `prepare(app, params, { outHint, resolvePath })` is synchronous and throws before a job
 starts or anything is paid, in this order: prompt, model, values, frames, estimate,
-`maxUsd`, key, spend gate. `execute(plan, { outFile, signal, onProgress, timeout,
-pollMs })` generates into an absolute file. The Bridge method runs `prepare` in the
+`maxUsd`, key, spend gate. `execute(plan, { outFile, signal, onProgress, onSubmitted, timeout,
+pollMs, retryMs })` generates into an absolute file. The Bridge method runs `prepare` in the
 call and `execute` in an `app-jobs` job (meta `{ prompt, out, model, provider,
-durationSeconds, resolution }`); `ctx.video.generate` runs both.
+durationSeconds, resolution, vendorRequestId?, submittedAt? }`); `ctx.video.generate` runs both.
 
 The limits are the resolved adapter's `describe(model)`, not constants in `ai-video.js`:
 
@@ -57,22 +57,24 @@ The limits are the resolved adapter's `describe(model)`, not constants in `ai-vi
 | `estimateOnly` | boolean; `true` → `prepare` returns the plan with `estimate`, nothing else runs: no key, gate, fetch or ledger row |
 | `negativePrompt`, `seed`, `fps` | neither adapter honours them → `ignored` |
 
-## Wire format — Omni (ASSUMED, never measured; all of it lives in `video-omni.js`)
+## Wire format — Omni (`video-omni.js`; from Google's docs, never measured)
 
-`POST https://generativelanguage.googleapis.com/v1beta/interactions`, headers
-`x-goog-api-key`, `Content-Type`, `Api-Revision: 2026-05-20`; body `{ model, input,
-response_format: { type: 'video', aspect_ratio, resolution, duration, delivery } }`.
-`input` is the prompt, or parts `[{ type: 'image', mime_type, data, role? }, { type:
-'text', text }]` (`role` `first_frame` only when both frames are given, `last_frame`
-for the last). `delivery` is `inline` unless the estimated size (resolution × length)
-passes 4 MB, then `uri`.
+Source: aistudio.google.com/docs/omni. `POST https://generativelanguage.googleapis.com/v1beta/interactions`,
+headers `x-goog-api-key`, `Content-Type`; body `{ model, input, response_format: { type:
+'video', aspect_ratio, resolution, duration: '<n>s', delivery? } }`. `duration` is a
+string of whole seconds (a number is refused: HTTP 400 "Invalid input at
+'response_format'", seen live 2026-12-06). `delivery: 'uri'` only when the estimated
+size (resolution × length) passes 4 MB; else omitted (inline is the default).
+`input` is the prompt, or parts `[{ type: 'image', mime_type, data } …, { type: 'text',
+text }]`: first frame, then last frame; the order says which is which (no role).
+Synchronous: the create answers with the finished video, `steps[]` of type
+`model_output` whose `content[]` holds `{ type: 'video', mime_type, data }` or `{ …, uri }`
+(downloaded at once with the key).
 
-The answer is read like Lyria's: `steps[].content[]` with `{ type: 'video',
-mime_type, data }` or `{ …, uri }` (downloaded at once with the key). A status of
-`in_progress` / `queued` / … with an `id` is polled (`GET …/interactions/<id>`, 4 s)
-until the 10 min deadline. A block is HTTP 400/403 `prohibited_content`-style text, or
-an answer without video whose status/text names a block. Tests mock all of this; the
-first real call may need this file changed, nothing else.
+ASSUMED (not in the docs, not measured): the `Api-Revision: 2026-05-20` header
+(Lyria's); a status `in_progress` / `queued` / … with an `id` polled at `GET
+…/interactions/<id>` (4 s); a block as HTTP 400/403 `prohibited_content`-style text, or
+an answer without video whose status/text names a block. Tests mock all of this.
 
 ## Wire format — xAI (`video-xai.js`)
 
@@ -103,6 +105,23 @@ ASSUMED (documented or inferred, not measured): `image` / `last_frame` as `{ url
 shapes, the limits of the classic and lite models, 720p / 1080p prices (the docs publish
 one flat rate per model), and that the 1.5 models take `last_frame` with `image`.
 
+## Network drops (`net-retry.js`)
+
+A fetch failure is `not-sent` (DNS, refused, connect timeout, no route: the request
+never left) or `ambiguous` (a reset or timeout after it was sent).
+
+| Request | Retried with backoff (1 s doubling, ≤ 30 s, until the 10 min deadline) |
+|---|---|
+| the create | `not-sent` only; HTTP 503 up to 4 times. An `ambiguous` failure is NOT sent again (it may have been accepted: a second video, a second bill) → `E_PROVIDER_UNAVAILABLE` saying so |
+| a poll (xAI, Omni pending) | any network failure, a body cut off, HTTP 408/429/500/502/503/504; one attempt is cut at 60 s |
+| the download (`uri`) | the same, also a body cut off mid-read; one attempt is cut at 180 s |
+
+Every wait shows as job progress (`waiting for <vendor> (retry n: …)`). The vendor's id
+of an accepted create is logged (`[ai-video] <provider> accepted …`) and kept on the
+job as `meta.vendorRequestId` / `submittedAt`, so a lost video can be found in the
+vendor's billing. Omni is synchronous: a drop while it generates is `ambiguous` and the
+video is lost (not resent).
+
 ## Result, errors, ledger
 
 Result (job result: `out` app-relative, `ok` dropped): `{ ok, out, mimeType,
@@ -116,7 +135,7 @@ aspectRatio, requestedDurationSeconds, bytes, costUsd, ignored?, licence }`.
 | `E_BAD_PARAMS` | a value, a frame, an unknown model |
 | `E_COST_EXCEEDS_MAX` | `maxUsd` below the estimate (`err.estimateUsd`, `err.maxUsd`) |
 | `E_CONTENT_BLOCKED` | safety filters; `err.reason` ≤ 200 chars, single line |
-| `E_PROVIDER_UNAVAILABLE` | no key (`reason: 'no-credential'`), 5xx, network, 401/403, 429/billing, model gone, empty answer |
+| `E_PROVIDER_UNAVAILABLE` | no key (`reason: 'no-credential'`), 5xx, network after its retries (`err.network`), 401/403, 429/billing, model gone, empty answer |
 | `E_TIMEOUT` / `E_CANCELLED` | 10 min deadline / the job's signal (the fetch is aborted) |
 | gate codes | `E_NO_CREDITS`, `E_RATE_LIMIT`, `E_PAUSED`, `E_NOT_GRANTED` (from `spend-gate`) |
 
@@ -148,3 +167,5 @@ not possible (`has` knows module keys and flags; `video` is only a manifest alia
 - `fps`, `seed`, `negativePrompt` (neither adapter has them), video extension / editing (xAI `/v1/videos/edits`, `/v1/videos/extensions`), xAI reference-to-video (`reference_images`, `reference_audios`) and `keyframes`.
 - Video through the Antigravity (`agy`) login: agy workers are coding agents (docs/agy-workers.md); the Inspector knows only its `agent` and `image_gen` request types.
 - A measured Omni wire format, and a real-call test of either adapter (the xAI shapes were measured once by hand).
+- Resuming a vendor job after a server restart (the poll lives in the job's process; `vendorRequestId` names it).
+- Omni in the background (`background: true` + polling is not documented for video): a drop during its synchronous call loses that video.

@@ -1,6 +1,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const spendContext = require('./spend-context');
+const netRetry = require('./net-retry');
 
 // Per-app Telegram bots. One encrypted registry keyed by app name (mirrors
 // google-auth.js / email-accounts.js). Each app owns its own bot token; the
@@ -81,7 +82,61 @@ async function apiCall(token, method, params, timeoutMs, abortSignal) {
     body: JSON.stringify(params || {}),
     signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
   });
-  return res.json();
+  return envelope(res);
+}
+
+// Telegram's answer as its { ok, … } envelope; a non-JSON answer (a 502 page
+// of a proxy) becomes { ok: false, error_code: <status> }.
+async function envelope(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); } catch {
+    return { ok: false, error_code: res.status, description: `HTTP ${res.status}: ${String(text || '').replace(/\s+/g, ' ').slice(0, 120)}` };
+  }
+}
+
+// --- Outbound retries ---
+// A Bot API call of send / call / sendPhoto / sendAudio / sendDocument that
+// fails on a transient network error, a 429 (after `retry_after`) or a 5xx is
+// tried again with backoff for up to RETRY.budgetMs. A request that may have
+// reached Telegram (a reset after it was sent, a timeout) is repeated only for
+// an idempotent method (edits, answers, deletes): a send is never repeated
+// unless it provably never left, so a drop does not post a message twice
+// (net-retry.js). getUpdates and the webhook upkeep keep their own loops.
+const IDEMPOTENT = new Set([
+  'editMessageText', 'editMessageCaption', 'editMessageReplyMarkup', 'editMessageMedia', 'deleteMessage',
+  'answerCallbackQuery', 'sendChatAction', 'getMe', 'getFile', 'getChat', 'setMyCommands', 'setChatMenuButton',
+  'getWebhookInfo', 'setMessageReaction', 'pinChatMessage', 'unpinChatMessage',
+]);
+const RETRY_DEFAULTS = { budgetMs: 5 * 60 * 1000, baseMs: 1000, maxMs: 30000, maxRetryAfterMs: 60000 };
+let RETRY = { ...RETRY_DEFAULTS };
+// Tests shorten the policy; no argument restores the defaults.
+function setRetryPolicy(p) { RETRY = { ...RETRY_DEFAULTS, ...(p || {}) }; }
+
+async function withRetry(method, attempt) {
+  const idempotent = IDEMPOTENT.has(method);
+  const until = Date.now() + RETRY.budgetMs;
+  for (let n = 1; ; n++) {
+    let res = null;
+    let err = null;
+    try { res = await attempt(); } catch (e) { err = e; }
+    let wait;
+    if (err) {
+      if (!netRetry.canRetry(err, { idempotent })) throw err;
+      wait = netRetry.backoffMs(n, { baseMs: RETRY.baseMs, maxMs: RETRY.maxMs });
+    } else if (res && res.ok === false && (res.error_code === 429 || res.error_code >= 500)) {
+      const after = Number(res.parameters && res.parameters.retry_after);
+      wait = res.error_code === 429 && after > 0 ? Math.min(after * 1000, RETRY.maxRetryAfterMs) : netRetry.backoffMs(n, { baseMs: RETRY.baseMs, maxMs: RETRY.maxMs });
+    } else {
+      return res;
+    }
+    if (Date.now() + wait > until) {
+      if (err) throw err;
+      return res;
+    }
+    const why = err ? `${err.message}${netRetry.codeOf(err) ? ` (${netRetry.codeOf(err)})` : ''}` : `${res.error_code} ${res.description || ''}`.trim();
+    if (n === 1 || n % 5 === 0) console.warn(`[telegram] ${method} failed (${why}), retry ${n} in ${Math.round(wait / 1000)}s`);
+    await sleep(wait);
+  }
 }
 
 // --- Bot registration ---
@@ -352,13 +407,13 @@ function status(appName) {
 async function send(appName, chatId, text, opts) {
   const token = getToken(appName);
   if (!token) throw new Error(`No Telegram bot configured for app "${appName}"`);
-  return apiCall(token, 'sendMessage', { chat_id: chatId, text, ...(opts || {}) }, 20000);
+  return withRetry('sendMessage', () => apiCall(token, 'sendMessage', { chat_id: chatId, text, ...(opts || {}) }, 20000));
 }
 
 async function call(appName, method, params) {
   const token = getToken(appName);
   if (!token) throw new Error(`No Telegram bot configured for app "${appName}"`);
-  return apiCall(token, method, params, 20000);
+  return withRetry(method, () => apiCall(token, method, params, 20000));
 }
 
 // Multipart Bot API call — used to UPLOAD binary files (a freshly-rendered image
@@ -384,7 +439,7 @@ async function apiCallMultipart(token, method, fields, files, timeoutMs) {
     body: form,
     signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
   });
-  return res.json();
+  return envelope(res);
 }
 
 // Coerce a caller-supplied photo into either an upload buffer or a string
@@ -419,13 +474,13 @@ async function sendAudio(appName, { chatId, audio, filename, contentType, captio
   if (chatId == null) throw new Error('sendAudio: chatId required');
   if (!Buffer.isBuffer(audio)) throw new Error('sendAudio: audio must be a Buffer');
   const fields = { chat_id: chatId, ...(caption != null ? { caption } : {}), ...(options || {}) };
-  return apiCallMultipart(
+  return withRetry('sendAudio', () => apiCallMultipart(
     token,
     'sendAudio',
     fields,
     { audio: { buffer: audio, contentType: contentType || 'audio/mpeg', filename: filename || 'reply.mp3' } },
     30000,
-  );
+  ));
 }
 
 async function sendPhoto(appName, { chatId, photo, caption, options } = {}) {
@@ -438,15 +493,15 @@ async function sendPhoto(appName, { chatId, photo, caption, options } = {}) {
   const fields = { chat_id: chatId, ...(caption != null ? { caption } : {}), ...(options || {}) };
 
   if (resolved.ref != null) {
-    return apiCall(token, 'sendPhoto', { ...fields, photo: resolved.ref }, 20000);
+    return withRetry('sendPhoto', () => apiCall(token, 'sendPhoto', { ...fields, photo: resolved.ref }, 20000));
   }
-  return apiCallMultipart(
+  return withRetry('sendPhoto', () => apiCallMultipart(
     token,
     'sendPhoto',
     fields,
     { photo: { buffer: resolved.buffer, contentType: resolved.contentType, filename: resolved.filename || 'photo.png' } },
     30000,
-  );
+  ));
 }
 
 // Documents: anything that is not a photo or an audio track — an email
@@ -460,16 +515,16 @@ async function sendDocument(appName, { chatId, document, filename, contentType, 
   const fields = { chat_id: chatId, ...(caption != null ? { caption } : {}), ...(options || {}) };
   // A string is a file_id or URL Telegram fetches itself; a Buffer is uploaded.
   if (typeof document === 'string') {
-    return apiCall(token, 'sendDocument', { ...fields, document }, 20000);
+    return withRetry('sendDocument', () => apiCall(token, 'sendDocument', { ...fields, document }, 20000));
   }
   if (!Buffer.isBuffer(document)) throw new Error('sendDocument: document must be a Buffer, file_id or URL');
-  return apiCallMultipart(
+  return withRetry('sendDocument', () => apiCallMultipart(
     token,
     'sendDocument',
     fields,
     { document: { buffer: document, contentType: contentType || 'application/octet-stream', filename: filename || 'file' } },
     60000,
-  );
+  ));
 }
 
 // --- Public URL / webhooks ---
@@ -619,9 +674,32 @@ function chatIdOf(update) {
     ?? null;
 }
 
+// appName → { set: Set<update_id>, order: update_id[] } — the updates already
+// dispatched. Telegram delivers an update again when it saw no 200 (a webhook
+// answer lost in a network drop) or when a bot moves between webhook and
+// long-poll with the update still pending; the second copy is dropped so the
+// owner's message is handled once.
+const SEEN_UPDATES_MAX = 1000;
+const seenUpdates = new Map();
+function firstSight(appName, update) {
+  const id = update && update.update_id;
+  if (!Number.isSafeInteger(id)) return true;
+  let s = seenUpdates.get(appName);
+  if (!s) { s = { set: new Set(), order: [] }; seenUpdates.set(appName, s); }
+  if (s.set.has(id)) return false;
+  s.set.add(id);
+  s.order.push(id);
+  if (s.order.length > SEEN_UPDATES_MAX) s.set.delete(s.order.shift());
+  return true;
+}
+
 function dispatchUpdate(appName, update) {
   const bot = config.apps[appName];
   if (!bot) return;
+  if (!firstSight(appName, update)) {
+    console.warn(`  Telegram [${appName}]: update ${update.update_id} delivered again — dropped`);
+    return;
+  }
   // Access restriction. When enabled, the bot only serves an approved chat
   // allowlist. If the allowlist is empty, the first chat to message the bot
   // claims it (claim-on-first); everyone after that is rejected.
@@ -1060,5 +1138,5 @@ module.exports = {
   send, call, sendPhoto, sendAudio, sendDocument, downloadFile,
   getPublicUrl, setPublicUrl, webhookPath, webAppUrl, entryUrl,
   enableWebhook, disableWebhook, renameApp,
-  registerUpdateHandler, clearUpdateHandlers, dispatchUpdate,
+  registerUpdateHandler, clearUpdateHandlers, dispatchUpdate, setRetryPolicy,
 };

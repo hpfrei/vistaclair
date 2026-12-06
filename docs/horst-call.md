@@ -68,7 +68,14 @@ and every other caller are refused; routines, triage and missions have no tools.
    listing every missing field of every call at once, with `options`: the
    models (usable, unit price) and, per field, what every chosen model of the
    batch accepts (values intersected, ranges narrowed); no model chosen →
-   across the usable models. Nothing runs, nothing is staged.
+   across the usable models, each usable model with `quoteUsd` (the call's
+   price with it) when the other fields allow a quote. Nothing runs, nothing is staged.
+   **The model is the owner's choice** (`ownerNamed`): a known `model` counts only
+   when the owner's own messages in the prompt window (`promptWindow`, this turn's
+   request included; Horst's words never count) name it — its id, a family word
+   of the id (`grok`, `gemini`, `omni`; generic words like `video` / `flash` do
+   not count) or its provider (`xai`, `google`). Else `model` is missing for that
+   call (`modelNotNamedByOwner: true`) and Horst asks which models.
 3. **Refusal and price** — `check`, an unknown model (`E_BAD_PARAMS`), then the
    server's quote of the frozen params; a quote that throws (a resolution the
    model does not offer) → `E_BAD_PARAMS` with the options.
@@ -145,5 +152,8 @@ rather than raw third-party text.
 ## Not built
 
 - Vendor polling does not resume after a restart (the batch job ends
-  `interrupted`).
+  `interrupted`). Within one run a poll rides out network drops
+  (docs/video.md "Network drops").
+- A model chosen by number ("the first two") or by "the ones you suggested":
+  the owner has to name the model or its provider.
 - Members beyond the six above (maps, transcription, translation) have no contract yet.
