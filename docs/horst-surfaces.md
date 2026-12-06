@@ -117,7 +117,7 @@
   The orchestrator's tab is resolved from the run on every use
   (`describeRun().orchestratorTabId`, else the stamp among open sessions).
   Bound from the bot's `💻 Sessions` list (live + paused runs; a paused one
-  offers Resume, which binds), the Mini App, or the dashboard handoff.
+  offers Resume, which binds) or from the Mini App.
   A **mirror run** (a slave's run whose orchestrator is on the master; core's
   `listRuns` / `describeRun` carry `mirror`) is left out of every list and
   refused for bind, Pause, Resume and Refresh, as core refuses them: it is run
@@ -198,20 +198,6 @@
   (none at first), upserting transcript entries by `id` and events by `seq`;
   opening an unbound live run binds it. The only client state is the open
   run, its cursor and the unsent draft (localStorage).
-  **Handoff** (owner, for the dashboard): `POST /pro/tg-handoff/bind
-  {runId}`, `POST /pro/tg-handoff/unbind {runId}`, `GET
-  /pro/tg-handoff/bindings` → `{ runs: [runId…] }`. Behind core's auth and
-  `isOwnerRequest`; the chat is the claimed control chat (400 when Telegram
-  isn't configured). Every bind/unbind broadcasts `tg:binding { runId, name,
-  bound }`.
-  **Dashboard entry** (`public/tg-handoff.js`, a Pro client module): an
-  orchestrator tab gets a "📱 Follow on Telegram" toggle (one tab action whose
-  `active` reads the bound set: pressed as "📱 Following on Telegram" in the
-  SDK toolbar; a click binds or unbinds), and a 📱
-  chip (`setTabBadge`, click → confirm → unbind) sits on every followed run's
-  tab. The set is seeded from `bindings` and follows `tg:binding` (binds made in
-  Telegram too); re-seeded on `visibilitychange`. Inert without core's tab hooks
-  or when `bindings` is 404.
 - **Files view** (Horst tab rail): the same ledger over `GET
   /pro/horst/api/files?kind=&artifact=` and `POST
   /pro/horst/api/files/:id/remove` (owner-checked in the handler), bytes from

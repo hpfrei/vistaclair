@@ -129,7 +129,7 @@ test('descriptor: cspReady only when VISTACLAIR_PRO_CSP_READY is on', () => {
 // --- Version skew: an OLD running server -------------------------------------
 // The client-module list and the auth-exempt paths of index.js before this
 // work. Every file the pages load must be reachable under them.
-const OLD_MODULES = ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js',
+const OLD_MODULES = ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js',
   // later owner-only dashboard modules (served behind the owner cookie, no exemption needed)
   '/pro/app-desk-pairing.js', '/pro/setup-tab.js', '/pro/apps-ports.js'];
 const OLD_EXEMPT = ['/pro/auth/google/callback', '/pro/telegram', '/pro/whatsapp', '/pro/calendar/webhook', '/pro/app-launcher.html', '/pro/app-auth.js', '/pro/tg-session', '/api/peer',

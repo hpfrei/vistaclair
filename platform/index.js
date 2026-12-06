@@ -365,7 +365,7 @@ function init(ctx) {
     get cspReady() { return cspReadyEnabled(); },
     clientModules: [
       // apps.js first: it defines vcAct, which the later modules render through.
-      { styles: ['/pro/apps.css', '/pro/apps-console.css'], scripts: ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/setup-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/tg-handoff.js', '/pro/app-desk-pairing.js', '/pro/apps-ports.js'] }
+      { styles: ['/pro/apps.css', '/pro/apps-console.css'], scripts: ['/pro/apps.js', '/pro/app-bridge-client.js', '/pro/app-model-picker.js', '/pro/app-overlays.js', '/pro/horst-tab.js', '/pro/setup-tab.js', '/pro/remote-sessions-view.js', '/pro/publish.js', '/pro/spend-admin.js', '/pro/app-desk-pairing.js', '/pro/apps-ports.js'] }
     ],
     // The dashboard origin's doors for callers without the owner cookie
     // (AUTH_EXEMPT_PATHS above): none of them is an app page.
