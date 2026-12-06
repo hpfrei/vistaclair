@@ -76,7 +76,7 @@ from the Bridge job (default `.data/music/<ts>.<ext>`). `costUsd` is the settled
 price (`null` unpriced, `0` local).
 
 `licence` comes from `media/licences.js` (adapter `licence()` and
-`describe().licence`); a later generator (video) names its block there:
+`describe().licence`); the other media adapters and video name their blocks there too:
 
 | Block | licence | commercialUse | attributionRequired | termsUrl | watermark |
 |---|---|---|---|---|---|

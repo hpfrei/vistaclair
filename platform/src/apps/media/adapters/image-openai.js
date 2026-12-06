@@ -3,6 +3,7 @@
 // repeated). OpenAI sizes are 'WxH', so a tier + aspectRatio is converted.
 const { bearer, imageInputs, listOpenAICompat } = require('../http');
 const { toDimensions } = require('../image-size');
+const { licence } = require('../licences');
 
 const RATIOS = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '5:4', '4:5', '21:9'];
 const QUALITIES = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'];
@@ -22,6 +23,7 @@ module.exports = {
   seedModels: ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'],
   classify: (id) => /^gpt-image/.test(id),
 
+  licence: () => licence('openai'),
   describe(model) {
     const v25 = /^gpt-image-2\.5/.test(model);
     return {
@@ -31,6 +33,7 @@ module.exports = {
       explicitSize: true, // 'WxH' is honoured as-is
       qualities: v25 ? QUALITIES : ['low', 'medium', 'high', 'auto'],
       edit: true,
+      licence: licence('openai'),
     };
   },
 

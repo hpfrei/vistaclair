@@ -88,6 +88,16 @@ adapter's default; 3. the platform default `mediaDefaults[method].model`;
   a byModel `null` is metered unpriced. A test fails when an adapter-served
   model has no byModel key (`test/media-resolve.test.js`).
 
+Every media result carries `costUsd` (the ledger's price of the call, `0` free, `null`
+unpriced; `spend-gate.wrap` option `cost`) and, for tts / ttsRender / image / sfx, a
+`licence` block — `adapter.licence(model)`, also `describe(model).licence` and so
+`ai.mediaModels` `params.licence`. Blocks live in `media/licences.js`: `openai`, `xai`
+and `elevenlabs` are `commercialUse: 'unknown'` (OpenAI grants ownership of output but
+no explicit commercial right; ElevenLabs commercial use is a paid-plan right the
+platform cannot see), Google's is `google-genai` (SynthID). `ai.ttsRender` is free:
+its `costUsd` is `0`, or `null` when an LLM pass ran (settled later as `ai.prompt`).
+Transcribe / translate / detect results have `costUsd` but no `licence`.
+
 Music (`ai.music.generate`, `ai-music.js`: MusicGen + Lyria, per-song pricing, licence blocks) is in `docs/music.md`; video (`ai.video.generate`, `ai-video.js`: Gemini Omni, per-second pricing by resolution) in `docs/video.md`.
 
 ## Sound effects (`ai.sfx`, `ai-media.aiSfx`)

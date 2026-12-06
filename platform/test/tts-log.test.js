@@ -136,9 +136,9 @@ test('an absent ctx member (runner, older core) logs nothing and changes nothing
   assert.equal(reports.length, 0);
 });
 
-test('the result has the same shape as before', async () => {
+test('the result has the same shape as before, plus costUsd and licence', async () => {
   const r = await media.aiTts('tts-app', { model: 'tts-1', input: 'Hello', voice: 'nova' });
-  assert.deepEqual(Object.keys(r).sort(), ['audio', 'dataUri', 'format', 'instanceId', 'mimeType', 'model', 'provider', 'voice']);
+  assert.deepEqual(Object.keys(r).sort(), ['audio', 'costUsd', 'dataUri', 'format', 'instanceId', 'licence', 'mimeType', 'model', 'provider', 'voice']);
 });
 
 test('a call from platformTools.speak is marked as the voice middleman\'s; an app\'s is not', async () => {

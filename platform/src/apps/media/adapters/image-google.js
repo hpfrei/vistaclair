@@ -3,6 +3,7 @@
 // Output carries an invisible SynthID watermark.
 const { googleHeaders, imageInputs, listGemini } = require('../http');
 const { fromDimensions } = require('../image-size');
+const { licence } = require('../licences');
 
 const RATIOS = ['1:1', '1:4', '4:1', '1:8', '8:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
 function sizesFor(model) {
@@ -20,8 +21,9 @@ module.exports = {
   seedModels: ['gemini-3.1-flash-image', 'gemini-3-pro-image'],
   classify: (id) => /^gemini-.*image/.test(id),
 
+  licence: () => licence('google-genai'),
   describe(model) {
-    return { params: ['image', 'aspectRatio', 'size'], aspectRatios: RATIOS, sizes: sizesFor(model), edit: true, maxInputImages: 14 };
+    return { params: ['image', 'aspectRatio', 'size'], aspectRatios: RATIOS, sizes: sizesFor(model), edit: true, maxInputImages: 14, licence: licence('google-genai') };
   },
 
   buildRequest(g, model, key) {

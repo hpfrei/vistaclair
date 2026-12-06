@@ -6,6 +6,7 @@
 // `instructions` steers delivery: speech_metadata.style on 3.8+, a spoken-
 // style preamble on the older preview models.
 const { googleHeaders, getJson, listGemini } = require('../http');
+const { licence } = require('../licences');
 
 // Prebuilt voices with Google's one-word descriptors.
 const VOICES = [
@@ -38,6 +39,7 @@ module.exports = {
   seedModels: ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'],
   classify: (id) => /^gemini-.*tts/.test(id),
 
+  licence: () => licence('google-genai'),
   describe() {
     return {
       params: ['voice', 'format', 'language', 'instructions'],
@@ -49,6 +51,7 @@ module.exports = {
       speechTags: false,
       languages: null, // auto-detected; `language` is passed as a hint
       customVoices: false,
+      licence: licence('google-genai'),
     };
   },
   voices: () => VOICES.map(([id, d]) => ({ id, name: id, description: d })),
